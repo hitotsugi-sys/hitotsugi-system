@@ -1,4 +1,4 @@
-name: Unzip old system copy
+name: Unzip hitotsugi-system
 
 on:
   push:
@@ -15,19 +15,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Extract ZIP to repository root
         run: |
-          if [ ! -f old-system-copy.zip ]; then
-            echo "old-system-copy.zip not found; nothing to do."
+          if [ ! -f hitotsugi-system.zip ]; then
+            echo "hitotsugi-system.zip not found; nothing to do."
             exit 0
           fi
+          rm -rf /tmp/extracted
           mkdir -p /tmp/extracted
-          unzip -o old-system-copy.zip -d /tmp/extracted
-          if [ -d /tmp/extracted/old-system-copy ]; then
-            cp -a /tmp/extracted/old-system-copy/. ./
+          unzip -o hitotsugi-system.zip -d /tmp/extracted
+          rm -rf /tmp/extracted/__MACOSX
+          find /tmp/extracted -name .DS_Store -delete
+          entries=$(find /tmp/extracted -mindepth 1 -maxdepth 1 | wc -l)
+          first=$(find /tmp/extracted -mindepth 1 -maxdepth 1 | head -n 1)
+          if [ "$entries" -eq 1 ] && [ -d "$first" ]; then
+            cp -a "$first"/. ./
           else
             cp -a /tmp/extracted/. ./
           fi
-          rm -f old-system-copy.zip
-          rm -rf old-system-copy
+          rm -f hitotsugi-system.zip
       - name: Commit extracted files
         run: |
           git config user.name "github-actions[bot]"
@@ -37,5 +41,5 @@ jobs:
             echo "No changes to commit."
             exit 0
           fi
-          git commit -m "Extract old-system-copy.zip to repository root"
+          git commit -m "Extract hitotsugi-system.zip to repository root"
           git push
