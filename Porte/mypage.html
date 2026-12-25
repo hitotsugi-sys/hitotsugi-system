@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head>
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="google" content="notranslate">
@@ -331,7 +331,7 @@ header{background:var(--pri);color:#fff;padding:12px 16px;border-radius:12px;mar
 <script>
 'use strict';
 // ─── 初期化 ─────────────────────────
-var SB = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+var SB = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 var ME = null, PATS = [], PL_USAGES = [], PL_GRANTS = [], PLR_LIST = [];
 var PLR_TYPE = '有給', SHIFT_YM = '', ATT_YM = '', TC_REC = null;
 var ALL_STAFF = [], ADMIN_SHIFT_REQS = [], ADMIN_PAID_REQS = [], MY_SHIFT_REQS = [];
@@ -445,24 +445,22 @@ function clearPorteSession(){
 
 // ─── ログイン ────────────────────────
 el('btn-login').onclick = async function(){
-  var id=el('inp-id').value.trim(), pw=el('inp-pw').value;
+  var id=el('inp-id').value.trim(), pw=el('inp-pw').value.trim();
   var err=el('login-err'), btn=this;
   err.textContent='';
-  if(!id||!pw){err.textContent='IDとパスワードを入力してください';return;}
+  if(!id||!pw){err.textContent='スタッフIDとPINを入力してください';return;}
   btn.disabled=true; btn.textContent='確認中...';
   try{
-    var r=await SB.from('スタッフ').select('*').eq('loginId',id).eq('password',pw).limit(1);
-    if(r.error)throw r.error;
-    if(!r.data||!r.data.length){err.textContent='IDまたはパスワードが違います';return;}
-    ME=r.data[0];
-    if(!isStaffActive(ME)){
-      err.textContent='このアカウントは現在利用期間外です（入職日前または退職後）';
-      return;
-    }
+    await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+    var res=await SB.rpc('list_staff_names');
+    var found=(res.data||[]).find(function(x){return String(x.id)===id;});
+    if(!found){err.textContent='スタッフが見つかりません';return;}
+    ME=found;
+    if(!isStaffActive(ME)){err.textContent='このアカウントは現在利用期間外です（入職日前または退職後）';return;}
     savePorteSession(ME);
     await boot();
   }catch(e){
-    err.textContent='エラー: '+(e.message||String(e));
+    err.textContent='IDまたはPINが違います';
   }finally{
     btn.disabled=false; btn.textContent='ログイン';
   }
@@ -471,6 +469,7 @@ el('btn-login').onclick = async function(){
 el('inp-pw').onkeydown=function(e){if(e.key==='Enter')el('btn-login').onclick();};
 
 el('btn-logout').onclick=function(){
+  try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
   clearPorteSession();
   ME=null;
   showMpCardView();
@@ -485,7 +484,7 @@ var _mpPinInput = '';
 async function loadMpStaffCards(){
   try {
     if (window.PorteAuth) await PorteAuth.ensureAuth(SB);
-    var res = await SB.from('スタッフ').select('*');
+    var res = await SB.rpc('list_staff_names');
     if (res.error) throw res.error;
     MP_STAFF_LIST = window.PorteAuth ? PorteAuth.sortStaffList(res.data || []) : (res.data || []);
     renderMpStaffCards();
@@ -595,11 +594,10 @@ async function verifyMpPinInput(){
   if (!_selectedMpStaff || _mpPinInput.length !== 4) return;
   var s = _selectedMpStaff;
   var enteredPin = _mpPinInput;
-  var targetPw = String(s.password || '').trim();
-  var targetId = String(s.loginId || '').trim();
   var errEl = el('mp-pin-err');
-  
-  if (targetPw === enteredPin || targetId === enteredPin) {
+  var _authOk = false;
+  try { await HitotsugiAuth.signInStaff(s.id, enteredPin, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); _authOk = true; } catch (e) { _authOk = false; }
+  if (_authOk) {
     if (!isStaffActive(s)) {
       if (errEl) {
         errEl.style.display = 'block';
@@ -654,9 +652,9 @@ async function saveNewPassword(){
     return;
   }
 
-  var myPw = String(ME.password || '').trim();
-  var myLid = String(ME.loginId || '').trim();
-  if (curPw !== myPw && curPw !== myLid) {
+  var _curOk = false;
+  try { await HitotsugiAuth.signInStaff(ME.id, curPw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); _curOk = true; } catch (e) { _curOk = false; }
+  if (!_curOk) {
     errEl.style.display = 'block';
     errEl.textContent = '現在の暗証番号（パスワード）が正しくありません';
     return;
@@ -678,10 +676,10 @@ async function saveNewPassword(){
   btn.textContent = '保存中...';
 
   try {
-    var res = await SB.from('スタッフ').update({ password: newPw }).eq('id', ME.id);
-    if (res.error) throw res.error;
-
-    ME.password = newPw;
+    var _au = await SB.auth.updateUser({ password: 'hitotsugi-' + newPw });
+    if (_au.error) throw _au.error;
+    /* スタッフ表側も合わせる（権限で書けない場合はAuth側を正とする） */
+    try { await SB.from('スタッフ').update({ password: newPw }).eq('id', ME.id); } catch (e) {}
     savePorteSession(ME);
 
     alert('✅ 暗証番号（パスワード）を変更しました！');
@@ -746,8 +744,8 @@ async function boot(){
     if(sess&&(sess.id||sess.name)){
       if(!sess.shiftPattern&&sess.id){
         try{
-          var r=await SB.from('スタッフ').select('*').eq('id',sess.id).limit(1);
-          if(r&&r.data&&r.data[0]) sess=r.data[0];
+          var r=await SB.rpc('list_staff_names');
+          if(r&&r.data){var _f=r.data.find(function(x){return String(x.id)===String(sess.id)});if(_f)sess=Object.assign({},sess,_f);}
         }catch(e2){}
       }
       ME=sess;
@@ -1274,7 +1272,7 @@ function isStaffActive(s, targetDate){
 // ─── 管理者・全申請履歴処理（友田専用） ──────────────────
 async function loadAdminReqs(){
   if(!isTomoda(ME)) return;
-  var sRes=await safeQuery(SB.from('スタッフ').select('*'));
+  var sRes=await safeQuery(SB.rpc('list_staff_names'));
   ALL_STAFF=sRes||[];
   var sel=el('req-filter-staff');
   if(sel){

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head>
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -1380,7 +1380,7 @@
 
     <!-- ポータルリンク -->
     <div>
-      <a href="https://tomoda-dot.github.io/DagashiShop/" class="top-link-btn" title="だがし屋TOPへ">🏠 TOP</a>
+      <a href="../DagashiShop-main/index.html" class="top-link-btn" title="だがし屋TOPへ">🏠 TOP</a>
     </div>
   </header>
 
@@ -1843,7 +1843,7 @@
         if (typeof gas === 'function') {
           var res = await Promise.all([
             gas('getUsers').catch(function () { return []; }),
-            gas('getStaff').catch(function () { return []; })
+            gas('getStaffNames').catch(function () { return []; })
           ]);
           if (res[0] && res[0].length > 0) {
             USERS = res[0].filter(function (u) { return isUserActive(u); });

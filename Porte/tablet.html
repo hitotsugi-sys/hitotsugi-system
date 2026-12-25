@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head>
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -1343,7 +1343,7 @@
             スタッフ選択へ</button>
         </div>
         <div class="f"><label>スタッフID</label><input type="text" id="inp-id" autocomplete="username"
-            placeholder="ログインIDを入力"></div>
+            placeholder="スタッフIDを入力"></div>
         <div class="f"><label>パスワード</label><input type="password" id="inp-pw" autocomplete="current-password"
             placeholder="パスワードを入力"></div>
         <button id="btn-login">ログイン</button>
@@ -1644,7 +1644,7 @@
 
     async function loadTbStaffCards() {
       try {
-        var staffList = await gas('getStaff');
+        var staffList = await gas('getStaffNames');
         TB_STAFF_LIST = staffList || [];
         renderTbStaffCards();
       } catch (e) {
@@ -1783,11 +1783,10 @@
       if (!_selectedTbStaff || _tbPinInput.length !== 4) return;
       var s = _selectedTbStaff;
       var enteredPin = _tbPinInput;
-      var targetPw = String(s.password || '').trim();
-      var targetId = String(s.loginId || '').trim();
       var errEl = el('tb-pin-err');
-
-      if (targetPw === enteredPin || targetId === enteredPin) {
+      var _authOk = false;
+      try { await HitotsugiAuth.signInStaff(s.id, enteredPin, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); _authOk = true; } catch (e) { _authOk = false; }
+      if (_authOk) {
         if (!isStaffActive(s)) {
           if (errEl) {
             errEl.style.display = 'block';
@@ -1811,30 +1810,21 @@
     }
 
     el('btn-login').onclick = async function () {
-      var id = el('inp-id').value.trim(), pw = el('inp-pw').value;
+      var id = el('inp-id').value.trim(), pw = el('inp-pw').value.trim();
       var err = el('login-err'), btn = this;
       err.textContent = '';
-      if (!id || !pw) { err.textContent = 'IDとパスワードを入力してください'; return; }
+      if (!id || !pw) { err.textContent = 'スタッフIDとPINを入力してください'; return; }
       btn.disabled = true; btn.textContent = '確認中...';
       try {
-        var staffList = await gas('getStaff');
-        var found = null;
-        if (staffList && Array.isArray(staffList)) {
-          for (var i = 0; i < staffList.length; i++) {
-            if (String(staffList[i].loginId || '').trim() === id && String(staffList[i].password || '').trim() === pw) {
-              found = staffList[i]; break;
-            }
-          }
-        }
-        if (!found) { err.textContent = 'IDまたはパスワードが違います'; return; }
-        if (!isStaffActive(found)) {
-          err.textContent = 'このアカウントは現在利用期間外です（入職日前または退職後）';
-          return;
-        }
+        await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+        var staffList = await gas('getStaffNames');
+        var found = (staffList || []).find(function (x) { return String(x.id) === id; });
+        if (!found) { err.textContent = 'スタッフが見つかりません'; return; }
+        if (!isStaffActive(found)) { err.textContent = 'このアカウントは現在利用期間外です（入職日前または退職後）'; return; }
         ME = found;
         savePorteSession(ME);
         await boot();
-      } catch (e) { err.textContent = 'エラー: ' + (e.message || String(e)); }
+      } catch (e) { err.textContent = 'IDまたはPINが違います'; }
       finally { btn.disabled = false; btn.textContent = 'ログイン'; }
     };
     el('inp-pw').onkeydown = function (e) { if (e.key === 'Enter') el('btn-login').onclick(); };
@@ -1861,6 +1851,7 @@
     (function () { var c = el('chk-keep-login'); if (c) try { c.checked = (localStorage.getItem('porte_keep_login') === '1'); } catch (e) { } })();
 
     el('btn-logout').onclick = function () {
+      try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
       clearPorteSession();
       ME = null;
       showTbCardView();
@@ -2553,7 +2544,7 @@
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
         if (!sb && window.supabase && window.supabase.createClient) {
-          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          sb = (window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
         }
         var r = await sb.from('設定').select('value').eq('key', key).limit(1);
         if (r.data && r.data.length > 0 && r.data[0].value) {
@@ -2569,7 +2560,7 @@
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
         if (!sb && window.supabase && window.supabase.createClient) {
-          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          sb = (window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
         }
         var valStr = JSON.stringify(data);
         var chk = await sb.from('設定').select('key').eq('key', key).limit(1);

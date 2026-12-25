@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head>
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -1625,7 +1625,7 @@
         '</div></div>';
 
       try {
-        var rawStaff = (S.staff && S.staff.length > 0) ? S.staff : await gas('getStaff');
+        var rawStaff = await gas('getStaffNames');
         S.staff = rawStaff;
         var staff = (rawStaff || []).filter(function (s) {
           if (!s) return false;
@@ -1743,29 +1743,22 @@
       var s = _selectedStaffForLogin;
       var enteredPin = _currentPinInput;
       var errEl = document.getElementById('pin-err');
-      var targetPw = String(s.password || '').trim();
-      var targetId = String(s.loginId || '').trim();
-
-      if (targetPw === enteredPin || targetId === enteredPin) {
-        if (!isAdminUser(s) && !isStaffActive(s)) {
-          if (errEl) {
-            errEl.style.display = 'block';
-            errEl.textContent = '現在利用期間外のスタッフです（入職日前または退職後）';
-          }
-          _currentPinInput = '';
-          updatePinDots();
-          return;
-        }
-        setSession({ id: s.id, name: s.name, role: s.role || '' });
-        loadAll();
-      } else {
-        if (errEl) {
-          errEl.style.display = 'block';
-          errEl.textContent = '暗証番号（PIN）が違います';
-        }
+      try {
+        await HitotsugiAuth.signInStaff(s.id, enteredPin, _loginKeepChecked);
+      } catch (e) {
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = '暗証番号（PIN）が違います'; }
         _currentPinInput = '';
         updatePinDots();
+        return;
       }
+      if (!isAdminUser(s) && !isStaffActive(s)) {
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = '現在利用期間外のスタッフです（入職日前または退職後）'; }
+        _currentPinInput = '';
+        updatePinDots();
+        return;
+      }
+      setSession({ id: s.id, name: s.name, role: s.role || '' });
+      loadAll();
     }
 
     function showTraditionalLogin() {
@@ -1782,7 +1775,7 @@
         '<div style="font-size:20px;font-weight:800;color:var(--pri)">Porte ログイン</div>' +
         '</div>' +
         '<div id="login-err" class="login-error"></div>' +
-        '<div class="field"><label>ログインID</label><input id="li-id" type="text" autocomplete="username" style="width:100%" placeholder="ログインIDを入力" onkeydown="if(event.key===\'Enter\')document.getElementById(\'li-pw\').focus()"></div>' +
+        '<div class="field"><label>ログインID</label><input id="li-id" type="text" autocomplete="username" style="width:100%" placeholder="スタッフIDを入力" onkeydown="if(event.key===\'Enter\')document.getElementById(\'li-pw\').focus()"></div>' +
         '<div class="field"><label>パスワード</label><input id="li-pw" type="password" autocomplete="current-password" style="width:100%" placeholder="パスワードを入力" onkeydown="if(event.key===\'Enter\')doLogin()"></div>' +
         '<button class="bp" onclick="doLogin()" style="width:100%;padding:12px;font-size:15px;font-weight:700;margin-top:8px;border-radius:9px">ログイン</button>' +
         '</div></div>';
@@ -1793,31 +1786,25 @@
       var id = (document.getElementById('li-id').value || '').trim();
       var pw = (document.getElementById('li-pw').value || '').trim();
       var errEl = document.getElementById('login-err');
-      if (!id || !pw) { errEl.style.display = 'block'; errEl.textContent = 'IDとパスワードを入力してください'; return; }
+      if (!id || !pw) { errEl.style.display = 'block'; errEl.textContent = 'スタッフIDとPINを入力してください'; return; }
       errEl.style.display = 'none';
       var btn = document.querySelector('.login-box button.bp');
       if (btn) { btn.disabled = true; btn.textContent = '確認中...'; }
       try {
-        var staff = await gas('getStaff');
-        var found = null;
-        for (var i = 0; i < staff.length; i++) {
-          if (String(staff[i].loginId || '').trim() === id && String(staff[i].password || '').trim() === pw) { found = staff[i]; break; }
-        }
-        if (found) {
-          if (!isAdminUser(found) && !isStaffActive(found)) {
-            errEl.style.display = 'block'; errEl.textContent = 'このアカウントは現在利用期間外です（入職日前または退職後）';
-            if (btn) { btn.disabled = false; btn.textContent = 'ログイン'; }
-            return;
-          }
-          setSession({ id: found.id, name: found.name, role: found.role || '' });
-          loadAll();
-        } else {
-          errEl.style.display = 'block'; errEl.textContent = 'IDまたはパスワードが違います';
-          document.getElementById('li-pw').value = '';
+        await HitotsugiAuth.signInStaff(id, pw, _loginKeepChecked);
+        var staff = await gas('getStaffNames');
+        var found = (staff || []).find(function (x) { return String(x.id) === id; });
+        if (!found) throw new Error('not found');
+        if (!isAdminUser(found) && !isStaffActive(found)) {
+          errEl.style.display = 'block'; errEl.textContent = 'このアカウントは現在利用期間外です（入職日前または退職後）';
           if (btn) { btn.disabled = false; btn.textContent = 'ログイン'; }
+          return;
         }
+        setSession({ id: found.id, name: found.name, role: found.role || '' });
+        loadAll();
       } catch (e) {
-        errEl.style.display = 'block'; errEl.textContent = '接続エラー: ' + String(e);
+        errEl.style.display = 'block'; errEl.textContent = 'IDまたはPINが違います';
+        document.getElementById('li-pw').value = '';
         if (btn) { btn.disabled = false; btn.textContent = 'ログイン'; }
       }
     }
@@ -1844,6 +1831,7 @@
     }
 
     function doLogout() {
+      try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
       clearSession();
       S = { tab: 'dashboard', users: [], staff: [], workTypes: [], settings: {}, dashboard: null, ready: false, attSubTab: 'daily', attUserId: '', attMonth: '', dailySubTab: 'daily', dailyUserId: '', dailyMonth: '', vehicles: [], templates: [], calAtt: null, calTemp: null, trials: [] };
       _cache = {};
@@ -12258,7 +12246,7 @@
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
         if (!sb && window.supabase && window.supabase.createClient) {
-          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          sb = (window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
         }
         var r = await sb.from('設定').select('value').eq('key', key).limit(1);
         if (r.data && r.data.length > 0 && r.data[0].value) {
@@ -12274,7 +12262,7 @@
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
         if (!sb && window.supabase && window.supabase.createClient) {
-          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          sb = (window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
         }
         var valStr = JSON.stringify(data);
         var chk = await sb.from('設定').select('key').eq('key', key).limit(1);

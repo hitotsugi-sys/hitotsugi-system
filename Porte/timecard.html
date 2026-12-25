@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head>
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
 <meta charset="UTF-8"><meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>タイムカード | ひとつぎ</title>
@@ -93,7 +93,7 @@ canvas{border:2px solid #ddd;border-radius:10px;width:100%;height:200px;touch-ac
 <script src="supabase-config.js?v=20261016"></script>
 <script src="porte-auth.js"></script>
 <script>
-var sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+var sb=(window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 if(window.PorteAuth){PorteAuth.ensureAuth(sb);}
 var TCData=null,STData=null,currentMode='user';
 
@@ -188,7 +188,7 @@ async function getStaffTimecard(){
   var today2=_today();var dow2=_dow();
   var thisYM=today2.substring(0,7);
   var p=await Promise.all([
-    sb.from('スタッフ').select('*'),
+    sb.rpc('list_staff_names'),
     sb.from('スタッフ出欠').select('*').eq('date',today2),
     sb.from('シフト').select('*').eq('date',today2)
   ]);

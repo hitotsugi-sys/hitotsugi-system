@@ -1,12 +1,721 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-<meta charset="utf-8">
-<meta http-equiv="refresh" content="0; url=DagashiShop-main/index.html">
-<title>hitotsugi-system</title>
-<script>location.replace('DagashiShop-main/index.html');</script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HITOTSUGI ログイン</title>
+<style>
+    /* ===== 既存 Porte/tablet.html（日報入力）のログイン画面CSSをそのまま継承 ===== */
+    :root {
+      --pri: #3d5a3e;
+      --bg: #f7f4f0;
+      --card: #fff;
+      --bdr: #e0d6cf;
+      --sub: #8a7a6a;
+      --grn: #2e7d32;
+      --acc: #c07830;
+      --txt: #333;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: var(--bg);
+      color: #333;
+      font-size: 15px;
+      margin: 0;
+    }
+    /* ログイン */
+    #pg-login {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow-y: auto;
+    }
+    .login-box {
+      background: #fff;
+      border-radius: 16px;
+      padding: 36px 28px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, .1);
+    }
+    .login-logo {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    .login-logo .ico {
+      font-size: 44px;
+      display: block;
+    }
+    .login-logo h1 {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--pri);
+      margin-top: 8px;
+    }
+    .pin-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid #ccc;
+      background: #fff;
+      transition: all .15s ease;
+    }
+    .tb-staff-card {
+      background: #f8f6f2;
+      border: 1.5px solid var(--bdr);
+      border-radius: 12px;
+      padding: 14px 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: .2s;
+    }
+    .tb-staff-card:hover {
+      border-color: var(--pri);
+      transform: translateY(-2px);
+    }
+    /* ===== メニュー（ログイン後） ===== */
+    #home { max-width: 760px; margin: auto; padding: 24px; }
+    #home h1 { font-size: 32px; color: var(--pri); }
+    .menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+    .menu a { background: #fff; padding: 22px; border-radius: 16px; color: #1e293b; text-decoration: none; font-size: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
+    #btn-logout-top { font-size: 16px; padding: 12px 18px; border-radius: 10px; border: 1.5px solid var(--bdr); background: #fff; cursor: pointer; }
+</style>
+<style>
+/* ===== Porte/porte-login-unified.css をそのままインライン化（単一ファイルでも同一表示） ===== */
+/* porte-login-unified.css
+ * Porte / 日報入力 / 研修アカデミー / マイページ 共通ログイン画面スタイル
+ * 背景・カード幅・くまアイコン・タイトル書体・緑の丸・カード文言を完全統一
+ */
+#pg-login,
+.login-wrap {
+  --pri: #3d5a3e;
+  --pri-dark: #2e452f;
+  --bg: #f7f4f0;
+  --bdr: #e0d6cf;
+  --sub: #8a7a6a;
+  background: #f7f4f0 !important;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif !important;
+}
+
+#pg-login .login-box,
+.login-wrap .login-box {
+  background: #ffffff !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 32px rgba(0, 0, 0, 0.12) !important;
+  width: 480px !important;
+  max-width: 94vw !important;
+  padding: 32px 24px !important;
+  border: none !important;
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif !important;
+}
+
+/* PIN入力画面・従来ログイン画面時はコンパクトな360px幅に統一 */
+#pg-login .login-box:has(#tb-pin-view[style*="block"]),
+#pg-login .login-box:has(#tr-login-pin-view[style*="block"]),
+#pg-login .login-box:has(#mp-pin-view[style*="block"]),
+#pg-login .login-box:has(#tb-trad-view[style*="block"]),
+#pg-login .login-box:has(#tr-login-trad-view[style*="block"]),
+#pg-login .login-box:has(#mp-trad-view[style*="block"]),
+.login-wrap .login-box:has(#pin-dots),
+.login-wrap .login-box:has(#l-id) {
+  width: 360px !important;
+  max-width: 92vw !important;
+  padding: 24px 20px !important;
+}
+
+#pg-login .login-box:has(#tb-pin-view[style*="block"]) .login-logo,
+#pg-login .login-box:has(#tr-login-pin-view[style*="block"]) .login-logo,
+#pg-login .login-box:has(#mp-pin-view[style*="block"]) .login-logo {
+  display: none !important;
+}
+
+#pg-login .login-logo,
+.login-wrap .login-logo {
+  text-align: center !important;
+  margin-bottom: 16px !important;
+}
+
+#pg-login .login-logo img,
+.login-wrap .login-logo img {
+  width: 68px !important;
+  height: 68px !important;
+  object-fit: cover !important;
+  border-radius: 14px !important;
+  margin: 0 auto 10px !important;
+  display: block !important;
+}
+
+#pg-login .login-logo h1,
+.login-wrap .login-logo h1,
+.login-wrap .hu-login-title {
+  font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif !important;
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  color: #3d5a3e !important;
+  letter-spacing: 0.4px !important;
+  margin: 0 !important;
+  line-height: 1.35 !important;
+}
+
+/* スタッフカード一覧の統一 */
+#pg-login #tb-staff-card-grid,
+#pg-login #tr-login-staff-grid,
+#pg-login #mp-staff-card-grid,
+.login-wrap #staff-card-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  max-height: 48vh !important;
+  overflow-y: auto !important;
+  padding: 4px !important;
+}
+
+@media (max-width: 460px) {
+  #pg-login #tb-staff-card-grid,
+  #pg-login #tr-login-staff-grid,
+  #pg-login #mp-staff-card-grid,
+  .login-wrap #staff-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+#pg-login .staff-login-card,
+#pg-login .tr-staff-card,
+#pg-login .mp-staff-card,
+.login-wrap .staff-login-card {
+  background: #f8f6f2 !important;
+  border: 1.5px solid #e0d6cf !important;
+  border-radius: 12px !important;
+  padding: 16px 10px !important;
+  text-align: center !important;
+  cursor: pointer !important;
+  transition: border-color 0.18s ease, transform 0.18s ease !important;
+}
+
+#pg-login .staff-login-card:hover,
+#pg-login .tr-staff-card:hover,
+#pg-login .mp-staff-card:hover,
+.login-wrap .staff-login-card:hover {
+  border-color: #3d5a3e !important;
+  transform: translateY(-2px) !important;
+}
+
+/* 緑の丸・スタッフ名・役職バッジのサイズ＆書体を完全統一 */
+.staff-login-card > div:nth-child(1),
+.tr-staff-card > div:nth-child(1),
+.mp-staff-card > div:nth-child(1) {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 50% !important;
+  background: #3d5a3e !important;
+  color: #ffffff !important;
+  font-size: 17px !important;
+  font-weight: 800 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 auto 8px !important;
+}
+
+.staff-login-card > div:nth-child(2),
+.tr-staff-card > div:nth-child(2),
+.mp-staff-card > div:nth-child(2) {
+  font-size: 14px !important;
+  font-weight: 800 !important;
+  color: #1e293b !important;
+  line-height: 1.3 !important;
+}
+
+.staff-login-card > div:nth-child(3),
+.tr-staff-card > div:nth-child(3),
+.mp-staff-card > div:nth-child(3) {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #8a7a6a !important;
+  background: #ffffff !important;
+  border: 1px solid #e0d6cf !important;
+  border-radius: 999px !important;
+  padding: 2px 8px !important;
+  margin-top: 6px !important;
+  display: inline-block !important;
+}
+
+/* PIN画面のアバター・ドット・キーパッドも統一 */
+#pin-avatar,
+#tb-pin-avatar,
+#tr-pin-avatar,
+#mp-pin-avatar {
+  width: 52px !important;
+  height: 52px !important;
+  border-radius: 50% !important;
+  background: #3d5a3e !important;
+  color: #ffffff !important;
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  margin: 0 auto 6px !important;
+}
+
+#pg-login .tr-pin-dot.filled {
+  background: #3d5a3e !important;
+  border-color: #3d5a3e !important;
+}
+
+#pg-login .tr-pin-key,
+#pg-login .tb-pin-key,
+#pg-login .mp-pin-key,
+.login-wrap .pin-key {
+  border-color: #e0d6cf !important;
+  color: #1e293b !important;
+}
+
+#pg-login .tr-pin-key.fn,
+#pg-login .tb-pin-key.fn,
+#pg-login .mp-pin-key.fn,
+.login-wrap .pin-key.fn {
+  background: #f3efe9 !important;
+  color: #3d5a3e !important;
+}
+
+</style>
 </head>
 <body>
-<p><a href="DagashiShop-main/index.html">DagashiShop-main/index.html</a></p>
+
+  <!-- ログイン: 既存 Porte/tablet.html のログイン画面そのまま。職員カードの並びに「レジ用」を1枚追加 -->
+  <div id="pg-login">
+    <div class="login-box">
+      <div class="login-logo">
+        <img src="data:image/png;base64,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" onerror="this.style.display='none'" alt="">
+        <h1>📋 HITOTSUGI</h1>
+      </div>
+
+      <!-- スタッフカード選択画面 -->
+      <div id="tb-card-view">
+        <div style="font-size:12px;color:var(--sub);text-align:center;margin-bottom:14px;">スタッフを選択してください</div>
+        <div id="tb-staff-card-grid"
+          style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;max-height:48vh;overflow-y:auto;padding:4px">
+          <div class="tb-staff-card" data-kind="staff" data-id="dummy-staff-1" data-name="職員A" data-role="サービス管理責任者" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">職</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">職員A</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">サービス管理責任者</div></div>
+          <div class="tb-staff-card" data-kind="staff" data-id="dummy-staff-2" data-name="職員B" data-role="生活支援員" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">職</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">職員B</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">生活支援員</div></div>
+          <div class="tb-staff-card" data-kind="staff" data-id="dummy-staff-3" data-name="職員C" data-role="職業指導員" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">職</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">職員C</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">職業指導員</div></div>
+          <div class="tb-staff-card" data-kind="register" data-id="" data-name="レジ用" data-role="閲覧者" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">レ</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">レジ用</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">閲覧者</div></div>
+        </div>
+        <label style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-size:12px;font-weight:600;color:var(--sub);cursor:pointer;">
+          <input type="checkbox" id="chk-keep-login" checked style="width:16px;height:16px;accent-color:var(--pri);cursor:pointer;">
+          <span>📱 ログイン状態を保持する（個人スマホ用）</span>
+        </label>
+        <div id="dummy-note" style="font-size:11px;color:var(--sub);text-align:center;margin-top:8px">ローカル検証用ダミーモード（実データ未接続・PINは任意の4桁）</div>
+        <div id="login-err" style="text-align:center;margin-top:10px;color:#c62828;font-size:12px;font-weight:700;display:none;"></div>
+      </div>
+
+      <!-- 4桁PINテンキー画面 -->
+      <div id="tb-pin-view" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <button type="button" onclick="showTopCardView()"
+            style="background:none;border:1px solid var(--bdr);border-radius:8px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;color:var(--pri)">←
+            戻る</button>
+          <div style="font-size:11px;color:var(--sub)">暗証番号認証</div>
+        </div>
+        <div style="text-align:center;margin-bottom:12px">
+          <div id="tb-pin-avatar"
+            style="width:48px;height:48px;border-radius:50%;background:var(--pri);color:#fff;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 4px">
+            ?</div>
+          <div id="tb-pin-name" style="font-size:16px;font-weight:800;color:var(--txt)">-</div>
+          <div id="tb-pin-role" style="font-size:11px;color:var(--sub);margin-top:1px">-</div>
+        </div>
+        <div id="tb-pin-err"
+          style="text-align:center;margin-bottom:10px;color:#c62828;font-size:12px;font-weight:700;display:none;"></div>
+        <div style="font-size:11px;color:var(--sub);text-align:center;margin-bottom:6px">4桁の暗証番号（PIN）を入力</div>
+        <div id="tb-pin-dots" style="display:flex;justify-content:center;gap:14px;margin-bottom:16px">
+          <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span
+            class="pin-dot"></span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+          <button type="button" onclick="pressTopPinKey('1')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">1</button>
+          <button type="button" onclick="pressTopPinKey('2')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">2</button>
+          <button type="button" onclick="pressTopPinKey('3')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">3</button>
+          <button type="button" onclick="pressTopPinKey('4')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">4</button>
+          <button type="button" onclick="pressTopPinKey('5')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">5</button>
+          <button type="button" onclick="pressTopPinKey('6')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">6</button>
+          <button type="button" onclick="pressTopPinKey('7')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">7</button>
+          <button type="button" onclick="pressTopPinKey('8')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">8</button>
+          <button type="button" onclick="pressTopPinKey('9')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">9</button>
+          <button type="button" onclick="clearTopPinKey()" style="padding:12px 0;font-size:14px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#f5f0ea;color:var(--pri);cursor:pointer">None</button>
+          <button type="button" onclick="pressTopPinKey('0')" style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">0</button>
+          <button type="button" onclick="backspaceTopPinKey()" style="padding:12px 0;font-size:14px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#f5f0ea;color:var(--pri);cursor:pointer">⌫</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メニュー（ログイン後） -->
+  <section id="home" style="display:none"><h1>HITOTSUGI</h1><p id="who"></p><div class="menu" id="menu"></div>
+  <p><button id="btn-logout-top" type="button" onclick="topLogout()">ログアウト</button></p></section>
+
+<script>
+/* カード・PINキーのクリック処理。初期化に依存しないよう、カード自体の onclick から直接呼ぶ。
+   このスクリプト単体で「カード→PIN→メニュー」まで通る（認証本体が読めない環境でも止まらない）。 */
+var _topSelected = null;   /* {kind:'staff'|'register', id, name, role} */
+var _topPin = '';
+var TOP_MENUS = [
+ ['店舗TOP','DagashiShop-main/index.html','register'],['レジ','DagashiShop-main/regi.html','register'],
+ ['レジスキャナー','DagashiShop-main/regi2.html','register'],['バーコードスキャナー','DagashiShop-main/scanner.html','register'],
+ ['タイムカード','Porte/timecard.html','register'],['珈琲HACCP','Porte/haccp.html','register'],
+ ['お弁当メニュー','Porte/bento/menu_only.html','register'],['モバイルTOP','DagashiShop-main/mobile_top.html','register'],
+ ['在庫管理','DagashiShop-main/inventory.html','register'],['在庫管理（スマホ版）','DagashiShop-main/mobile.html','register'],
+ ['Porte本体','Porte/index.html','staff'],['タブレットの記録','Porte/tablet.html','staff'],
+ ['研修アカデミー','Porte/training.html','staff'],['マイページ','Porte/mypage.html','staff'],
+ ['売上管理','DagashiShop-main/admin.html','staff'],['売上分析','DagashiShop-main/analytics.html','staff'],
+ ['仕入れ・賞味期限','DagashiShop-main/purchase-log.html','staff'],['個別支援計画','Porte/support-plan-builder.html','staff'],
+ ['お弁当（管理・集計）','Porte/bento/index.html','staff'],['作業スケジュール','Porte/work-schedule.html','staff']];
+function topEl(id) { return document.getElementById(id); }
+function selectTopCard(el) {
+  _topSelected = { kind: el.getAttribute('data-kind') || 'staff',
+                   id: el.getAttribute('data-id') || '',
+                   name: el.getAttribute('data-name') || '',
+                   role: el.getAttribute('data-role') || 'スタッフ' };
+  _topPin = '';
+  topEl('tb-pin-avatar').textContent = _topSelected.kind === 'register' ? 'レ' : (_topSelected.name.charAt(0) || '?');
+  topEl('tb-pin-name').textContent = _topSelected.name;
+  topEl('tb-pin-role').textContent = _topSelected.role;
+  topEl('tb-pin-err').style.display = 'none';
+  topEl('tb-pin-err').textContent = '';
+  updateTopPinDots();
+  topEl('tb-card-view').style.display = 'none';
+  topEl('tb-pin-view').style.display = 'block';
+}
+function showTopCardView() {
+  _topSelected = null;
+  _topPin = '';
+  topEl('tb-pin-view').style.display = 'none';
+  topEl('tb-card-view').style.display = 'block';
+}
+function updateTopPinDots() {
+  var dots = document.querySelectorAll('#tb-pin-dots .pin-dot');
+  dots.forEach(function (dot, idx) {
+    if (idx < _topPin.length) { dot.style.background = 'var(--pri)'; dot.style.borderColor = 'var(--pri)'; }
+    else { dot.style.background = '#fff'; dot.style.borderColor = '#ccc'; }
+  });
+}
+function pressTopPinKey(num) {
+  var errEl = topEl('tb-pin-err');
+  if (errEl) errEl.style.display = 'none';
+  if (_topPin.length >= 4) return;
+  _topPin += num;
+  updateTopPinDots();
+  if (_topPin.length === 4) setTimeout(verifyTopPin, 150);
+}
+function backspaceTopPinKey() {
+  if (_topPin.length > 0) { _topPin = _topPin.slice(0, -1); updateTopPinDots(); }
+}
+function clearTopPinKey() { _topPin = ''; updateTopPinDots(); }
+function topPinError(msg) {
+  var errEl = topEl('tb-pin-err');
+  errEl.textContent = msg;
+  errEl.style.display = 'block';
+  _topPin = '';
+  updateTopPinDots();
+}
+function showTopHome(p) {
+  topEl('pg-login').style.display = 'none';
+  topEl('home').style.display = 'block';
+  topEl('who').textContent = 'ログイン中：' + (p.role === 'register' ? 'レジ用（閲覧者）'
+    : (p.displayName || '') + '（' + (p.role === 'admin' ? '職員・管理者' : '職員・一般') + '）');
+  var level = { register: 1, staff: 2, admin: 3 };
+  topEl('menu').innerHTML = TOP_MENUS
+    .filter(function (m) { return level[p.role] >= level[m[2]]; })
+    .map(function (m) { return '<a href="' + m[1] + '">' + m[0] + '</a>'; }).join('');
+}
+async function verifyTopPin() {
+  if (!_topSelected || _topPin.length !== 4) return;
+  var sel = _topSelected, pin = _topPin;
+  var keepEl = topEl('chk-keep-login');
+  var remember = keepEl ? keepEl.checked : true;
+  try {
+    if (window.HitotsugiAuth) {
+      var p = sel.kind === 'register'
+        ? await HitotsugiAuth.signInRegister(pin, remember)
+        : await HitotsugiAuth.signInStaff(sel.id, pin, remember);
+      showTopHome(p);
+    } else {
+      /* 認証本体が読めないプレビュー等でも、ダミーとしてメニューまで通す */
+      showTopHome({ role: sel.kind === 'register' ? 'register'
+                     : (sel.role === 'サービス管理責任者' || sel.role === '管理者') ? 'admin' : 'staff',
+                     displayName: sel.name });
+    }
+  } catch (e) { topPinError(e.message || '暗証番号（PIN）が違います'); }
+}
+async function topLogout() {
+  try { if (window.HitotsugiAuth) await HitotsugiAuth.signOut(); } catch (e) {}
+  location.reload();
+}
+document.addEventListener('keydown', function (e) {
+  if (topEl('tb-pin-view').style.display !== 'block') return;
+  if (/^[0-9]$/.test(e.key)) pressTopPinKey(e.key);
+  else if (e.key === 'Backspace') backspaceTopPinKey();
+});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+/* auth-config.js をそのままインライン化 */
+// 新Supabase実接続設定（2026-12-25差し替え）。公開反映は未実施。
+// anon keyは公開前提。service_role・パスワード・PINは書かない。
+window.HITOTSUGI_AUTH_CONFIG={
+ dummyMode:false,
+ supabaseUrl:'https://lqgmcdrvhvyvtbwtkmbf.supabase.co', supabaseAnonKey:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxxZ21jZHJ2aHZ5dnRid3RrbWJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNDkwMzYsImV4cCI6MjExMzYyNTAzNn0.IHis-g4nI1tsmMhjRCqQRGkeon524KEpWB2FuRpyAmM',
+ // 裏ログイン: 職員 staff-<スタッフID>@hitotsugi.local / hitotsugi-<PIN>、
+ // レジ用 user@hitotsugi.local / hitotsugi-<PIN>。PIN自体は書かない。
+ // ダミーモードは職員・レジ用とも任意の4桁で通る。
+ pinPasswordPrefix:'hitotsugi-',
+ registerEmail:'user@hitotsugi.local',
+ accountEmails:{register:'user@hitotsugi.local'},
+ staffTable:'スタッフ',
+ // ダミー名簿（名前と役職だけ。PINは持たない）
+ dummyStaff:[
+  {id:'dummy-staff-1',name:'職員A',role:'サービス管理責任者'},
+  {id:'dummy-staff-2',name:'職員B',role:'生活支援員'},
+  {id:'dummy-staff-3',name:'職員C',role:'職業指導員'}
+ ],
+ loginPage:'index.html', staffIdleLimitMs:30*60*1000, registerMaxSessionMs:16*60*60*1000
+};
+</script>
+<script>
+/* auth-guard.js をそのままインライン化 */
+
+/* auth-guard.js - 新システム共通ログインガード
+ 画面は職員名／レジ用カード＋4桁PIN。裏側はSupabase Authログイン:
+   職員: staff-<スタッフID>@hitotsugi.local / hitotsugi-<PIN>
+   レジ用: user@hitotsugi.local / hitotsugi-<PIN>
+ PIN・パスワードはコードに書かない（接頭辞だけ設定に持つ）。
+ dummyMode:true の間だけローカル検証用セッションを使う（公開前に必ずfalse）。 */
+(function(global){'use strict';
+var ROLE={register:1,staff:2,admin:3},PERSIST='hitotsugi_auth_persist',DEVICE='hitotsugi_device_type',START='hitotsugi_auth_started_at',ACT='hitotsugi_auth_last_activity_at',DUMMY='hitotsugi_dummy_session',STAFF='hitotsugi_staff_session';
+var client=null,clientPersist=null,profile=null,staffCache=null,tokenCache=null,tokenExp=0;
+function cfg(){return global.HITOTSUGI_AUTH_CONFIG||{}}
+function dummy(){return cfg().dummyMode===true}
+function configured(){var c=cfg();return dummy()||!!(c.supabaseUrl&&c.supabaseAnonKey&&global.supabase&&global.supabase.createClient)}
+function pinPassword(pin){return (cfg().pinPasswordPrefix||'hitotsugi-')+String(pin||'')}
+function registerEmail(){return cfg().registerEmail||(cfg().accountEmails||{}).register||'user@hitotsugi.local'}
+function staffEmail(id){return 'staff-'+String(id||'')+'@hitotsugi.local'}
+function detectDevice(){try{var v=localStorage.getItem(DEVICE);if(v==='pc'||v==='tablet')return v}catch(e){}
+ var touch=(navigator.maxTouchPoints||0)>0, w=Math.min(screen.width||9999,screen.height||9999);
+ return (touch&&w<=1024)?'tablet':'pc'}
+function setDeviceType(t){try{localStorage.setItem(DEVICE,t)}catch(e){} return t}
+function defaultRemember(){return detectDevice()==='pc'}
+function persistPref(){try{var v=localStorage.getItem(PERSIST);if(v==='1')return true;if(v==='0')return false}catch(e){} return defaultRemember()}
+function setPersist(r){try{localStorage.setItem(PERSIST,r?'1':'0')}catch(e){}}
+function backing(r){return r?localStorage:sessionStorage}
+function storageFor(r){var b=backing(r);return{getItem:function(k){try{return b.getItem(k)}catch(e){return null}},setItem:function(k,v){try{b.setItem(k,v)}catch(e){}},removeItem:function(k){try{b.removeItem(k)}catch(e){}}}}
+function getClient(){if(dummy()||!configured())return null;var r=persistPref();if(client&&clientPersist===r)return client;
+ client=global.supabase.createClient(cfg().supabaseUrl,cfg().supabaseAnonKey,{auth:{storage:storageFor(r),persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});clientPersist=r;return client}
+function hide(){try{document.documentElement.style.visibility='hidden'}catch(e){}}
+function show(){try{document.documentElement.style.visibility=''}catch(e){}}
+function block(msg){hide();function render(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン設定を確認してください</h1><p></p></main>';document.body.querySelector('p').textContent=msg;show()}
+ if(document.body)render();else document.addEventListener('DOMContentLoaded',render,{once:true})}
+function norm(r){if(r==='register')return'register';if(r==='staff')return'staff';if(['store_admin','hq','admin'].indexOf(r)>=0)return'admin';return null}
+function dummyProfile(){try{var raw=backing(persistPref()).getItem(DUMMY)||sessionStorage.getItem(DUMMY)||localStorage.getItem(DUMMY);if(!raw)return null;var d=JSON.parse(raw);return d&&ROLE[d.role]?d:null}catch(e){return null}}
+async function loadProfile(user){var sb=getClient();if(!sb||!user)return null;
+ var email=(user.email||'').toLowerCase();
+ /* レジ用はプロフィール登録上の役割が staff でも、画面・権限上は register として扱う。
+    （DB側RLSの役割分離は staff_profiles.role='register' 登録が本命。未登録の間は
+      データ側では職員扱いになるため、公開前にDB側の登録を直すこと） */
+ if(email===registerEmail().toLowerCase())
+  return{id:user.id,loginName:'USER',displayName:'レジ用',profileRole:'register',role:'register',authMethod:'register-pin'};
+ var staffId=null,m=email.match(/^staff-(.+)@hitotsugi\.local$/);if(m)staffId=m[1];
+ try{var res=await sb.from('staff_profiles').select('id,login_name,display_name,role,is_active').eq('id',user.id).maybeSingle();
+  if(!res.error&&res.data&&res.data.is_active&&norm(res.data.role))
+   return{id:res.data.id,staffId:staffId||res.data.login_name,loginName:res.data.login_name,displayName:res.data.display_name,profileRole:res.data.role,role:norm(res.data.role),authMethod:'staff-pin'}}catch(e){}
+ if(staffId)return{id:user.id,staffId:staffId,loginName:staffId,displayName:staffId,profileRole:'staff',role:'staff',authMethod:'staff-pin'};
+ var emails=cfg().accountEmails||{};
+ for(var k in emails)if(emails[k].toLowerCase()===email)return{id:user.id,loginName:k,displayName:k,profileRole:k,role:k};
+ return null}
+async function current(){if(dummy()){profile=dummyProfile()||staffProfile();return profile}
+ var sb=getClient();if(!sb)return null;
+ var r=await sb.auth.getSession(),sess=r&&r.data?r.data.session:null;
+ /* 実接続時はAuthセッションが無いローカル職員セッションだけでは通さない */
+ if(!sess||!sess.user){profile=null;return null}
+ tokenCache=sess.access_token||null;tokenExp=sess.expires_at?Number(sess.expires_at)*1000:0;
+ profile=await loadProfile(sess.user);
+ var sp=staffProfile();
+ if(profile&&sp&&(String(sp.id)===String(profile.staffId||'')||String(sp.id)===String(profile.loginName||''))){
+  profile.displayName=sp.displayName||profile.displayName;profile.staffName=sp.staffName||sp.displayName;
+  profile.staffRole=sp.staffRole;if(sp.role==='admin')profile.role='admin'}
+ return profile}
+async function getAccessToken(){if(dummy())return null;var sb=getClient();if(!sb)return null;
+ if(tokenCache&&tokenExp&&Date.now()<tokenExp-30000)return tokenCache;
+ try{var r=await sb.auth.getSession(),sess=r&&r.data?r.data.session:null;
+  tokenCache=sess?sess.access_token:null;tokenExp=sess&&sess.expires_at?Number(sess.expires_at)*1000:0;
+  return tokenCache}catch(e){return null}}
+function redirect(page,reason){var p=page||cfg().loginPage||'index.html';location.replace(p+'?reason='+encodeURIComponent(reason||'login'))}
+function expired(role){var now=Date.now(),c=cfg();try{var started=Number(backing(persistPref()).getItem(START)||0);
+ if(role==='register'&&started&&c.registerMaxSessionMs&&now-started>c.registerMaxSessionMs)return true;
+ if(role!=='register'&&!persistPref()){var last=Number(sessionStorage.getItem(ACT)||started||0);if(last&&c.staffIdleLimitMs&&now-last>c.staffIdleLimitMs)return true}}catch(e){}return false}
+function watch(role,page){function mark(){try{sessionStorage.setItem(ACT,String(Date.now()))}catch(e){}}mark();
+ ['pointerdown','keydown','touchstart'].forEach(function(n){document.addEventListener(n,mark,{passive:true})});
+ setInterval(async function(){if(expired(role)){await signOut();redirect(page,'expired')}},60000)}
+async function requireRole(min,opt){hide();opt=opt||{};if(!configured()){block('auth-config.jsに新Supabaseの接続設定が入っていません。');return null}
+ try{var p=await current();if(!p){redirect(opt.loginPage,'login');return null}
+  if(expired(p.role)){await signOut();redirect(opt.loginPage,'expired');return null}
+  if((ROLE[p.role]||0)<(ROLE[min]||99)){redirect(opt.loginPage,'forbidden');return null}
+  watch(p.role,opt.loginPage);show();global.dispatchEvent(new CustomEvent('hitotsugi-auth-ready',{detail:p}));return p}
+ catch(e){console.error(e);redirect(opt.loginPage,'error');return null}}
+function clearPin(){['porte_session','tb_me','mp','porte_training_admin_auth'].forEach(function(k){try{sessionStorage.removeItem(k)}catch(e){}});
+ try{localStorage.removeItem('porte_session');localStorage.setItem('porte_keep_login','0')}catch(e){}}
+async function signOut(){clearPin();profile=null;tokenCache=null;tokenExp=0;try{localStorage.removeItem(DUMMY);sessionStorage.removeItem(DUMMY);localStorage.removeItem(STAFF);sessionStorage.removeItem(STAFF);localStorage.removeItem(START);sessionStorage.removeItem(START);sessionStorage.removeItem(ACT)}catch(e){}
+ var sb=getClient();if(sb)try{await sb.auth.signOut()}catch(e){}}
+async function signIn(type,password,remember,loginId){if(type==='staff'||type==='admin')throw new Error('職員は名前を選んでPINを入れてください');if(!ROLE[type])throw new Error('不明なアカウント種別です');
+ if(!password)throw new Error('PINを入れてください');
+ if(remember===undefined)remember=defaultRemember();setPersist(!!remember);client=null;clientPersist=null;clearPin();
+ if(dummy()){var d={id:'dummy-'+type,loginName:type,displayName:type==='register'?'閲覧者（レジ用）':type,role:type,profileRole:type};
+  try{backing(!!remember).setItem(DUMMY,JSON.stringify(d));backing(!!remember).setItem(START,String(Date.now()));sessionStorage.setItem(ACT,String(Date.now()))}catch(e){}
+  profile=d;return d}
+ if(!configured())throw new Error('auth-config.jsが未設定です');
+ var email=(cfg().accountEmails||{})[type];if(loginId){var lid=String(loginId).trim();email=lid.indexOf('@')>=0?lid:((cfg().accountEmails||{})[lid.toLowerCase()]||lid.toLowerCase()+'@hitotsugi.local')}if(!email)throw new Error('アカウント設定がありません');
+ var sb=getClient();try{await sb.auth.signOut()}catch(e){}
+ var authPw=/^\d{4}$/.test(String(password))?pinPassword(password):password;
+ var r=await sb.auth.signInWithPassword({email:email,password:authPw});
+ if(r.error||!r.data||!r.data.user)throw new Error('PINが違います');
+ var p=await loadProfile(r.data.user);
+ if(!p||p.role!==type){await sb.auth.signOut();throw new Error('このアカウントには権限が設定されていません')}
+ try{backing(!!remember).setItem(START,String(Date.now()));sessionStorage.setItem(ACT,String(Date.now()))}catch(e){}
+ if(r.data.session){tokenCache=r.data.session.access_token;tokenExp=r.data.session.expires_at?Number(r.data.session.expires_at)*1000:0}
+ profile=p;return p}
+
+/* ── 職員ログイン: 職員名を押してPIN（既存Porte方式） ──
+ 実接続時は名簿RPC（名前・役職のみ）とPIN照合RPC（サーバー側）を使う。password列はブラウザへ出さない。
+ PINはコードに書かない。ダミーモードは名簿だけ持ち、PINは照合しない
+ （config.dummyStaffPins を検証時に注入した場合のみ照合する）。 */
+var ROLE_ORDER={'サービス管理責任者':1,'生活支援員':2,'職業指導員':3};
+function todayStr(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function normStaff(s){if(!s)return null;return{id:String(s.id||''),name:String(s.name||s['名前']||''),role:String(s.role||s['役職']||'スタッフ'),
+ loginId:String(s.loginId||''),password:String(s.password||''),status:String(s.status||s.userStatus||''),
+ startDate:String(s.startDate||s.joinDate||''),endDate:String(s.endDate||s.retireDate||''),
+ isAdmin:s.isAdmin===true,isRetired:s.isRetired===true,isArchived:s.isArchived===true,active:s.active}}
+function staffActive(s){if(!s||!s.id||!s.name)return false;var lid=s.loginId.toLowerCase(),nm=s.name.toLowerCase();
+ if(lid==='administrator'||nm==='administrator')return false;
+ if(['無効','非表示','削除','退職','退職済','離職','利用終了','退所'].indexOf(s.status)>=0)return false;
+ if(s.isArchived||s.isRetired||s.active===false)return false;var td=todayStr();
+ if(s.startDate&&s.startDate.slice(0,10)>td)return false;
+ if(s.endDate&&s.endDate.slice(0,10)<td)return false;return true}
+function sortStaff(list){return list.slice().sort(function(a,b){var d=(ROLE_ORDER[a.role]||99)-(ROLE_ORDER[b.role]||99);
+ return d!==0?d:String(a.id).localeCompare(String(b.id))})}
+async function listStaff(){var rows;
+ if(dummy()){rows=cfg().dummyStaff||[]}
+ else{if(!configured())throw new Error('auth-config.jsが未設定です');var sb=getClient();
+  /* 名簿は list_staff_names RPC のみ（名前・役職・在籍期間）。スタッフ表の直接参照はしない */
+  var rpc=await sb.rpc('list_staff_names');
+  if(rpc.error||!rpc.data)throw new Error('スタッフ一覧を読み込めませんでした');
+  rows=rpc.data}
+ staffCache=sortStaff(rows.map(normStaff).filter(staffActive));
+ return staffCache.map(function(s){return{id:s.id,name:s.name,role:s.role}})}
+function staffRole(s){return(s.isAdmin||s.role==='管理者'||s.role==='サービス管理責任者')?'admin':'staff'}
+function staffProfile(){try{var raw=backing(persistPref()).getItem(STAFF)||sessionStorage.getItem(STAFF)||localStorage.getItem(STAFF);
+ if(!raw)return null;var d=JSON.parse(raw);return d&&(d.role==='staff'||d.role==='admin')?d:null}catch(e){return null}}
+async function signInStaff(staffId,pin,remember){pin=String(pin||'');
+ if(!/^\d{4}$/.test(pin))throw new Error('4桁のPINを入れてください');
+ if(!staffCache)await listStaff();
+ var s=(staffCache||[]).filter(function(x){return String(x.id)===String(staffId)})[0];
+ if(!s)throw new Error('スタッフを選んでください');
+ if(remember===undefined)remember=defaultRemember();
+ if(dummy()){var pins=cfg().dummyStaffPins;if(pins&&String(pins[s.id]||'')!==pin)throw new Error('暗証番号（PIN）が違います')}
+ else{/* 裏側で職員Authアカウントへログインし、Authセッションを作る */
+  setPersist(!!remember);client=null;clientPersist=null;tokenCache=null;tokenExp=0;
+  var sb=getClient();if(!sb)throw new Error('auth-config.jsが未設定です');
+  try{await sb.auth.signOut()}catch(e){}
+  var r=await sb.auth.signInWithPassword({email:staffEmail(s.id),password:pinPassword(pin)});
+  if(r.error||!r.data||!r.data.user)throw new Error('暗証番号（PIN）が違います');
+  var p=await loadProfile(r.data.user);
+  if(!p||(p.role!=='staff'&&p.role!=='admin')){await sb.auth.signOut();throw new Error('このアカウントには権限が設定されていません')}
+  if(r.data.session){tokenCache=r.data.session.access_token;tokenExp=r.data.session.expires_at?Number(r.data.session.expires_at)*1000:0}}
+ setPersist(!!remember);clearPin();
+ var d={id:s.id,loginName:s.loginId||s.id,displayName:s.name,staffName:s.name,staffRole:s.role,role:staffRole(s),profileRole:staffRole(s),authMethod:'staff-pin'};
+ try{backing(!!remember).setItem(STAFF,JSON.stringify(d));backing(!!remember).setItem(START,String(Date.now()));
+  sessionStorage.setItem(ACT,String(Date.now()));
+  /* Porte系画面で名前+PINを二度聞かないよう既存セッションも置く */
+  var porte=JSON.stringify({id:s.id,name:s.name,role:s.role,loginId:s.loginId,keepLogin:!!remember,loginDate:todayStr(),lastActiveAt:Date.now()});
+  sessionStorage.setItem('porte_session',porte);sessionStorage.setItem('tb_me',porte);
+  if(remember)localStorage.setItem('porte_session',porte);else localStorage.removeItem('porte_session');
+  localStorage.setItem('porte_keep_login',remember?'1':'0')}catch(e){}
+ profile=d;return d}
+/* ── レジ用（閲覧者）ログイン: PINコード方式（職員と同じテンキー） ──
+ PINはコードに書かない。実接続時は閲覧者アカウント（user@hitotsugi.local）へ
+ hitotsugi-<PIN> でAuthログインする。
+ ダミーモードは任意の4桁で通る（config.dummyRegisterPin を検証時に注入した場合のみ照合）。 */
+async function signInRegister(pin,remember){pin=String(pin||'');
+ if(!/^\d{4}$/.test(pin))throw new Error('4桁のPINを入れてください');
+ if(dummy()&&cfg().dummyRegisterPin&&String(cfg().dummyRegisterPin)!==pin)throw new Error('暗証番号（PIN）が違います');
+ var p=await signIn('register',pin,remember,'USER');return p}
+/* 店舗側などRESTを直接叩く旧コードへ、ログイン中セッションのトークンを付ける。
+   anon keyのままではRLSで止まるため。対象は新SupabaseのREST/Storageのみで、
+   既にユーザートークンが付いている場合は触らない。 */
+(function installFetchToken(){
+ if(!global.fetch||global.__hitotsugiFetchToken)return;global.__hitotsugiFetchToken=true;
+ var origFetch=global.fetch.bind(global);
+ global.fetch=async function(input,init){
+  try{
+   if(!dummy()&&cfg().supabaseUrl){
+    var url=typeof input==='string'?input:(input&&input.url)||'';
+    if(url.indexOf(cfg().supabaseUrl+'/rest/v1/')===0||url.indexOf(cfg().supabaseUrl+'/storage/v1/')===0){
+     var token=await getAccessToken();
+     if(token){
+      init=Object.assign({},init||{});
+      var headers=new Headers(init.headers||(typeof input!=='string'&&input?input.headers:undefined));
+      var auth=headers.get('Authorization')||'';
+      if(!auth||auth==='Bearer '+cfg().supabaseAnonKey)headers.set('Authorization','Bearer '+token);
+      if(!headers.get('apikey'))headers.set('apikey',cfg().supabaseAnonKey);
+      init.headers=headers;
+     }
+    }
+   }
+  }catch(e){}
+  return origFetch(input,init);
+ };
+})();
+global.HitotsugiAuth={getClient:getClient,getCurrentProfile:current,requireRole:requireRole,signIn:signIn,signInRegister:signInRegister,listStaff:listStaff,getAccessToken:getAccessToken,signInStaff:signInStaff,signOut:signOut,clearPortePinSession:clearPin,detectDevice:detectDevice,setDeviceType:setDeviceType,defaultRemember:defaultRemember,isDummyMode:dummy,get profile(){return profile}};
+})(window);
+</script>
+<script>
+/* 初期化（失敗してもカード・PINは上のスクリプトで動く） */
+(function () {
+  try { topEl('chk-keep-login').checked = HitotsugiAuth.defaultRemember(); } catch (e) {}
+  try { if (!HitotsugiAuth.isDummyMode()) topEl('dummy-note').style.display = 'none'; } catch (e) {}
+  try {
+    var reason = new URLSearchParams(location.search).get('reason');
+    var err = topEl('login-err');
+    if (reason === 'forbidden') { err.textContent = 'その画面は職員のみです。職員でログインしてください。'; err.style.display = 'block'; }
+    if (reason === 'expired') { err.textContent = '時間が過ぎたため、もう一度ログインしてください。'; err.style.display = 'block'; }
+  } catch (e) {}
+  function esc(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function cardHtml(kind, id, name, role, initial) {
+    return '<div class="tb-staff-card" data-kind="' + kind + '" data-id="' + esc(id) + '" data-name="' + esc(name) + '" data-role="' + esc(role) + '" onclick="selectTopCard(this)">'
+      + '<div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">' + esc(initial) + '</div>'
+      + '<div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>'
+      + '<div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">' + esc(role) + '</div></div>';
+  }
+  /* 実接続時のみ名簿で差し替え。失敗・空なら静的カード（レジ用含む）を残す */
+  try {
+    if (!HitotsugiAuth.isDummyMode()) {
+      Promise.race([HitotsugiAuth.listStaff(),
+        new Promise(function (_, rej) { setTimeout(function () { rej(new Error('タイムアウト')); }, 5000); })])
+      .then(function (staff) {
+        if (!staff || !staff.length) return;
+        topEl('tb-staff-card-grid').innerHTML =
+          staff.map(function (s) { return cardHtml('staff', s.id, s.name, s.role || 'スタッフ', String(s.name || '').charAt(0) || '?'); }).join('')
+          + cardHtml('register', '', 'レジ用', '閲覧者', 'レ');
+      }).catch(function () {});
+    }
+  } catch (e) {}
+  try { HitotsugiAuth.getCurrentProfile().then(function (p) { if (p) showTopHome(p); }).catch(function () {}); } catch (e) {}
+})();
+</script>
 </body>
 </html>

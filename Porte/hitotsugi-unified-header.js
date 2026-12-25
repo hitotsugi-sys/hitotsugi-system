@@ -13,8 +13,10 @@
   // URLパラメータ ?unified=off で一時的に無効化して元のレイアウトを確認可能
   if (location.search.indexOf('unified=off') !== -1) return;
 
-  var PORTE_BASE = 'https://tomoda-dot.github.io/Porte/';
-  var DAGASHI_BASE = 'https://tomoda-dot.github.io/DagashiShop/';
+  // 新システム側の相対パスで解決（旧システムURLは参照しない）
+  var _scriptSrc = (document.currentScript && document.currentScript.src) || '';
+  var PORTE_BASE = _scriptSrc ? _scriptSrc.replace(/hitotsugi-unified-header\.js.*$/, '') : '../Porte/';
+  var DAGASHI_BASE = PORTE_BASE + '../DagashiShop-main/';
   (function () {
     var host = location.hostname || '';
     var path = location.pathname.replace(/\\/g, '/');
@@ -23,17 +25,14 @@
     if (location.protocol === 'file:') {
       if (path.indexOf('/Porte/bento/') !== -1) {
         PORTE_BASE = '../';
-        DAGASHI_BASE = '../../DagashiShop/';
+        DAGASHI_BASE = '../../DagashiShop-main/';
       } else if (path.indexOf('/Porte/') !== -1) {
         PORTE_BASE = './';
-        DAGASHI_BASE = '../DagashiShop/';
-      } else if (path.indexOf('/DagashiShop/') !== -1) {
+        DAGASHI_BASE = '../DagashiShop-main/';
+      } else if (path.indexOf('/DagashiShop-main/') !== -1) {
         PORTE_BASE = '../Porte/';
         DAGASHI_BASE = './';
       }
-    } else if (path.indexOf('/Porte/') !== -1 || path.indexOf('/DagashiShop/') !== -1) {
-      PORTE_BASE = location.origin + '/Porte/';
-      DAGASHI_BASE = location.origin + '/DagashiShop/';
     }
   })();
 
@@ -58,7 +57,7 @@
 
   function getTopUrl() {
     var isMobile = global.innerWidth <= 768 || /iPhone|Android.+Mobile/i.test(navigator.userAgent || '');
-    return DAGASHI_BASE + (isMobile ? 'mobile_top.html' : 'index.html');
+    return PORTE_BASE + '../index.html';
   }
 
   function getIconSrc() {

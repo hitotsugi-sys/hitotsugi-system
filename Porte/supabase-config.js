@@ -1,2 +1,4 @@
-// プレースホルダ: 旧システムの supabase-config.js はキー・接続情報を含むため値をコピーしていません。
-// 移行時に新しい接続情報で置き換えてください。
+// 新Supabase接続設定（2026-12-25）。anon keyは公開前提。service_roleは置かない。
+var SUPABASE_URL='https://lqgmcdrvhvyvtbwtkmbf.supabase.co';
+var SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxxZ21jZHJ2aHZ5dnRid3RrbWJmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgwNDkwMzYsImV4cCI6MjExMzYyNTAzNn0.IHis-g4nI1tsmMhjRCqQRGkeon524KEpWB2FuRpyAmM';
+var SUPABASE_ANON=SUPABASE_KEY;

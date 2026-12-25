@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head>
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>個別支援計画 AI＆定型文作成アシスタント (Standalone & Porte Ready)</title>
@@ -1011,7 +1011,7 @@
     async function initSupabaseConnection() {
       try {
         if (typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_KEY !== 'undefined') {
-          supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          supabaseClient = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
           document.getElementById('badgePorteStatus').textContent = 'Porte DB: 接続可能';
           document.getElementById('badgePorteStatus').style.background = '#dcfce7';
           document.getElementById('badgePorteStatus').style.color = '#15803d';

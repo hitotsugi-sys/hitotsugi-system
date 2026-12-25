@@ -135,10 +135,9 @@
   async function ensureAuth(sbClient) {
     if (!sbClient || !sbClient.auth) return null;
     try {
+      /* 匿名サインインはしない。TOPログインのAuthセッションを返すだけ */
       var res = await sbClient.auth.getSession();
-      if (res && res.data && res.data.session) return res.data.session;
-      var anon = await sbClient.auth.signInAnonymously();
-      return (anon && anon.data) ? anon.data.session : null;
+      return (res && res.data) ? res.data.session : null;
     } catch (e) {
       console.warn('PorteAuth.ensureAuth:', e);
       return null;

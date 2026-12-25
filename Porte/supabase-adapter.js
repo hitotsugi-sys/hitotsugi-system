@@ -4,11 +4,11 @@
 // Supabase操作に自動変換する
 // ═══════════════════════════════════════════════════
 
-var supabase = (typeof window !== 'undefined' && window.supabase && window.supabase.createClient) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+var supabase = (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.getClient()) || ((typeof window !== 'undefined' && window.supabase && window.supabase.createClient) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null);
 
 function _getSupabase() {
   if (!supabase && typeof window !== 'undefined' && window.supabase && window.supabase.createClient) {
-    supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    supabase = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   }
   if (!supabase) {
     throw new Error('Supabaseライブラリの読み込みに失敗しました。ネットワーク接続をご確認いただくか、ページを再読み込みしてください。');
@@ -420,17 +420,22 @@ async function _ensureAuthSession() {
   var sb = _getSupabase();
   if (!sb || !sb.auth) return;
   try {
-    var res = await sb.auth.getSession();
-    if (res && res.data && res.data.session) return;
-    if (!_authReadyPromise) {
-      _authReadyPromise = sb.auth.signInAnonymously()
-        .catch(function (e) { console.warn('signInAnonymously:', e); })
-        .finally(function () { _authReadyPromise = null; });
-    }
-    await _authReadyPromise;
+    /* 匿名サインインはしない。TOPログインのAuthセッションを使う */
+    await sb.auth.getSession();
   } catch (e) {
     console.warn('_ensureAuthSession:', e);
   }
+}
+
+/* スタッフ全件（管理用）。RLSで読めない一般職員は名簿RPCへ落とす */
+async function _getStaffAllOrNames() {
+  try {
+    var all = await _getAll('スタッフ');
+    if (all && all.length > 0) return all;
+  } catch (e) { /* fall through */ }
+  var r = await supabase.rpc('list_staff_names');
+  if (r.error) _throwErr(r.error);
+  return r.data || [];
 }
 
 async function gas(fn) {
@@ -469,8 +474,17 @@ async function gas(fn) {
     case 'deleteUser': return _del('利用者', a1);
 
     // ── スタッフ ──
+    case 'getStaffNames': {
+      // 名前選択用名簿はRPCのみ（PIN列をブラウザへ出さない）
+      var _rn = await supabase.rpc('list_staff_names');
+      if (_rn.error) _throwErr(_rn.error);
+      var _names = _rn.data || [];
+      var _ro = { 'サービス管理責任者': 1, '生活支援員': 2, '職業指導員': 3 };
+      _names.sort(function (a, b) { return (_ro[a.role] || 99) - (_ro[b.role] || 99); });
+      return _names;
+    }
     case 'getStaff':
-      var _st = await _getAll('スタッフ');
+      var _st = await _getStaffAllOrNames();
       var _roleOrder = { 'サービス管理責任者': 1, '生活支援員': 2, '職業指導員': 3 };
       _st.sort(function (a, b) { return (_roleOrder[a.role] || 99) - (_roleOrder[b.role] || 99); });
       return _st;
@@ -776,7 +790,7 @@ async function gas(fn) {
 
     // ── 初期データ（複合）──
     case 'getInitialData':
-      var p = await Promise.all([_getAll('利用者'), _getAll('作業種別'), _getSettings(), _getAll('スタッフ')]);
+      var p = await Promise.all([_getAll('利用者'), _getAll('作業種別'), _getSettings(), _getStaffAllOrNames()]);
       // 利用者のデフォルト補完
       var _iUsers = p[0].map(function (u) {
         if (!u.bentoPaymentMethod) u.bentoPaymentMethod = '工賃払い';

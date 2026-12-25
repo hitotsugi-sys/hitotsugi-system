@@ -3189,7 +3189,7 @@ async function getAuthenticatedSupabaseClient() {
 
   const cacheKey = `${url}|${key}`;
   if (!_bentoSbClient || _bentoSbClientKey !== cacheKey) {
-    _bentoSbClient = supabase.createClient(url, key);
+    _bentoSbClient = (window.HitotsugiAuth && window.HITOTSUGI_AUTH_CONFIG && url === HITOTSUGI_AUTH_CONFIG.supabaseUrl && HitotsugiAuth.getClient()) || supabase.createClient(url, key);
     _bentoSbClientKey = cacheKey;
     _bentoSbAuthPromise = null;
   }
@@ -3197,14 +3197,6 @@ async function getAuthenticatedSupabaseClient() {
   if (_bentoSbClient.auth) {
     try {
       const res = await _bentoSbClient.auth.getSession();
-      if (!res || !res.data || !res.data.session) {
-        if (!_bentoSbAuthPromise) {
-          _bentoSbAuthPromise = _bentoSbClient.auth.signInAnonymously()
-            .catch(e => { console.warn('signInAnonymously:', e); })
-            .finally(() => { _bentoSbAuthPromise = null; });
-        }
-        await _bentoSbAuthPromise;
-      }
     } catch (e) {
       console.warn('getAuthenticatedSupabaseClient auth error:', e);
     }
@@ -3276,7 +3268,7 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
     const [userRes, attRes, staffRes, staffAttRes] = await Promise.all([
       SB.from('利用者').select('*'),
       SB.from('出欠').select('*').eq('date', todayStr),
-      SB.from('スタッフ').select('*'),
+      SB.rpc('list_staff_names'),
       SB.from('スタッフ出欠').select('*').eq('date', todayStr)
     ]);
 

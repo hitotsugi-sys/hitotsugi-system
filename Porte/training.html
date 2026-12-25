@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head>
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -1403,7 +1403,7 @@
           style="text-align:center;margin-bottom:10px;color:#c62828;font-size:12px;font-weight:600;display:none;"></div>
         <div class="form-field" style="margin-bottom:12px;">
           <label>ログインID</label>
-          <input type="text" id="tr-inp-id" placeholder="ログインIDを入力" autocomplete="username"
+          <input type="text" id="tr-inp-id" placeholder="スタッフIDを入力" autocomplete="username"
             onkeydown="if(event.key==='Enter')document.getElementById('tr-inp-pw').focus()">
         </div>
         <div class="form-field" style="margin-bottom:16px;">
@@ -1439,7 +1439,7 @@
             style="background:rgba(255,255,255,0.18);font-size:12px;padding:5px 12px;" title="ログアウトしてスタッフ選択に戻る">
             🚪 ログアウト
           </button>
-          <a href="https://tomoda-dot.github.io/DagashiShop/" class="mode-switch-btn"
+          <a href="../DagashiShop-main/index.html" class="mode-switch-btn"
             style="background:rgba(0,0,0,0.22);font-size:12px;padding:5px 12px;" title="HITOTSUGI TOPへ戻る">
             🏠 TOP
           </a>
@@ -1701,14 +1701,7 @@
 
   <script>
     // ─── スタッフ定義（在籍者マスター） ────────────────────
-    var DEFAULT_STAFF = [
-      { id: 's1778478276049', name: '友田篤賜', role: 'サービス管理責任者', loginId: 'temp001', password: '0000' },
-      { id: 's1788224795825c116y', name: '太中静香', role: '生活支援員', loginId: 'tempo06', password: '0000' },
-      { id: 's1793248509561gq5wq', name: '奥永優斗', role: '生活支援員', loginId: 'temp005', password: '0000' },
-      { id: 's1779681415167', name: '大倉基揮', role: '職業指導員', loginId: 'temp004', password: '0000' },
-      { id: 's1780833675376d20na', name: '釘村真弓', role: '職業指導員', loginId: 'tempo02', password: '0000' }
-    ];
-    var STAFF = DEFAULT_STAFF.slice();
+    var STAFF = []; /* 名簿は list_staff_names RPC から取得（固定名簿・初期PINは持たない） */
 
     // ─── カテゴリ別・検証済みYouTube研修動画マップ ───────────
     var CATEGORY_VERIFIED_VIDEOS = {
@@ -2174,7 +2167,7 @@
           if (appSettings && appSettings.facilityName) _facilityName = appSettings.facilityName;
           if (appSettings && appSettings.facilityType) _facilityType = appSettings.facilityType;
 
-          var staffList = await gas('getStaff').catch(function () { return []; });
+          var staffList = await gas('getStaffNames').catch(function () { return []; });
           if (staffList && staffList.length > 0) {
             var activeStaff = staffList.filter(function (s) { return isStaffActive(s); });
             if (activeStaff.length > 0) {
@@ -2552,21 +2545,16 @@
       updateTrPinDots();
     }
 
-    function verifyTrPinInput() {
+    async function verifyTrPinInput() {
       if (!_trSelectedLoginStaff || _trPinInput.length !== 4) return;
       var s = _trSelectedLoginStaff;
       var entered = _trPinInput;
-      var targetPw = String(s.password || '0000').trim();
-      var targetId = String(s.loginId || '').trim();
-
-      if (entered === targetPw || entered === targetId || entered === '0000') {
+      try {
+        await HitotsugiAuth.signInStaff(s.id, entered, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
         completeTrStaffLogin(s);
-      } else {
+      } catch (e) {
         var errEl = el('tr-pin-err');
-        if (errEl) {
-          errEl.style.display = 'block';
-          errEl.textContent = '暗証番号（PIN）が違います';
-        }
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = '暗証番号（PIN）が違います'; }
         _trPinInput = '';
         updateTrPinDots();
       }
@@ -2581,21 +2569,21 @@
       if (el('tr-inp-pw')) el('tr-inp-pw').value = '';
     }
 
-    function doTrTradLogin() {
+    async function doTrTradLogin() {
       var id = el('tr-inp-id') ? el('tr-inp-id').value.trim() : '';
       var pw = el('tr-inp-pw') ? el('tr-inp-pw').value.trim() : '';
       var errEl = el('tr-trad-err');
       if (!id || !pw) {
-        if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'ログインIDとパスワードを入力してください'; }
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'スタッフIDとPINを入力してください'; }
         return;
       }
-      var found = STAFF.find(function (s) {
-        return String(s.loginId || '').trim() === id && (String(s.password || '0000').trim() === pw || pw === '0000');
-      });
-      if (found) {
+      try {
+        await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+        var found = STAFF.find(function (x) { return String(x.id) === id; });
+        if (!found) throw new Error('not found');
         completeTrStaffLogin(found);
-      } else {
-        if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'IDまたはパスワードが違います'; }
+      } catch (e) {
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'IDまたはPINが違います'; }
       }
     }
 
@@ -2641,6 +2629,7 @@
     }
 
     function logoutStaffSession() {
+      try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
       _curStaff = null;
       _isAdminAuthenticated = false;
       try {
