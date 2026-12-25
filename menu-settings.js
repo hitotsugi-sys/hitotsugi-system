@@ -1,10 +1,14 @@
 /* menu-settings.js - 管理設定 第1段階（メニュー表示・並び替え＋画面アクセス）
    データの読み書き権限は変更しない。設定は menu_settings テーブルに保存する想定で、
    テーブルが無い・読めない・空のときは初期メニュー（このカタログの既定値）を使う。
-   安全の線:
-   - 設定で権限の上限は超えられない（レジ用に職員画面、職員一般に管理設定は出せない）
-   - スタッフ勤怠・打刻はスマホだけ固定（PCには出せない）
-   - 管理設定カード自体は設定対象にしない（締め出され防止）
+   本人の確定指示（2026-12-26）:
+   - 管理設定以外は全カードを表示ONにできる（レジ用に職員用カードもON可。
+     ONにすればメニューに出て画面も開ける。データ側の権限は変わらないため、
+     開けてもデータが出ない画面があり得る）
+   - 初期値は今まで通り（レジ用はレジ用カードだけON、職員用はOFF）
+   - スマホ専用3件（スタッフ勤怠・打刻、バーコードスキャナー、在庫管理スマホ版）は
+     スマホだけ固定（PCではONにできない）
+   - 管理設定カード自体は設定対象にしない（管理者だけ。締め出され防止）
    - 管理者は画面アクセスで止めない（締め出され防止） */
 (function (global) {
   'use strict';
@@ -52,7 +56,8 @@
     return null;
   }
 
-  /* その権限・端末にその画面を出してよいか（設定で超えられない上限） */
+  /* 初期値でその権限・端末に表示されるか（保存行が無い場合の既定）。
+     設定でONにすれば、この範囲を超えて表示・アクセスできる。 */
   function eligible(screen, role, device) {
     if (!screen || screen.menu === false) return false;
     if (!ROLE_LEVEL[role] || DEVICES.indexOf(device) < 0) return false;
@@ -61,23 +66,49 @@
     return true;
   }
 
+  /* 設定一覧でON/OFFできるか（端末に出せる画面は全て対象。権限の上限は設けない。
+     管理設定はカタログ外のため対象にならず、旧店舗TOPも対象外） */
+  function configurable(screen, device) {
+    if (!screen || screen.menu === false) return false;
+    if (DEVICES.indexOf(device) < 0) return false;
+    return screen.devices.indexOf(device) >= 0;
+  }
+
+  /* 保存行が無い場合に表示されるか（初期値） */
+  function defaultVisible(screen, role) {
+    return !!screen && !!ROLE_LEVEL[role] &&
+      ROLE_LEVEL[role] >= ROLE_LEVEL[screen.minRole];
+  }
+
   function defaultOrder(screen, device) {
     return device === 'mobile' ? screen.mobileOrder : screen.pcOrder;
   }
 
-  /* 初期メニュー（設定が無い・読めないときの表示）。全件 visible:true */
+  /* 初期項目（設定が無い・読めないときの表示と、設定一覧の初期値）。
+     その端末に出せる全カードを返し、初期値でONのものを先に、
+     OFFのもの（レジ用における職員用カード等）を下に並べる。 */
   function defaultItems(role, device) {
-    return SCREENS.filter(function (s) { return eligible(s, role, device); })
+    var items = SCREENS.filter(function (s) { return configurable(s, device); })
       .map(function (s) {
         return { key: s.key, name: s.name, url: s.url, icon: s.icon, desc: s.desc,
-                 rounded: !!s.rounded, visible: true, sortOrder: defaultOrder(s, device),
-                 defaultOrder: defaultOrder(s, device) };
+                 minRole: s.minRole, rounded: !!s.rounded,
+                 visible: defaultVisible(s, role),
+                 sortOrder: defaultOrder(s, device),
+                 defaultOrder: defaultOrder(s, device), hasRow: false };
       })
-      .sort(function (a, b) { return a.sortOrder - b.sortOrder; });
+      .sort(function (a, b) {
+        return ((a.visible ? 0 : 1) - (b.visible ? 0 : 1)) ||
+               (a.defaultOrder - b.defaultOrder);
+      });
+    items.forEach(function (it, idx) { it.sortOrder = idx + 1; it.defaultOrder = idx + 1; });
+    return items;
   }
 
-  /* 保存済み設定行を初期メニューへ重ねる。
-     上限を超える行・未知の画面・管理設定の行は無視する。 */
+  /* 保存済み設定行を初期項目へ重ねる。
+     未知の画面・管理設定・端末固定に反する行は無視する。
+     レジ用に職員用カードをONにした行もそのまま効かせる。
+     保存行のある項目を保存順に先へ、行の無い項目（初期値のまま）を下へ置く。
+     これにより、初期値74行の状態でもレジ用の職員用カードはOFFで下に並ぶ。 */
   function mergeSettings(rows, role, device) {
     var items = defaultItems(role, device);
     var byKey = {};
@@ -85,13 +116,15 @@
     (rows || []).forEach(function (row) {
       if (!row || row.role !== role || row.device !== device) return;
       var it = byKey[row.screen_key];
-      if (!it) return; /* 上限超え・未知・管理設定・端末固定に反する行は効かせない */
+      if (!it) return; /* 未知・管理設定・端末固定に反する行は効かせない */
+      it.hasRow = true;
       if (typeof row.visible === 'boolean') it.visible = row.visible;
       var order = Number(row.sort_order);
       if (isFinite(order)) it.sortOrder = order;
     });
     items.sort(function (a, b) {
-      return (a.sortOrder - b.sortOrder) || (a.defaultOrder - b.defaultOrder);
+      return ((a.hasRow ? 0 : 1) - (b.hasRow ? 0 : 1)) ||
+             (a.sortOrder - b.sortOrder) || (a.defaultOrder - b.defaultOrder);
     });
     return items;
   }
@@ -101,17 +134,20 @@
   }
 
   /* 画面アクセス判定。
-     loaded=false（設定が読めない）ときは今の権限判定だけで通す（業務を止めない）。
-     管理者は止めない。 */
+     設定が読めた場合は menu_settings のON/OFFを優先する
+     （レジ用でもONにした職員用画面は開け、OFFの画面は開けない）。
+     loaded=false（設定が読めない）ときは初期の権限判定に落とす。
+     管理者は止めない。管理設定は管理者だけ。 */
   function canAccess(opts) {
     opts = opts || {};
     var role = opts.role, device = opts.device, screen = screenByKey(opts.screenKey);
     if (role === 'admin') return true;
+    if (opts.screenKey === ADMIN_SETTINGS_SCREEN.key) return false;
     if (!screen) return true; /* カタログ外の画面は今の権限判定に任せる */
-    if (!ROLE_LEVEL[role] || ROLE_LEVEL[role] < ROLE_LEVEL[screen.minRole]) return false;
+    if (!ROLE_LEVEL[role]) return false;
     if (screen.menu === false) return false; /* 旧店舗TOPは直接URLでも戻す */
     if (DEVICES.indexOf(device) >= 0 && screen.devices.indexOf(device) < 0) return false;
-    if (!opts.loaded) return true;
+    if (!opts.loaded) return defaultVisible(screen, role);
     var rows = opts.rows || [];
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
@@ -119,7 +155,7 @@
         return row.visible !== false;
       }
     }
-    return true; /* 行が無ければ初期値（表示） */
+    return defaultVisible(screen, role); /* 行が無ければ初期値 */
   }
 
   /* 実端末の判定（手動メニュー切替とは別。直接URLの判定に使う） */
@@ -186,13 +222,14 @@
     }
   }
 
-  /* 保存する項目を安全な範囲へ絞る（上限超え・管理設定・端末固定違反を落とす） */
+  /* 保存する項目を絞る（管理設定・未知の画面・端末固定違反を落とす。
+     レジ用に職員用カードをONにした項目も保存する） */
   function sanitizeItems(items, role, device) {
     var seen = {};
     return (items || []).filter(function (it) {
       if (!it || seen[it.key]) return false;
       seen[it.key] = true;
-      return eligible(screenByKey(it.key), role, device);
+      return configurable(screenByKey(it.key), device);
     }).map(function (it, idx) {
       return { screen_key: it.key, visible: it.visible !== false, sort_order: idx + 1 };
     });
@@ -234,6 +271,7 @@
     ROLE_LEVEL: ROLE_LEVEL, ROLES: ROLES, DEVICES: DEVICES,
     SCREENS: SCREENS, ADMIN_SETTINGS_SCREEN: ADMIN_SETTINGS_SCREEN,
     screenByKey: screenByKey, eligible: eligible,
+    configurable: configurable, defaultVisible: defaultVisible,
     defaultItems: defaultItems, mergeSettings: mergeSettings,
     visibleItems: visibleItems, canAccess: canAccess,
     detectDevice: detectDevice, loadSettings: loadSettings,

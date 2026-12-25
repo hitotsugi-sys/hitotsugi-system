@@ -73,19 +73,25 @@ function watch(role,page){function mark(){try{sessionStorage.setItem(ACT,String(
 async function requireRole(min,opt){hide();opt=opt||{};if(!configured()){block('auth-config.jsに新Supabaseの接続設定が入っていません。');return null}
  try{var p=await current();if(!p){redirect(opt.loginPage,'login');return null}
   if(expired(p.role)){await signOut();redirect(opt.loginPage,'expired');return null}
-  if((ROLE[p.role]||0)<(ROLE[min]||99)){redirect(opt.loginPage,'forbidden');return null}
-  /* 管理設定 第1段階: メニューで非表示にした画面は直接URLでも止める。
+  /* 管理設定: 画面キーがある場合は menu_settings のON/OFFを優先する。
+     レジ用でも管理者がONにした職員用画面は開け、OFFの画面は直接URLでも止める。
      管理者は締め出され防止のため止めない。設定が読めないときは
-     今の権限判定だけで通す（業務を止めない）。 */
+     初期の権限判定（min）へ落とす。 */
+  var belowMin=(ROLE[p.role]||0)<(ROLE[min]||99);
   if(opt.screen&&p.role!=='admin'&&global.HitotsugiMenuSettings){
+   var decided=false;
    try{
     var ms=global.HitotsugiMenuSettings;
     var loaded=await ms.loadSettings(getClient(),p);
-    if(!ms.canAccess({role:p.role,device:ms.detectDevice(),screenKey:opt.screen,
-                      loaded:!!loaded.loaded,rows:loaded.rows||[]})){
-     redirect(opt.loginPage,'menu_hidden');return null}
-   }catch(e){/* 設定確認に失敗したら通す */}
-  }
+    if(loaded&&loaded.loaded){
+     decided=true;
+     if(!ms.canAccess({role:p.role,device:ms.detectDevice(),screenKey:opt.screen,
+                       loaded:true,rows:loaded.rows||[]})){
+      redirect(opt.loginPage,'menu_hidden');return null}
+    }
+   }catch(e){/* 設定確認に失敗したら初期の権限判定へ落とす */}
+   if(!decided&&belowMin){redirect(opt.loginPage,'forbidden');return null}
+  }else if(belowMin){redirect(opt.loginPage,'forbidden');return null}
   watch(p.role,opt.loginPage);show();global.dispatchEvent(new CustomEvent('hitotsugi-auth-ready',{detail:p}));return p}
  catch(e){console.error(e);redirect(opt.loginPage,'error');return null}}
 function clearPin(){['porte_session','tb_me','mp','porte_training_admin_auth'].forEach(function(k){try{sessionStorage.removeItem(k)}catch(e){}});
