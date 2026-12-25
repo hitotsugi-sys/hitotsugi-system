@@ -304,16 +304,14 @@
         <div style="font-size:12px;color:var(--sub);text-align:center;margin-bottom:14px;">スタッフを選択してください</div>
         <div id="tb-staff-card-grid"
           style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;max-height:48vh;overflow-y:auto;padding:4px">
-          <div class="tb-staff-card" data-kind="staff" data-id="dummy-staff-1" data-name="職員A" data-role="サービス管理責任者" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">職</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">職員A</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">サービス管理責任者</div></div>
-          <div class="tb-staff-card" data-kind="staff" data-id="dummy-staff-2" data-name="職員B" data-role="生活支援員" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">職</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">職員B</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">生活支援員</div></div>
-          <div class="tb-staff-card" data-kind="staff" data-id="dummy-staff-3" data-name="職員C" data-role="職業指導員" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">職</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">職員C</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">職業指導員</div></div>
+          <div id="staff-loading" style="grid-column:1/-1;text-align:center;color:var(--sub);font-size:12px;font-weight:600;padding:18px 0">読み込み中…</div>
           <div class="tb-staff-card" data-kind="register" data-id="" data-name="レジ用" data-role="閲覧者" onclick="selectTopCard(this)"><div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">レ</div><div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">レジ用</div><div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">閲覧者</div></div>
         </div>
         <label style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-size:12px;font-weight:600;color:var(--sub);cursor:pointer;">
           <input type="checkbox" id="chk-keep-login" checked style="width:16px;height:16px;accent-color:var(--pri);cursor:pointer;">
           <span>📱 ログイン状態を保持する（個人スマホ用）</span>
         </label>
-        <div id="dummy-note" style="font-size:11px;color:var(--sub);text-align:center;margin-top:8px">ローカル検証用ダミーモード（実データ未接続・PINは任意の4桁）</div>
+        <div id="dummy-note" style="display:none;font-size:11px;color:var(--sub);text-align:center;margin-top:8px">ローカル検証用ダミーモード（実データ未接続・PINは任意の4桁）</div>
         <div id="login-err" style="text-align:center;margin-top:10px;color:#c62828;font-size:12px;font-weight:700;display:none;"></div>
       </div>
 
@@ -687,7 +685,7 @@ global.HitotsugiAuth={getClient:getClient,getCurrentProfile:current,requireRole:
 /* 初期化（失敗してもカード・PINは上のスクリプトで動く） */
 (function () {
   try { topEl('chk-keep-login').checked = HitotsugiAuth.defaultRemember(); } catch (e) {}
-  try { if (!HitotsugiAuth.isDummyMode()) topEl('dummy-note').style.display = 'none'; } catch (e) {}
+  try { topEl('dummy-note').style.display = HitotsugiAuth.isDummyMode() ? 'block' : 'none'; } catch (e) {}
   try {
     var reason = new URLSearchParams(location.search).get('reason');
     var err = topEl('login-err');
@@ -701,19 +699,25 @@ global.HitotsugiAuth={getClient:getClient,getCurrentProfile:current,requireRole:
       + '<div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>'
       + '<div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">' + esc(role) + '</div></div>';
   }
-  /* 実接続時のみ名簿で差し替え。失敗・空なら静的カード（レジ用含む）を残す */
+  /* 名簿取得までは「読み込み中」＋レジ用カードだけを表示し、ダミー名簿は画面に出さない。
+     実接続時は list_staff_names RPC の結果だけを表示する（ダミーモード時のみダミー名簿）。
+     失敗・タイムアウト・空の場合はレジ用カードを残してエラーメッセージを出す。 */
+  function rosterError(msg) {
+    var loading = topEl('staff-loading');
+    if (loading) loading.remove();
+    var err = topEl('login-err');
+    if (err) { err.textContent = msg; err.style.display = 'block'; }
+  }
   try {
-    if (!HitotsugiAuth.isDummyMode()) {
-      Promise.race([HitotsugiAuth.listStaff(),
-        new Promise(function (_, rej) { setTimeout(function () { rej(new Error('タイムアウト')); }, 5000); })])
-      .then(function (staff) {
-        if (!staff || !staff.length) return;
-        topEl('tb-staff-card-grid').innerHTML =
-          staff.map(function (s) { return cardHtml('staff', s.id, s.name, s.role || 'スタッフ', String(s.name || '').charAt(0) || '?'); }).join('')
-          + cardHtml('register', '', 'レジ用', '閲覧者', 'レ');
-      }).catch(function () {});
-    }
-  } catch (e) {}
+    Promise.race([HitotsugiAuth.listStaff(),
+      new Promise(function (_, rej) { setTimeout(function () { rej(new Error('タイムアウト')); }, 5000); })])
+    .then(function (staff) {
+      if (!staff || !staff.length) { rosterError('スタッフ一覧を読み込めませんでした。レジ用はそのまま使えます。'); return; }
+      topEl('tb-staff-card-grid').innerHTML =
+        staff.map(function (s) { return cardHtml('staff', s.id, s.name, s.role || 'スタッフ', String(s.name || '').charAt(0) || '?'); }).join('')
+        + cardHtml('register', '', 'レジ用', '閲覧者', 'レ');
+    }).catch(function () { rosterError('スタッフ一覧を読み込めませんでした。レジ用はそのまま使えます。'); });
+  } catch (e) { rosterError('スタッフ一覧を読み込めませんでした。レジ用はそのまま使えます。'); }
   try { HitotsugiAuth.getCurrentProfile().then(function (p) { if (p) showTopHome(p); }).catch(function () {}); } catch (e) {}
 })();
 </script>
