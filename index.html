@@ -4,6 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HITOTSUGI ログイン</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@400;700;800;900&display=swap" rel="stylesheet">
 <style>
     /* ===== 既存 Porte/tablet.html（日報入力）のログイン画面CSSをそのまま継承 ===== */
     :root {
@@ -76,12 +79,96 @@
       border-color: var(--pri);
       transform: translateY(-2px);
     }
-    /* ===== メニュー（ログイン後） ===== */
-    #home { max-width: 760px; margin: auto; padding: 24px; }
-    #home h1 { font-size: 32px; color: var(--pri); }
-    .menu { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
-    .menu a { background: #fff; padding: 22px; border-radius: 16px; color: #1e293b; text-decoration: none; font-size: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
-    #btn-logout-top { font-size: 16px; padding: 12px 18px; border-radius: 10px; border: 1.5px solid var(--bdr); background: #fff; cursor: pointer; }
+    /* ===== メニュー（ログイン後）: 既存 DagashiShop-main/index.html（PC）と
+       DagashiShop-main/mobile_top.html（スマホ）のデザインをそのまま継承 ===== */
+    body.top-menu-open {
+      background-image: url('DagashiShop-main/Gemini_Generated_Image_b52deb52deb52deb.png');
+      background-size: cover; background-position: center; background-attachment: fixed;
+      background-repeat: no-repeat; background-color: #fcf8f2;
+      display: flex; justify-content: center; align-items: flex-start;
+      min-height: 100vh; overflow-y: auto; overflow-x: hidden;
+    }
+    body.top-menu-open.menu-pc { padding: 40px 20px; }
+    body.top-menu-open.menu-mobile { padding: 24px 16px 40px; }
+    #home { width: 100%; }
+    /* --- PCメニュー（既存 店舗TOP そのまま） --- */
+    #home-pc {
+      --text-main: #3d4036; --text-sub: #696b60; --card-bg: rgba(255,255,255,.95);
+      --accent-color: #f49576;
+      --font-family: 'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', 'Meiryo', sans-serif;
+      width: 100%; max-width: 1100px; z-index: 1; margin: auto;
+      color: var(--text-main); font-family: var(--font-family);
+    }
+    #home-pc * { box-sizing: border-box; font-family: var(--font-family); }
+    #home-pc header { margin-bottom: 45px; text-align: left; padding-left: 10px;
+      display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+    #home-pc .logo { font-weight: bold; line-height: 1.1; color: var(--text-main); text-transform: uppercase; }
+    #home-pc .logo .brand-name { display: block; font-size: 44px; letter-spacing: 2px; }
+    #home-pc .logo .sub-name { display: block; font-size: 34px; letter-spacing: 1px; }
+    #home-pc .head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px; }
+    #home-pc .who { font-size: 14px; font-weight: bold; color: var(--text-main);
+      background: rgba(255,255,255,.85); backdrop-filter: blur(8px);
+      padding: 10px 20px; border-radius: 50px; box-shadow: 0 4px 15px rgba(0,0,0,.06); }
+    #home-pc .head-btn { background: rgba(255,255,255,.85); backdrop-filter: blur(8px);
+      padding: 10px 20px; border-radius: 50px; border: none; color: var(--text-main);
+      font-weight: bold; font-size: 14px; box-shadow: 0 4px 15px rgba(0,0,0,.06);
+      display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    #home-pc .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 30px; }
+    #home-pc .card { background-color: var(--card-bg); border-radius: 40px; padding: 40px 20px;
+      text-align: center; transition: all .3s cubic-bezier(.175,.885,.32,1.275);
+      text-decoration: none; color: inherit; box-shadow: 0 10px 30px rgba(0,0,0,.08);
+      display: flex; flex-direction: column; align-items: center; border: none; cursor: pointer; }
+    #home-pc .card:hover { transform: translateY(-12px); box-shadow: 0 20px 45px rgba(0,0,0,.12); background-color: #fff; }
+    #home-pc .icon-wrap { width: 160px; height: 160px; margin-bottom: 20px;
+      display: flex; justify-content: center; align-items: center; }
+    #home-pc .icon-wrap img { width: 100%; height: 100%; object-fit: contain; }
+    #home-pc .card h2 { font-size: 26px; margin-bottom: 12px; font-weight: bold; }
+    #home-pc .card p { font-size: 15px; color: var(--text-sub); line-height: 1.6; margin: 0; }
+    /* --- スマホメニュー（既存 モバイルTOP そのまま） --- */
+    #home-mobile {
+      --text-main: #3d4036; --text-sub: #696b60; --card-bg: rgba(255,255,255,.94);
+      --card-hover-bg: #fff; --shadow-soft: 0 10px 30px rgba(0,0,0,.08);
+      --shadow-active: 0 4px 15px rgba(0,0,0,.12);
+      --font-family: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Meiryo', sans-serif;
+      width: 100%; max-width: 440px; z-index: 1; margin: auto;
+      display: flex; flex-direction: column; gap: 20px;
+      color: var(--text-main); font-family: var(--font-family);
+    }
+    #home-mobile * { box-sizing: border-box; font-family: var(--font-family); -webkit-tap-highlight-color: transparent; }
+    #home-mobile header { background: rgba(255,255,255,.88); backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px); border-radius: 28px; padding: 20px 24px;
+      text-align: center; box-shadow: var(--shadow-soft); border: 1px solid rgba(255,255,255,.8); }
+    #home-mobile .badge { display: inline-block; background: linear-gradient(135deg,#f49576,#ff7e5f);
+      color: #fff; font-size: 11px; font-weight: 800; padding: 4px 14px; border-radius: 20px;
+      letter-spacing: 1px; margin-bottom: 8px; box-shadow: 0 2px 8px rgba(244,149,118,.4); }
+    #home-mobile .logo { color: var(--text-main); }
+    #home-mobile .logo .brand-name { display: block; font-size: 28px; font-weight: 900; letter-spacing: 2px; line-height: 1.1; }
+    #home-mobile .logo .sub-name { display: block; font-size: 15px; font-weight: 700; color: var(--text-sub); margin-top: 4px; letter-spacing: 1px; }
+    #home-mobile .who { font-size: 13px; font-weight: 800; color: var(--text-sub); margin-top: 10px; }
+    #home-mobile .menu-list { display: flex; flex-direction: column; gap: 16px; }
+    #home-mobile .menu-card { background: var(--card-bg); backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px); border-radius: 28px; padding: 20px;
+      display: flex; align-items: center; gap: 18px; text-decoration: none; color: inherit;
+      box-shadow: var(--shadow-soft); border: 1px solid rgba(255,255,255,.9);
+      transition: transform .2s cubic-bezier(.25,1,.5,1), box-shadow .2s ease, background-color .2s ease;
+      cursor: pointer; position: relative; overflow: hidden; }
+    #home-mobile .menu-card:active { transform: scale(.97); box-shadow: var(--shadow-active); background-color: var(--card-hover-bg); }
+    #home-mobile .icon-wrap { width: 80px; height: 80px; min-width: 80px; border-radius: 22px;
+      background: #fff; display: flex; justify-content: center; align-items: center; padding: 10px;
+      box-shadow: 0 6px 16px rgba(0,0,0,.06); border: 1px solid rgba(0,0,0,.04); }
+    #home-mobile .icon-wrap img { width: 100%; height: 100%; object-fit: contain; }
+    #home-mobile .icon-wrap img.rounded { border-radius: 12px; }
+    #home-mobile .card-content { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+    #home-mobile .card-title { font-size: 20px; font-weight: 800; color: var(--text-main); margin-bottom: 4px; line-height: 1.25; }
+    #home-mobile .card-desc { font-size: 13px; color: var(--text-sub); font-weight: 700; line-height: 1.4; }
+    #home-mobile footer { margin-top: 10px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    #home-mobile .pc-switch-btn { display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(255,255,255,.85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+      color: var(--text-main); border: 1px solid rgba(255,255,255,.9); font-size: 13px; font-weight: 800;
+      padding: 12px 22px; border-radius: 50px; box-shadow: 0 4px 15px rgba(0,0,0,.06); cursor: pointer; }
+    #home-mobile .pc-switch-btn:active { transform: scale(.95); background: #fff; }
+    #home-mobile .copyright { font-size: 11px; color: rgba(61,64,54,.6); font-weight: 700; }
 </style>
 <style>
 /* ===== Porte/porte-login-unified.css をそのままインライン化（単一ファイルでも同一表示） ===== */
@@ -355,26 +442,122 @@
     </div>
   </div>
 
-  <!-- メニュー（ログイン後） -->
-  <section id="home" style="display:none"><h1>HITOTSUGI</h1><p id="who"></p><div class="menu" id="menu"></div>
-  <p><button id="btn-logout-top" type="button" onclick="topLogout()">ログアウト</button></p></section>
+  <!-- メニュー（ログイン後）: PCは既存 店舗TOP、スマホは既存 モバイルTOP の構造そのまま -->
+  <section id="home" style="display:none">
+    <div id="home-pc">
+      <header>
+        <div class="logo">
+          <span class="brand-name">HITOTSUGI</span>
+          <span class="sub-name">SHOP STORIES</span>
+        </div>
+        <div class="head-actions">
+          <span class="who"></span>
+          <button type="button" class="head-btn" onclick="setTopMenuView('mobile')">📱 スマホ版メニュー</button>
+          <button type="button" class="head-btn" onclick="topLogout()">ログアウト</button>
+        </div>
+      </header>
+      <div class="grid" id="menu-pc"></div>
+    </div>
+    <div id="home-mobile" style="display:none">
+      <header>
+        <span class="badge">MOBILE MENU</span>
+        <div class="logo">
+          <span class="brand-name">HITOTSUGI</span>
+          <span class="sub-name">モバイル トップページ</span>
+        </div>
+        <div class="who"></div>
+      </header>
+      <div class="menu-list" id="menu-mobile"></div>
+      <footer>
+        <button type="button" class="pc-switch-btn" onclick="setTopMenuView('pc')"><span>🖥️</span> PC用メニューに戻る</button>
+        <button type="button" class="pc-switch-btn" onclick="topLogout()">ログアウト</button>
+        <div class="copyright">© HITOTSUGI SYSTEM</div>
+      </footer>
+    </div>
+  </section>
 
 <script>
 /* カード・PINキーのクリック処理。初期化に依存しないよう、カード自体の onclick から直接呼ぶ。
    このスクリプト単体で「カード→PIN→メニュー」まで通る（認証本体が読めない環境でも止まらない）。 */
 var _topSelected = null;   /* {kind:'staff'|'register', id, name, role} */
 var _topPin = '';
+/* メニュー項目: [名前, URL, 必要権限, 表示先(pc/mobile/both), アイコン, 説明, スマホ表示順, アイコン角丸]
+   アイコン・説明は既存 店舗TOP／モバイルTOP のカードから継承。
+   店舗TOPはログアウトがあるためメニューから外した。
+   バーコードスキャナー・モバイルTOP・在庫管理（スマホ版）はスマホメニューのみ。
+   在庫管理（PC版）はPCメニューのみ。 */
 var TOP_MENUS = [
- ['店舗TOP','DagashiShop-main/index.html','register'],['レジ','DagashiShop-main/regi.html','register'],
- ['レジスキャナー','DagashiShop-main/regi2.html','register'],['バーコードスキャナー','DagashiShop-main/scanner.html','register'],
- ['タイムカード','Porte/timecard.html','register'],['珈琲HACCP','Porte/haccp.html','register'],
- ['お弁当メニュー','Porte/bento/menu_only.html','register'],['モバイルTOP','DagashiShop-main/mobile_top.html','register'],
- ['在庫管理','DagashiShop-main/inventory.html','register'],['在庫管理（スマホ版）','DagashiShop-main/mobile.html','register'],
- ['Porte本体','Porte/index.html','staff'],['タブレットの記録','Porte/tablet.html','staff'],
- ['研修アカデミー','Porte/training.html','staff'],['マイページ','Porte/mypage.html','staff'],
- ['売上管理','DagashiShop-main/admin.html','staff'],['売上分析','DagashiShop-main/analytics.html','staff'],
- ['仕入れ・賞味期限','DagashiShop-main/purchase-log.html','staff'],['個別支援計画','Porte/support-plan-builder.html','staff'],
- ['お弁当（管理・集計）','Porte/bento/index.html','staff'],['作業スケジュール','Porte/work-schedule.html','staff']];
+ ['駄菓子POSレジ','DagashiShop-main/regi.html','register','both','DagashiShop-main/icon-pos.png','新規注文へ',7,0],
+ ['レジスキャナー','DagashiShop-main/regi2.html','register','both','DagashiShop-main/icon-pos2.png','スマホでバーコード<br>スキャン会計',8,0],
+ ['タイムカード','Porte/timecard.html','register','both','DagashiShop-main/timecard.png','出勤・退勤の打刻',4,0],
+ ['珈琲HACCP','Porte/haccp.html','register','both','DagashiShop-main/icon-coffee.jpg','衛生チェック・焙煎ロット<br>日々の記録管理',5,1],
+ ['お弁当メニュー','Porte/bento/menu_only.html','register','both','DagashiShop-main/obentou.jpg','お弁当の注文',6,1],
+ ['在庫管理','DagashiShop-main/inventory.html','register','pc','DagashiShop-main/icon-stock.png','商品在庫の確認・管理',99,0],
+ ['バーコードスキャナー','DagashiShop-main/scanner.html','register','mobile','DagashiShop-main/icon-pos2.png','スマホカメラで<br>バーコード読み込み',1,0],
+ ['モバイルTOP','DagashiShop-main/mobile_top.html','register','mobile','DagashiShop-main/icon-home.png','スマホ用トップページ',2,0],
+ ['在庫管理（スマホ版）','DagashiShop-main/mobile.html','register','mobile','DagashiShop-main/icon-stock.png','スマホで在庫確認・管理',3,0],
+ ['Porte本体','Porte/index.html','staff','both','DagashiShop-main/kuma.png','ひとつぎ豊中小曽根<br>管理ソフトへのログイン',15,0],
+ ['タブレットの記録','Porte/tablet.html','staff','both','DagashiShop-main/kiroku.jpg','作業日誌・出欠の記録',10,1],
+ ['研修アカデミー','Porte/training.html','staff','both','DagashiShop-main/icon-training.jpg','法定研修eラーニング<br>受講・AI作成・実地指導',11,1],
+ ['マイページ','Porte/mypage.html','staff','both','DagashiShop-main/kuma.png','出退勤タイムカード<br>シフト確認・有給申請',9,0],
+ ['売上管理・日計表','DagashiShop-main/admin.html','staff','both','DagashiShop-main/icon-management.png','本日の売上表示・各種帳票',14,0],
+ ['売上分析','DagashiShop-main/analytics.html','staff','both','DagashiShop-main/icon-sales.png','売上推移・ランキング<br>値段別・時間帯別分析',16,0],
+ ['仕入れ・賞味期限','DagashiShop-main/purchase-log.html','staff','both','DagashiShop-main/icon-stock.png','仕入れ値・店舗比較<br>賞味期限ロット管理',13,0],
+ ['個別支援計画','Porte/support-plan-builder.html','staff','both','DagashiShop-main/kiroku.jpg','個別支援計画の作成支援',17,1],
+ ['お弁当（管理・集計）','Porte/bento/index.html','staff','both','DagashiShop-main/obentou.jpg','お弁当の注文・集計',18,1],
+ ['作業スケジュール','Porte/work-schedule.html','staff','both','DagashiShop-main/icon-schedule.png','熟練度優先の自動割当<br>1時間単位の作業予定表',12,1]];
+var _topProfile = null;
+var _topMenuView = null;   /* 'pc' | 'mobile'（手動切替は localStorage に保持） */
+function detectTopMenuView() {
+  try {
+    var saved = localStorage.getItem('hitotsugi_menu_view');
+    if (saved === 'pc' || saved === 'mobile') return saved;
+  } catch (e) {}
+  var ua = navigator.userAgent || '';
+  if (/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua)) return 'mobile';
+  if (window.matchMedia && window.matchMedia('(max-width: 767px)').matches) return 'mobile';
+  return 'pc';
+}
+function setTopMenuView(view) {
+  _topMenuView = (view === 'mobile') ? 'mobile' : 'pc';
+  try { localStorage.setItem('hitotsugi_menu_view', _topMenuView); } catch (e) {}
+  if (_topProfile) renderTopMenu();
+}
+function topMenuItems(view) {
+  var level = { register: 1, staff: 2, admin: 3 };
+  var items = TOP_MENUS.filter(function (m) {
+    return level[_topProfile.role] >= level[m[2]] && (m[3] === 'both' || m[3] === view);
+  });
+  if (view === 'mobile') items.sort(function (a, b) { return a[6] - b[6]; });
+  return items;
+}
+function renderTopMenu() {
+  if (!_topProfile) return;
+  if (!_topMenuView) _topMenuView = detectTopMenuView();
+  var view = _topMenuView;
+  var who = 'ログイン中：' + (_topProfile.role === 'register' ? 'レジ用（閲覧者）'
+    : (_topProfile.displayName || '') + '（' + (_topProfile.role === 'admin' ? '職員・管理者' : '職員・一般') + '）');
+  document.querySelectorAll('#home .who').forEach(function (el) { el.textContent = who; });
+  document.body.classList.add('top-menu-open');
+  document.body.classList.toggle('menu-pc', view === 'pc');
+  document.body.classList.toggle('menu-mobile', view === 'mobile');
+  topEl('home-pc').style.display = view === 'pc' ? 'block' : 'none';
+  topEl('home-mobile').style.display = view === 'mobile' ? 'flex' : 'none';
+  if (view === 'pc') {
+    topEl('menu-pc').innerHTML = topMenuItems('pc').map(function (m) {
+      return '<a class="card" href="' + m[1] + '"><div class="icon-wrap"><img src="' + m[4]
+        + '" alt="' + m[0] + '"' + (m[7] ? ' style="border-radius: 20px;"' : '') + '></div>'
+        + '<h2>' + m[0] + '</h2><p>' + m[5] + '</p></a>';
+    }).join('');
+  } else {
+    topEl('menu-mobile').innerHTML = topMenuItems('mobile').map(function (m) {
+      return '<a class="menu-card" href="' + m[1] + '"><div class="icon-wrap"><img src="' + m[4]
+        + '" alt="' + m[0] + '"' + (m[7] ? ' class="rounded"' : '') + '></div>'
+        + '<div class="card-content"><div class="card-title">' + m[0] + '</div>'
+        + '<div class="card-desc">' + m[5] + '</div></div></a>';
+    }).join('');
+  }
+}
 function topEl(id) { return document.getElementById(id); }
 function selectTopCard(el) {
   _topSelected = { kind: el.getAttribute('data-kind') || 'staff',
@@ -424,14 +607,10 @@ function topPinError(msg) {
   updateTopPinDots();
 }
 function showTopHome(p) {
+  _topProfile = p;
   topEl('pg-login').style.display = 'none';
   topEl('home').style.display = 'block';
-  topEl('who').textContent = 'ログイン中：' + (p.role === 'register' ? 'レジ用（閲覧者）'
-    : (p.displayName || '') + '（' + (p.role === 'admin' ? '職員・管理者' : '職員・一般') + '）');
-  var level = { register: 1, staff: 2, admin: 3 };
-  topEl('menu').innerHTML = TOP_MENUS
-    .filter(function (m) { return level[p.role] >= level[m[2]]; })
-    .map(function (m) { return '<a href="' + m[1] + '">' + m[0] + '</a>'; }).join('');
+  renderTopMenu();
 }
 async function verifyTopPin() {
   if (!_topSelected || _topPin.length !== 4) return;
