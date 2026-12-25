@@ -6,7 +6,7 @@
      ONにすればメニューに出て画面も開ける。データ側の権限は変わらないため、
      開けてもデータが出ない画面があり得る）
    - 初期値は今まで通り（レジ用はレジ用カードだけON、職員用はOFF）
-   - スマホ専用3件（スタッフ勤怠・打刻、バーコードスキャナー、在庫管理スマホ版）は
+   - スマホ専用2件（スタッフ勤怠・打刻、バーコードスキャナー）は
      スマホだけ固定（PCではONにできない）
    - 管理設定カード自体は設定対象にしない（管理者だけ。締め出され防止）
    - 管理者は画面アクセスで止めない（締め出され防止） */
@@ -29,7 +29,6 @@
     { key: 'coffee_haccp',     name: '珈琲HACCP',           url: 'Porte/haccp.html',                    minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-coffee.jpg',     desc: '衛生チェック・焙煎ロット<br>日々の記録管理', pcOrder: 4,  mobileOrder: 5,    rounded: true },
     { key: 'bento_menu',       name: 'お弁当メニュー',       url: 'Porte/bento/menu_only.html',          minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/obentou.jpg',         desc: 'お弁当の注文',                       pcOrder: 5,  mobileOrder: 6,    rounded: true },
     { key: 'barcode_scanner',  name: 'バーコードスキャナー', url: 'DagashiShop-main/scanner.html',       minRole: 'register', devices: ['mobile'],       icon: 'DagashiShop-main/icon-pos2.png',       desc: 'スマホカメラで<br>バーコード読み込み', pcOrder: 99, mobileOrder: 1,    rounded: false },
-    { key: 'inventory_mobile', name: '在庫管理（スマホ版）', url: 'DagashiShop-main/mobile.html',        minRole: 'register', devices: ['mobile'],       icon: 'DagashiShop-main/icon-stock.png',      desc: 'スマホで在庫確認・管理',             pcOrder: 99, mobileOrder: 3,    rounded: false },
     { key: 'porte',            name: 'Porte本体',           url: 'Porte/index.html',                    minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kuma.png',            desc: 'ひとつぎ豊中小曽根<br>管理ソフトへのログイン', pcOrder: 6,  mobileOrder: 15,   rounded: false },
     { key: 'tablet_record',    name: 'タブレットの記録',     url: 'Porte/tablet.html',                   minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kiroku.jpg',          desc: '作業日誌・出欠の記録',               pcOrder: 7,  mobileOrder: 10,   rounded: true },
     { key: 'training',         name: '研修アカデミー',       url: 'Porte/training.html',                 minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-training.jpg',   desc: '法定研修eラーニング<br>受講・AI作成・実地指導', pcOrder: 8,  mobileOrder: 11,   rounded: true },
