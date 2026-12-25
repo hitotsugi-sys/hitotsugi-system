@@ -23,6 +23,7 @@ jobs:
           mkdir -p /tmp/extracted
           unzip -o hitotsugi-system.zip -d /tmp/extracted
           rm -rf /tmp/extracted/__MACOSX
+          find /tmp/extracted -type d -name .git -prune -exec rm -rf {} +
           find /tmp/extracted -name .DS_Store -delete
           entries=$(find /tmp/extracted -mindepth 1 -maxdepth 1 | wc -l)
           first=$(find /tmp/extracted -mindepth 1 -maxdepth 1 | head -n 1)
