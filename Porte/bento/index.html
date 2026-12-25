@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>ひとつぎお弁当メニュー ＆ 在庫管理システム</title>
+  <!-- Google Fonts: Zen Maru Gothic & M PLUS Rounded 1c -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <!-- Supabase JS SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- HITOTSUGI_UNIFIED_HEADER_START -->
+  <script src="../hitotsugi-unified-header.js"></script>
+  <script>
+    HitotsugiUnifiedHeader.init({
+      appId: 'bento',
+      prependBar: true,
+      noGap: true,
+      iconSrc: '../favicon-kuma.jpg',
+      title: '🍱 ひとつぎお弁当メニュー',
+      barStyle: 'background: linear-gradient(135deg, #f9dcc4 0%, #f4c8a6 100%); color: #7c2d12; border-bottom: 1px solid #e6b896;',
+      hideSelector: '.app-header .brand'
+    });
+  </script>
+  <!-- HITOTSUGI_UNIFIED_HEADER_END -->
+</head>
+<body>
+
+  <!-- トップヘッダー -->
+  <header class="app-header">
+    <div class="header-container">
+      <div class="brand">
+        <div class="brand-icon">🍱</div>
+        <div>
+          <h1 class="brand-title">ひとつぎお弁当メニュー</h1>
+          <p class="brand-subtitle">お昼ごはん注文＆在庫管理システム</p>
+        </div>
+      </div>
+      <div class="header-stats">
+        <div class="stat-badge date-badge" id="currentDateBadge">2026年8月5日(水)</div>
+        <div class="stat-badge user-count-badge">
+          <span>本日のご利用者数:</span>
+          <strong id="headerUserCount">0名</strong>
+        </div>
+        <div class="stat-badge order-count-badge">
+          <span>お弁当決定:</span>
+          <strong id="headerOrderedCount">0食</strong>
+        </div>
+        <div class="stat-badge total-stock-badge" style="background: linear-gradient(135deg, #e6fcf5 0%, #c3fae8 100%); border: 2px solid #63e6be; color: #0ca678; border-radius: 16px; padding: 6px 14px; font-weight: 800; font-size: 0.9rem; display: flex; align-items: center; gap: 4px;">
+          <span>📦 現在の総在庫数:</span>
+          <strong id="headerTotalStockCount" style="color: #0ca678; font-size: 1.15rem; font-weight: 900;">0食</strong>
+        </div>
+        <button class="btn btn-primary" id="refreshUsersHeaderBtn" style="font-weight:900; font-size:0.95rem; border-radius:16px; padding:8px 18px; background: linear-gradient(135deg, #ff7e67 0%, #ff5252 100%); border:none; box-shadow:0 4px 12px rgba(255, 82, 82, 0.35); color:#fff; cursor:pointer; display:flex; align-items:center; gap:6px;">
+          🔄 利用者更新
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- プログレスバー（本日の注文完了状況） -->
+  <div class="progress-banner">
+    <div class="progress-container">
+      <div class="progress-info">
+        <span class="progress-label">🍱 本日の注文受付進捗</span>
+        <span class="progress-val" id="progressText">0 / 0 名完了 (0%)</span>
+        <span class="progress-sub" id="progressSubText">未選択: 0名</span>
+      </div>
+      <div class="progress-bar-bg">
+        <div class="progress-bar-fill" id="progressFill" style="width: 0%;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ナビゲーション タブ -->
+  <nav class="app-nav">
+    <div class="nav-container">
+      <button class="tab-btn active" data-tab="menu-tab">
+        <span class="tab-icon">✨</span> 本日のメニュー表作成
+        <span class="badge-count">5品</span>
+      </button>
+      <button class="tab-btn" data-tab="porte-tab">
+        <span class="tab-icon">📋</span> 注文受付 ＆ 受付履歴
+        <span class="badge-count pending" id="porteTabBadge">未受付 0</span>
+      </button>
+      <button class="tab-btn" data-tab="master-tab">
+        <span class="tab-icon">⚙️</span> 商品マスター・全在庫管理
+        <span class="badge-count" id="masterCountBadge">30品目</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- メインコンテンツ領域 -->
+  <main class="main-content">
+    <div class="content-container">
+
+      <!-- タブ1: ご利用者様向け 本日のメニュー表 (5品) -->
+      <section id="menu-tab" class="tab-content active">
+        <div class="section-header-banner">
+          <div>
+            <h2>本日のメニュー表作成 🍱</h2>
+            <p>下記のお弁当の中からお好きなものを１つお選びください♪（タップするとお名前の選択が出ます）</p>
+          </div>
+          <div class="action-buttons">
+            <a href="menu_only.html" target="_blank" class="btn btn-pop" style="text-decoration:none; background: linear-gradient(135deg, #ff7e67, #ff5252);">
+              📱 ご利用者様用メニュー画面を表示 (全画面)
+            </a>
+            <button class="btn btn-pop" id="staffSpecialMenuBtn" style="background: linear-gradient(135deg, #1864ab, #228be6); color:#fff; border:none; font-weight:900;" onclick="openStaffAllMenuModalAdmin()">
+              👔 スタッフ特権（全30品から注文）
+            </button>
+            <button class="btn btn-pop" id="randomSelectBtn">
+              <span class="btn-sparkle">🎲</span> 本日の5品をランダム選出！
+            </button>
+            <button class="btn btn-outline" id="autoStockPickBtn">
+              🔄 在庫あり商品から自動選出
+            </button>
+            <button class="btn btn-outline" id="customPickBtn">
+              ⚙️ 5品を手動で選ぶ
+            </button>
+          </div>
+        </div>
+
+        <!-- 本日の5品リスト -->
+        <div id="todaysMenuGrid" style="width:100%; overflow-x:auto;">
+          <!-- JSで動的生成 -->
+        </div>
+      </section>
+
+      <!-- タブ2: 本日の注文受付 ＆ 受付履歴 -->
+      <section id="porte-tab" class="tab-content">
+        <div class="porte-control-header" style="display:flex; justify-space-between; align-items:center; flex-wrap:wrap; gap:16px;">
+          <div class="porte-title-group">
+            <h2>📋 本日の注文受付 ＆ 受付履歴</h2>
+            <p>本日のご利用者様のご注文登録および過去の注文履歴ログを管理できます。</p>
+          </div>
+          <div>
+            <div style="background:#e6fcf5; border:1.5px solid #63e6be; color:#0ca678; padding:8px 16px; border-radius:12px; font-weight:800; font-size:0.9rem; display:flex; align-items:center; gap:8px;">
+              <span>🔄 自動保存・全端末同期中</span>
+            </div>
+          </div>
+        </div>
+
+        <div style="margin-bottom: 24px;">
+          <!-- 利用者別 注文選択テーブル -->
+          <div class="card users-table-card">
+            <div class="card-header">
+              <h3>👥 利用者様別 注文選択リスト</h3>
+            </div>
+            <div class="card-body p-0">
+              <!-- 表示フィルター（お弁当対象者のみ / 全員） -->
+              <div style="padding:10px 16px; background:#fff4e6; border-bottom:1px solid #ffd8a8; display:flex; gap:10px; align-items:center;">
+                <span style="font-size:0.85rem; font-weight:700; color:#d9480f;">表示切替:</span>
+                <button class="pill-btn active" id="filterBentoUsersOnlyBtn">🍱 本日お弁当を注文する方のみ</button>
+                <button class="pill-btn" id="filterAllUsersBtn">👥 通所者全員を表示</button>
+              </div>
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th style="width: 160px;">氏名</th>
+                      <th style="width: 130px; text-align: center;">お弁当必要</th>
+                      <th style="min-width: 180px;">特記事項</th>
+                      <th style="width: 260px;">選んだお弁当（本日5品から）</th>
+                      <th style="width: 100px; text-align: center;">状態</th>
+                    </tr>
+                  </thead>
+                  <tbody id="porteUserTableBody">
+                    <!-- 利用者行 -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 履歴ログ -->
+        <div class="card history-card">
+          <div class="card-header">
+            <h3>📜 注文・受付履歴ログ</h3>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-sm btn-pop" id="openAddPastOrderModalBtn" onclick="openAddPastOrderModal()" style="background: linear-gradient(135deg, #2b8a3e, #40c057); color: #fff; border:none; font-weight:800; cursor:pointer;">➕ 過去注文の追加</button>
+              <button class="btn btn-sm btn-outline" id="exportHistoryCsvBtn">📥 注文履歴CSV出力</button>
+            </div>
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>日時</th>
+                    <th>利用者名</th>
+                    <th>注文お弁当</th>
+                    <th>カテゴリ</th>
+                  </tr>
+                </thead>
+                <tbody id="orderHistoryTableBody">
+                  <!-- 履歴行 -->
+                </tbody>
+              </table>
+            </div>
+            <div id="orderHistoryExpandContainer" style="padding:10px; text-align:center; background:#f8f9fa; border-top:1px solid #e9ecef;"></div>
+          </div>
+        </div>
+
+        <!-- 📅 月間利用マトリクス表（1か月の注文実績一覧） -->
+        <div class="card" style="margin-top: 24px;">
+          <div class="card-header" style="flex-wrap: wrap; gap: 12px; justify-content: space-between;">
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+              <h3>📅 月間お弁当利用マトリクス表（1か月の実績追跡）</h3>
+              <select id="monthlyMatrixMonthSelect" style="padding:6px 12px; border-radius:10px; border:2px solid #ced4da; font-weight:700; font-size:0.95rem; cursor:pointer;">
+                <!-- JSで月選択の選択肢を自動生成 -->
+              </select>
+              <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.9rem; font-weight:800; color:#1864ab; background:#eef7ff; padding:6px 14px; border-radius:12px; border:1.5px solid #91c7ff; cursor:pointer; user-select:none;">
+                <input type="checkbox" id="showStaffInMatrixCheckbox" onchange="toggleStaffInMatrix(this.checked)" style="width:16px; height:16px; cursor:pointer;">
+                👔 スタッフも表示する
+              </label>
+            </div>
+            <div style="display:flex; gap:10px;">
+              <button class="btn btn-sm btn-pop" id="exportMonthlyMatrixCsvBtn" style="font-size:0.85rem;">
+                📊 当月実績CSVを出力
+              </button>
+            </div>
+          </div>
+          <div class="card-body p-0">
+            <div id="monthlyMatrixContainer" class="table-responsive" style="max-height: 480px; overflow: auto;">
+              <!-- JSで当月の1日〜31日利用者別マトリクス表を描画 -->
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- タブ4: 商品マスター＆全在庫・賞味期限管理 (30品目) -->
+      <section id="master-tab" class="tab-content">
+        <div class="master-header-row">
+          <div>
+            <h2>⚙️ 商品マスター ＆ 全在庫・賞味期限管理 （全<span id="masterTotalCount">30</span>品目 / 総在庫: <span id="masterTotalStockText" style="color:#d9480f; font-weight:900;">0</span>食）</h2>
+            <p>全商品の在庫数および入荷ロット別の賞味期限を一括管理できます。</p>
+          </div>
+          <div class="action-buttons">
+            <button class="btn btn-outline" id="toggleShowHiddenBtn" onclick="toggleShowHiddenItems()" style="font-weight:800; border-color:#ced4da; color:#495057; background:#ffffff;">
+              👁️ 非表示商品を含める: OFF
+            </button>
+            <button class="btn btn-primary" id="addNewBentoBtn">➕ 新しいお弁当を追加</button>
+          </div>
+        </div>
+
+        <!-- フィルター・検索バー -->
+        <div class="master-filter-bar">
+          <div class="category-pills" id="categoryFilterPills">
+            <button type="button" class="pill-btn active" data-category="ALL" onclick="filterCategory('ALL')">すべて (30)</button>
+            <button type="button" class="pill-btn" data-category="魚" onclick="filterCategory('魚')">🐟 魚料理</button>
+            <button type="button" class="pill-btn" data-category="豚肉" onclick="filterCategory('豚肉')">🐖 豚肉</button>
+            <button type="button" class="pill-btn" data-category="牛肉" onclick="filterCategory('牛肉')">🐂 牛肉</button>
+            <button type="button" class="pill-btn" data-category="鶏肉" onclick="filterCategory('鶏肉')">🐓 鶏肉</button>
+            <button type="button" class="pill-btn" data-category="和食・その他" onclick="filterCategory('和食・その他')">🍲 和食・中華・その他</button>
+          </div>
+          <div class="search-box">
+            <input type="search" id="masterSearchInput" placeholder="お弁当名・キーワードで検索..." autocomplete="off">
+          </div>
+        </div>
+
+        <!-- 商品マスター＆全在庫管理テーブル -->
+        <div class="master-container" id="masterItemsGrid">
+          <!-- テーブル表示 -->
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+  <!-- お名前選択モーダル（管理画面用 - menu_only.html と完全同一デザイン） -->
+  <div class="modal-overlay" id="userSelectForBentoModal">
+    <div class="modal-box" style="background:#ffffff; border-radius:32px; box-shadow:0 24px 60px rgba(0,0,0,0.25); padding:32px 28px; width:100%; max-width:680px; max-height:85vh; overflow-y:auto; text-align:center; position:relative;">
+      <div id="selectUserModalBentoTitle" style="font-size:1.6rem; font-weight:900; color:#d9480f; margin-bottom:6px;">🍱 『タラのトマトソース弁当』</div>
+      <div style="font-size:1rem; color:#495057; font-weight:700; margin-bottom:20px;">どなたのご注文にしますか？お名前をタップしてください</div>
+
+      <div style="display:flex; justify-content:center; gap:8px; margin-bottom:18px; flex-wrap:wrap;">
+        <button id="modalFilterBentoOnlyBtn" style="padding:8px 16px; border-radius:20px; border:2px solid #ff7e67; background:#fff5eb; color:#d9480f; font-weight:800; font-size:0.95rem; cursor:pointer;" onclick="setAdminModalFilterMode('bentoOnly')">🍱 本日の利用対象者</button>
+        <button id="modalFilterShowAllBtn" style="padding:8px 16px; border-radius:20px; border:2px solid #ced4da; background:#fff; color:#495057; font-weight:800; font-size:0.95rem; cursor:pointer;" onclick="setAdminModalFilterMode('showAll')">👥 全ご利用者様から選択</button>
+        <button id="modalFilterStaffBtn" style="padding:8px 16px; border-radius:20px; border:2px solid #ced4da; background:#fff; color:#495057; font-weight:800; font-size:0.95rem; cursor:pointer;" onclick="setAdminModalFilterMode('staff')">👔 スタッフから選択</button>
+      </div>
+
+      <div id="userPickerList" style="display:grid; grid-template-columns:repeat(2, 1fr); gap:14px; max-height:50vh; overflow-y:auto; padding:6px; margin-bottom:24px;">
+        <!-- リスト動的表示 -->
+      </div>
+
+      <button style="padding:12px 36px; background:#f1f3f5; color:#495057; border:none; border-radius:16px; font-size:1rem; font-weight:800; cursor:pointer;" onclick="closeUserSelectForBentoModal()">戻る</button>
+    </div>
+  </div>
+
+  <!-- 本日の5品 手動選択モーダル -->
+  <div class="modal-overlay" id="pickFiveModal">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>⚙️ 本日のメニュー5品をカスタム選択</h3>
+        <button class="close-btn" id="closePickFiveModal" onclick="closePickFiveModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p>30品目の中から、本日メニュー表に表示するお弁当をちょうど5品選んでください。（選択中: <strong id="selectedFiveCount">0</strong> / 5）</p>
+        <div class="pick-five-grid" id="pickFiveItemsList">
+          <!-- 30品目チェックボックス -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="cancelPickFiveBtn" onclick="closePickFiveModal()">キャンセル</button>
+        <button class="btn btn-primary" id="savePickFiveBtn">本日のメニューに設定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- お弁当追加・編集 ＆ 在庫・入荷ロット管理モーダル -->
+  <div class="modal-overlay" id="bentoEditModal">
+    <div class="modal-card modal-lg" style="max-width: 680px; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden;">
+      <div class="modal-header">
+        <h3 id="bentoModalTitle">お弁当・在庫・入荷管理</h3>
+        <button class="close-btn" id="closeBentoEditModal" onclick="closeEditBentoModal()">&times;</button>
+      </div>
+      <form id="bentoForm" style="display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; margin: 0;">
+        <div class="modal-body">
+          <input type="hidden" id="editBentoId">
+          
+          <div style="display:grid; grid-template-columns: 2fr 1fr; gap:12px;">
+            <div class="form-group">
+              <label for="bentoNameInput" style="font-weight:800;">お弁当名 <span class="req">*</span></label>
+              <input type="text" id="bentoNameInput" required placeholder="例: タラのトマトソース弁当" style="font-size:1.05rem;">
+            </div>
+            <div class="form-group">
+              <label for="bentoCategoryInput" style="font-weight:800;">カテゴリー</label>
+              <select id="bentoCategoryInput" required style="font-size:1rem;">
+                <option value="魚">🐟 魚料理</option>
+                <option value="豚肉">🐖 豚肉料理</option>
+                <option value="牛肉">🐂 牛肉料理</option>
+                <option value="鶏肉">🐓 鶏肉料理</option>
+                <option value="和食・その他">🍲 和食・中華・その他</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- 在庫 ＆ 賞味期限のリスト明細個数管理パネル -->
+          <div style="background:#fff8f0; border:2px solid #ffd8a8; border-radius:18px; padding:18px; margin:16px 0;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+              <h4 style="font-size:1.05rem; color:#d9480f; font-weight:900;">📦 在庫・賞味期限リスト管理</h4>
+              <div style="font-size:1rem; font-weight:900; color:#212529;">
+                合計在庫数: <strong id="modalTotalStockText" style="color:#d9480f; font-size:1.35rem;">0</strong> 食
+              </div>
+            </div>
+
+            <!-- ワンタップ在庫追加プリセット -->
+            <div style="background:#ffffff; border:1.5px solid #ffd8a8; border-radius:14px; padding:10px 14px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <span style="font-size:0.88rem; font-weight:800; color:#d9480f;">⚡ ワンタップ在庫追加:</span>
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-sm btn-outline" style="font-weight:900; padding:6px 14px; border-color:#ff7e67; color:#d9480f; background:#fff5eb; border-radius:12px;" onclick="quickAddModalStock(1)">＋1食</button>
+                <button type="button" class="btn btn-sm btn-outline" style="font-weight:900; padding:6px 14px; border-color:#ff7e67; color:#d9480f; background:#fff5eb; border-radius:12px;" onclick="quickAddModalStock(5)">＋5食</button>
+                <button type="button" class="btn btn-sm btn-outline" style="font-weight:900; padding:6px 14px; border-color:#ff7e67; color:#d9480f; background:#fff5eb; border-radius:12px;" onclick="quickAddModalStock(10)">＋10食</button>
+              </div>
+            </div>
+
+            <div id="modalLotRowsContainer" style="display:flex; flex-direction:column; gap:10px; max-height:220px; overflow-y:auto; padding-right:4px;">
+              <!-- 在庫・賞味期限ロット行が動的に追加・編集されます -->
+            </div>
+
+            <div style="display:flex; gap:10px; margin-top:14px; padding-top:10px; border-top:1px dashed #ffd8a8;">
+              <button type="button" class="btn btn-sm btn-outline" onclick="addModalLotRow('STOCK', 5)">➕ 在庫ロットを追加</button>
+            </div>
+          </div>
+
+          <div style="display:none;">
+            <input type="number" id="bentoStockInput" value="0">
+            <input type="text" id="bentoIconInput" value="🍱">
+            <textarea id="bentoDescInput"></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer" style="justify-content: space-between;">
+          <button type="button" class="btn btn-outline-danger" id="deleteCurrentBentoBtn" style="display:none;">
+            🙈 このお弁当を非表示にする
+          </button>
+          <div style="display:flex; gap:12px; margin-left:auto;">
+            <button type="button" class="btn btn-secondary" id="cancelBentoEditBtn" onclick="closeEditBentoModal()">キャンセル</button>
+            <button type="submit" class="btn btn-primary">保存する 💾</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ロット別 入荷＆賞味期限 追加/編集モーダル -->
+  <div class="modal-overlay" id="addLotModal">
+    <div class="modal-card" style="max-width: 520px;">
+      <div class="modal-header">
+        <h3 id="addLotModalTitle">📦 入荷・賞味期限の追加</h3>
+        <button class="close-btn" id="closeAddLotModalBtn" onclick="closeAddLotModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="addLotBentoName" style="font-size:1.1rem; font-weight:800; color:#d9480f; margin-bottom:16px;">タラのトマトソース弁当</p>
+        
+        <form id="addLotForm">
+          <input type="hidden" id="addLotBentoId">
+          <div class="form-group" style="margin-bottom:14px;">
+            <label style="font-weight:700;">📦 今回の入荷数（食）</label>
+            <input type="number" id="lotQtyInput" class="form-control" min="1" value="5" required style="font-size:1.1rem; padding:8px 12px;">
+          </div>
+          <div class="form-group" style="margin-bottom:14px;">
+            <label style="font-weight:700;">📅 この入荷分の賞味期限</label>
+            <input type="date" id="lotExpDateInput" class="form-control" required style="font-size:1.1rem; padding:8px 12px;">
+          </div>
+
+          <div style="margin-top:16px; text-align:left;">
+            <h4 style="font-size:0.9rem; color:#495057; margin-bottom:8px; font-weight:700;">現在の登録ロット一覧:</h4>
+            <div id="existingLotsList" style="max-height:140px; overflow-y:auto; background:#f8f9fa; border-radius:12px; padding:10px; border:1px solid #dee2e6;">
+              <!-- JSで既存ロットリスト表示 -->
+            </div>
+          </div>
+
+          <div class="modal-footer" style="margin-top:20px; display:flex; gap:10px; justify-content:flex-end;">
+            <button type="button" class="btn btn-outline" id="cancelAddLotModalBtn" onclick="closeAddLotModal()">キャンセル</button>
+            <button type="submit" class="btn btn-primary">入荷・賞味期限を登録 💾</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Supabase DB 接続設定モーダル -->
+  <div class="modal-overlay" id="supabaseConfigModal">
+    <div class="modal-card" style="max-width: 540px;">
+      <div class="modal-header">
+        <h3>⚡ Porte Supabase DB 接続設定</h3>
+        <button class="close-btn" id="closeSupabaseConfigModalBtn" onclick="closeSupabaseConfigModal()">&times;</button>
+      </div>
+      <form id="supabaseConfigForm">
+        <div class="modal-body">
+          <p style="font-size:0.9rem; color:#495057; margin-bottom:16px; line-height:1.5;">
+            PorteのSupabaseデータベースからリアルタイムに本日の出欠・利用者データを取得するための設定です。
+          </p>
+
+          <div class="form-group" style="margin-bottom:14px;">
+            <label style="font-weight:700;">🌐 Supabase Project URL</label>
+            <input type="url" id="supabaseUrlInput" class="form-control" placeholder="https://your-project.supabase.co" required style="font-size:0.95rem;">
+          </div>
+          
+          <div class="form-group" style="margin-bottom:14px;">
+            <label style="font-weight:700;">🔑 Supabase Anon / Public Key</label>
+            <textarea id="supabaseKeyInput" class="form-control" rows="3" placeholder="eyJhbGciOiJIUzI1Ni..." required style="font-size:0.85rem; font-family:monospace;"></textarea>
+          </div>
+          
+          <div style="background:#e7f5ff; border:1px solid #74c0fc; padding:10px 14px; border-radius:12px; font-size:0.85rem; color:#1864ab;">
+            💡 設定内容はブラウザに安全に保存されます。<code>config.js</code> に直接記述することも可能です。
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="cancelSupabaseConfigBtn" onclick="closeSupabaseConfigModal()">キャンセル</button>
+          <button type="submit" class="btn btn-primary">設定を保存 💾</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- スタッフ特権 全30品メニュー選択モーダル（管理画面用） -->
+  <div class="modal-overlay" id="staffMenuModalAdmin">
+    <div class="modal-card modal-lg" style="max-width: 880px;">
+      <div class="modal-header">
+        <h3 style="color:#1864ab;">👔 スタッフ特権注文（全30品目から選択）</h3>
+        <button class="close-btn" onclick="closeStaffAllMenuModalAdmin()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom:14px; font-weight:700; color:#495057;">
+          本日の5品以外のメニューも含め、全30品の中からスタッフの方のお好きなお弁当を選択できます。
+        </p>
+        <div id="staffMenuGridAdmin" style="display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; max-height:50vh; overflow-y:auto; padding:10px; border:1px solid #e9ecef; border-radius:14px; background:#f8f9fa;">
+          <!-- JSで全30品目を表示 -->
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeStaffAllMenuModalAdmin()">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- スタッフ特権用 スタッフ選択モーダル -->
+  <div class="modal-overlay" id="staffSelectForBentoModal">
+    <div class="modal-card">
+      <div class="modal-header" style="background:#eef7ff; border-bottom:2px solid #91c7ff;">
+        <h3 id="selectStaffModalBentoTitle" style="color:#1864ab;">👔 誰のスタッフ注文にしますか？</h3>
+        <button class="close-btn" onclick="closeStaffSelectForBentoModal()">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-subtitle" style="color:#1864ab; font-weight:700; margin-bottom:12px;">
+          お弁当を注文するスタッフのお名前をタップしてください。
+        </p>
+        <div style="margin-bottom:14px;">
+          <input type="text" id="staffSelectModalSearch" placeholder="スタッフ名で検索..." class="form-control" style="max-width:260px;">
+        </div>
+        <div class="user-picker-list" id="staffPickerList" style="max-height:360px; overflow-y:auto;">
+          <!-- スタッフ一覧動的表示 -->
+        </div>
+      </div>
+      <div class="modal-footer" style="background:#f8f9fa;">
+        <button class="btn btn-secondary" onclick="closeStaffSelectForBentoModal()">キャンセル</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 過去の注文手動登録モーダル -->
+  <div class="modal-overlay" id="addPastOrderModal">
+    <div class="modal-card" style="max-width: 500px;">
+      <div class="modal-header" style="background:#f0fff4; border-bottom:2px solid #b2f2bb;">
+        <h3 style="color:#2b8a3e;">➕ 過去の注文履歴を手動追加</h3>
+        <button class="close-btn" onclick="closeAddPastOrderModal()">&times;</button>
+      </div>
+      <div class="modal-body" style="padding: 20px;">
+        <p style="margin-bottom: 16px; font-size: 0.9rem; color: #495057; font-weight: 600;">
+          過去に提供されたお弁当や記録漏れの日付・利用者を指定して履歴台帳に追加登録します。
+        </p>
+        <div style="margin-bottom: 14px;">
+          <label style="display:block; font-weight:800; margin-bottom:6px; color:#2b8a3e;">📅 注文日（提供日）</label>
+          <input type="date" id="pastOrderDateInput" class="form-control" style="width:100%; font-size:1rem; padding:8px 12px;">
+        </div>
+        <div style="margin-bottom: 14px;">
+          <label style="display:block; font-weight:800; margin-bottom:6px; color:#2b8a3e;">👤 対象のご利用者様 / スタッフ</label>
+          <select id="pastOrderUserSelect" class="form-control" style="width:100%; font-size:0.95rem; padding:8px 12px;">
+            <!-- JSで動的生成 -->
+          </select>
+        </div>
+        <div style="margin-bottom: 18px;">
+          <label style="display:block; font-weight:800; margin-bottom:6px; color:#2b8a3e;">🍱 注文したお弁当</label>
+          <select id="pastOrderBentoSelect" class="form-control" style="width:100%; font-size:0.95rem; padding:8px 12px;">
+            <!-- JSで動的生成 -->
+          </select>
+        </div>
+      </div>
+      <div class="modal-footer" style="background:#f8f9fa;">
+        <button class="btn btn-secondary" onclick="closeAddPastOrderModal()">キャンセル</button>
+        <button class="btn btn-primary" onclick="savePastOrder()" style="background: linear-gradient(135deg, #2b8a3e, #40c057); border:none; font-weight:800;">登録して履歴に反映</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script>
+    document.addEventListener('dblclick', function(e) {
+      e.preventDefault();
+    }, { passive: false });
+  </script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+
+

@@ -1,0 +1,2544 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>個別支援計画 AI＆定型文作成アシスタント (Standalone & Porte Ready)</title>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+  
+  <!-- Supabase JS Library & Local Config if available -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="ai-config.js"></script>
+
+  <style>
+    :root {
+      --primary: #2563eb;
+      --primary-dark: #1d4ed8;
+      --primary-light: #eff6ff;
+      --success: #16a34a;
+      --success-light: #f0fdf4;
+      --warning: #f59e0b;
+      --danger: #dc2626;
+      --dark: #0f172a;
+      --slate: #334155;
+      --muted: #64748b;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --radius: 12px;
+      --shadow: 0 4px 20px -2px rgba(0,0,0,0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Noto Sans JP', 'Plus Jakarta Sans', sans-serif;
+      background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+      color: var(--slate);
+      line-height: 1.6;
+      padding-bottom: 60px;
+    }
+
+    header {
+      background: linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%);
+      color: white;
+      padding: 18px 28px;
+      box-shadow: var(--shadow);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .header-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .brand-title {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-subtitle {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    .header-badges {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 20px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .badge-standalone {
+      background: rgba(255,255,255,0.15);
+      color: #e2e8f0;
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+
+    .badge-ai {
+      background: #38bdf8;
+      color: #0f172a;
+    }
+
+    .badge-porte {
+      background: #4ade80;
+      color: #064e3b;
+    }
+
+    .container {
+      max-width: 1200px;
+      margin: 24px auto;
+      padding: 0 16px;
+    }
+
+    /* API Settings Bar */
+    .api-config-card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      border-left: 5px solid var(--warning);
+      box-shadow: var(--shadow);
+    }
+
+    .api-config-card summary {
+      font-weight: 700;
+      font-size: 14px;
+      color: #92400e;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .api-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    label.small-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 9px 12px;
+      font-size: 13px;
+      border: 1.5px solid var(--border);
+      border-radius: 8px;
+      font-family: inherit;
+      background: white;
+      color: var(--slate);
+      transition: all 0.2s;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37,99,235,0.12);
+    }
+
+    .secret-masked-field {
+      -webkit-text-security: disc !important;
+      text-security: disc !important;
+    }
+    .secret-masked-field.show-text {
+      -webkit-text-security: none !important;
+      text-security: none !important;
+    }
+
+    .chip-item {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: #334155;
+      padding: 4px 10px;
+      border-radius: 14px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease-in-out;
+      user-select: none;
+    }
+    .chip-item:hover {
+      background: #eff6ff;
+      border-color: #2563eb;
+      color: #1d4ed8;
+      transform: translateY(-1px);
+    }
+
+    /* Stepper Header */
+    .stepper-container {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+      background: var(--card);
+      padding: 16px;
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .step-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .step-num {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      color: white;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .step-num.active { background: var(--primary); }
+    .step-num.done { background: var(--success); }
+
+    .step-text {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .step-text.active { color: var(--primary); font-weight: 700; }
+    .step-line {
+      width: 28px;
+      height: 3px;
+      background: #cbd5e1;
+      margin: 0 6px;
+      border-radius: 2px;
+    }
+    .step-line.done { background: var(--success); }
+
+    /* Content Cards */
+    .card {
+      background: var(--card);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: var(--shadow);
+      display: none;
+      margin-bottom: 24px;
+    }
+
+    .card.active { display: block; }
+
+    .card-h2 {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--dark);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-desc {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+
+    /* Goal Items Grid/List */
+    .goal-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .goal-card {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+      background: #f8fafc;
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .goal-card:hover {
+      border-color: #93c5fd;
+      background: #f0f7ff;
+    }
+
+    .goal-card.selected {
+      border-color: var(--primary);
+      background: var(--primary-light);
+      box-shadow: 0 0 0 3px rgba(37,99,235,0.15);
+    }
+
+    .goal-badge {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #e2e8f0;
+      color: var(--slate);
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .goal-card.selected .goal-badge {
+      background: var(--primary);
+      color: white;
+    }
+
+    .goal-text {
+      flex: 1;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--dark);
+    }
+
+    /* Tables */
+    .table-responsive {
+      overflow-x: auto;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      min-width: 650px;
+    }
+
+    table.data-table th {
+      background: #1e3a5f;
+      color: white;
+      padding: 10px 12px;
+      text-align: left;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    table.data-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    table.data-table tr.selected-row {
+      background: var(--primary-light);
+    }
+
+    /* Selected Goal Banner */
+    .selected-banner {
+      padding: 12px 16px;
+      background: var(--primary-light);
+      border-left: 4px solid var(--primary);
+      border-radius: 6px;
+      font-size: 13px;
+      color: var(--primary-dark);
+      margin-bottom: 16px;
+    }
+
+    /* Buttons & Actions */
+    .btn-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 20px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 11px 22px;
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 8px;
+      cursor: pointer;
+      border: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.2s;
+      font-family: inherit;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
+      color: white;
+      box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+    }
+
+    .btn-primary:hover { transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.5; pointer-events: none; }
+
+    .btn-secondary {
+      background: #f1f5f9;
+      color: var(--slate);
+      border: 1.5px solid var(--border);
+    }
+    .btn-secondary:hover { background: #e2e8f0; }
+
+    .btn-success {
+      background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+      color: white;
+      box-shadow: 0 4px 12px rgba(22,163,74,0.3);
+    }
+
+    /* A4 Print Layout Sheet */
+    .a4-sheet {
+      background: white;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 32px;
+      margin-top: 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .sheet-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 16px;
+      font-size: 12px;
+    }
+
+    .sheet-table th, .sheet-table td {
+      border: 1px solid #000;
+      padding: 8px 10px;
+      vertical-align: top;
+    }
+
+    .sheet-table th {
+      background: #f1f5f9;
+      font-weight: 700;
+      text-align: center;
+    }
+
+    .sheet-edit {
+      width: 100%;
+      border: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 12px;
+      resize: vertical;
+      color: inherit;
+    }
+
+    .sheet-edit:focus {
+      outline: 1px dashed var(--primary);
+      background: rgba(37,99,235,0.03);
+    }
+
+    /* Modal Styling */
+    .modal-backdrop {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(15,23,42,0.6);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      display: none;
+    }
+
+    .modal-backdrop.active { display: flex; }
+
+    .modal-box {
+      background: white;
+      width: 90%;
+      max-width: 520px;
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+    }
+
+    /* Toast */
+    .toast-popup {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--dark);
+      color: white;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      z-index: 2000;
+      display: none;
+    }
+
+    /* Print media rule */
+    @media print {
+      body { background: white; padding: 0; }
+      header, .api-config-card, .stepper-container, .btn-row, .no-print { display: none !important; }
+      .container { max-width: 100%; margin: 0; padding: 0; }
+      .card { display: none !important; }
+      .card#step4 { display: block !important; box-shadow: none; border: none; padding: 0; }
+      .a4-sheet { border: none; box-shadow: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- App Header -->
+  <header>
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:14px">
+        <button onclick="returnToMainScreen()" style="background:rgba(255,255,255,0.18);color:#fff;border:1px solid rgba(255,255,255,0.35);padding:7px 16px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:all 0.15s;font-family:inherit" onmouseover="this.style.background='rgba(255,255,255,0.3)';this.style.transform='translateY(-1px)'" onmouseout="this.style.background='rgba(255,255,255,0.18)';this.style.transform='none'">
+          🏠 Porte メイン画面に戻る
+        </button>
+        <div>
+          <div class="brand-title">
+            <span>📋</span> 個別支援計画 AI＆定型文アシスタント
+          </div>
+          <div class="brand-subtitle">就労継続支援B型 / 障害福祉サービス対応（単体評価版 & Porte連携対応）</div>
+        </div>
+      </div>
+      <div class="header-badges">
+        <span class="badge badge-standalone">Standalone Mode</span>
+        <span class="badge badge-ai" id="badgeAiStatus">⚡ 100% オフライン定型文可能</span>
+        <span class="badge badge-porte" id="badgePorteStatus">Porte DB: 未接続</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+
+    <!-- API & Porte Config Collapsible Card -->
+    <details class="api-config-card" id="apiConfigDetails">
+      <summary>
+        <span>⚙️ AI API設定 & Porte Supabase接続</span>
+        <span id="aiActiveBadge" style="font-size:11px; background:#e0f2fe; color:#0369a1; padding:2px 8px; border-radius:10px;">
+          設定保存状況: ローカル保存済
+        </span>
+      </summary>
+      
+      <div class="api-grid">
+        <div>
+          <label class="small-label">使用するAIエンジン</label>
+          <select id="apiProviderSelect" onchange="handleProviderChange()">
+            <option value="offline">⚡ オフライン定型文（API不要・完全無料）</option>
+            <option value="gemini" selected>Google Gemini (Gemini 2.5 / 2.0 / 1.5)</option>
+            <option value="openai">OpenAI (GPT-4o / GPT-4o-mini)</option>
+            <option value="groq">Groq (Llama 3.3 70B - 超高速・無料枠)</option>
+            <option value="openrouter">OpenRouter (DeepSeek / Gemini / Claude)</option>
+            <option value="claude">Anthropic Claude (Claude 3.5 Sonnet / Haiku)</option>
+          </select>
+        </div>
+        <div>
+          <label class="small-label">AIモデル</label>
+          <select id="apiModelSelect"></select>
+        </div>
+        <div>
+          <label class="small-label">API Key</label>
+          <div style="position:relative;">
+            <input type="text" id="apiKeyInput" name="sec_ai_token_no_fill_xyz" class="secret-masked-field" placeholder="AIのAPIキーを入力" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other">
+            <button type="button" id="btnToggleKeyVisibility" onclick="toggleApiKeyVisibility()" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:none; border:none; cursor:pointer; font-size:14px; color:#64748b;" title="表示/非表示切替">👁️</button>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; gap:10px; flex-wrap:wrap;">
+        <div style="font-size:11px; color:var(--muted);">
+          ※ APIキー未設定の場合でも「⚡ オフライン定型文」モードで100%計画作成が可能です。
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-secondary" style="padding:6px 14px; font-size:12px;" onclick="saveApiSettings()">💾 API設定を保存</button>
+          <button class="btn btn-secondary" style="padding:6px 14px; font-size:12px; color:var(--danger);" onclick="clearApiSettings()">設定クリア</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- Stepper Navigation -->
+    <div class="stepper-container" id="stepperNav"></div>
+
+    <!-- Step 0: User & Assessment Input -->
+    <div class="card active" id="step0">
+      <div class="card-h2"><span>🌱</span> Step 0: 基本情報 ＆ アセスメント入力</div>
+      <div class="card-desc">Porteの利用者を選択するか、新規利用者のアセスメント情報を手動入力してください。</div>
+
+      <!-- User Loader from Porte / Sample -->
+      <div style="background:var(--primary-light); padding:14px; border-radius:10px; margin-bottom:18px; border:1px solid #bfdbfe;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+          <label style="font-size:12px; font-weight:700; color:var(--primary-dark);">👥 利用者データの読み込み</label>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="loadPorteUsersFromSupabase()">🔄 Porte利用者リスト取得</button>
+            <button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="loadDemoSample('new')">🌱 新規サンプル</button>
+            <button class="btn btn-secondary" style="padding:4px 10px; font-size:11px;" onclick="loadDemoSample('existing')">👥 既存サンプル</button>
+          </div>
+        </div>
+        <select id="porteUserSelect" onchange="handlePorteUserSelected()">
+          <option value="">-- 手動入力（新規利用者） --</option>
+        </select>
+      </div>
+
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px;">
+        <div>
+          <label class="small-label">利用者氏名 <span style="color:red">*</span></label>
+          <input type="text" id="inputUserName" name="sec_target_member_name_no_fill" placeholder="例: 山田 太郎" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other">
+        </div>
+        <div>
+          <label class="small-label">サービス種別</label>
+          <select id="inputServiceType">
+            <option value="就労継続支援B型">就労継続支援B型</option>
+            <option value="就労継続支援A型">就労継続支援A型</option>
+            <option value="就労移行支援">就労移行支援</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <label class="small-label" style="margin:0;">希望する生活・本人の主訴 <span style="color:red">*</span></label>
+          <button type="button" class="btn btn-secondary" style="padding:2px 10px; font-size:11px; color:#dc2626; border-color:#fca5a5; font-weight:700;" onclick="clearWishText()">🗑️ クリア</button>
+        </div>
+        <textarea id="inputWish" rows="3" placeholder="例: 駄菓子の接客販売やシール貼りを頑張りたい。無理のないペースで通所したい。"></textarea>
+        
+        <!-- Facility Task Preset Chips -->
+        <div style="margin-top:8px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px;">
+          <div style="font-size:11px; font-weight:700; color:#475569; margin-bottom:6px; display:flex; align-items:center; gap:4px;">
+            <span>💡 ワンクリック文例・キーワード挿入（当事業所の主な作業内容）</span>
+          </div>
+
+          <div style="display:flex; flex-wrap:wrap; gap:5px;">
+            <!-- Category 1: 駄菓子・接客・値札 -->
+            <span class="chip-item" onclick="appendWishChip('駄菓子の販売・接客や値札貼りの作業にチャレンジしたい')">🍬 駄菓子販売・接客・値札</span>
+            <span class="chip-item" onclick="appendWishChip('正確に値札を貼り、商品棚にきれいに並べたい')">🏷️ 値札貼り・商品陳列</span>
+            
+            <!-- Category 2: ハンドメイド・ビーズ -->
+            <span class="chip-item" onclick="appendWishChip('ビーズアクセサリー作りを丁寧に集中して取り組みたい')">📿 ビーズアクセサリー作り</span>
+            <span class="chip-item" onclick="appendWishChip('ハンドメイド作品作りを覚えて素敵な商品を作りたい')">🎨 ハンドメイド作品作り</span>
+            
+            <!-- Category 3: コーヒー・シール -->
+            <span class="chip-item" onclick="appendWishChip('コーヒーの焙煎や計量・封入作業をマスターしたい')">☕ コーヒー焙煎・計量・封入</span>
+            <span class="chip-item" onclick="appendWishChip('シール貼りをまっすぐ丁寧に仕上げられるようになりたい')">🏷️ シール貼り作業</span>
+
+            <!-- Category 4: 通所・工賃・生活 -->
+            <span class="chip-item" onclick="appendWishChip('無理のないペースで週3日安定して通所したい')">⏰ 安定通所（週3日〜）</span>
+            <span class="chip-item" onclick="appendWishChip('作業精度を上げて作業手当（工賃）を増やしたい')">💰 工賃・作業手当向上</span>
+            <span class="chip-item" onclick="appendWishChip('明るい挨拶や報連相を意識して周りと良好な関係を作りたい')">💬 明るい挨拶・報連相</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+          <label class="small-label" style="margin:0;">総合的な援助の方針（サビ管の方針）</label>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="btn btn-secondary" style="padding:4px 12px; font-size:11px; background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; font-weight:700;" onclick="convertWishToPolicy()">
+              ✨ 本人の主訴から「総合方針」をAI自動作成
+            </button>
+            <button type="button" class="btn btn-secondary" style="padding:2px 10px; font-size:11px; color:#dc2626; border-color:#fca5a5; font-weight:700;" onclick="clearPolicyText()">🗑️ クリア</button>
+          </div>
+        </div>
+        <textarea id="inputPolicy" rows="3" placeholder="「本人の主訴」を入力後に上のボタンを押すと、AIがフォーマルな方針文章へ自動変換します。"></textarea>
+      </div>
+
+      <div class="btn-row">
+        <span></span>
+        <button class="btn btn-primary" onclick="generateLongTermGoals()">長期目標を生成する (Step 1) →</button>
+      </div>
+    </div>
+
+    <!-- Step 1: Long-term Goal Selection -->
+    <div class="card" id="step1">
+      <div class="card-h2" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span><span>🎯</span> Step 1: 長期目標の選択</span>
+        <button type="button" class="btn btn-secondary" style="padding:5px 14px; font-size:12px; background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; font-weight:700;" onclick="generateLongTermGoals(true)">
+          🔄 別の角度から再考案・再提案
+        </button>
+      </div>
+      <div class="card-desc">提案された5件または6番目の自由入力から、最適な1件を選択してください。ご自身で考えた目標を直接入力して提案することも可能です。現在の提案にしっくり来ない場合は、以下の重視ポイントを選択または入力して【再考案】ができます。</div>
+
+      <!-- 再考案 アシスタントブロック -->
+      <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:10px 14px; margin-bottom:14px;">
+        <div style="font-size:11px; font-weight:700; color:#0369a1; margin-bottom:6px;">
+          💡 再考案の切り口・重視ポイントを指定する（ワンタップ選択または自由入力）
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;">
+          <span class="chip-item" onclick="setRethinkChip('step1', '通所・生活リズムの安定を最優先')">🌱 通所・生活リズム</span>
+          <span class="chip-item" onclick="setRethinkChip('step1', '作業精度・スキル習得と正確性重視')">🛠️ 作業精度・スキル</span>
+          <span class="chip-item" onclick="setRethinkChip('step1', '挨拶・報連相・対人関係重視')">💬 報連相・人間関係</span>
+          <span class="chip-item" onclick="setRethinkChip('step1', '作業手当（工賃）向上とスピードアップ')">💰 工賃向上・効率</span>
+          <span class="chip-item" onclick="setRethinkChip('step1', 'セルフケア・ストレス・体調管理重視')">🧘 セルフケア・メンタル</span>
+          <span class="chip-item" onclick="setRethinkChip('step1', '駄菓子接客・販売・値札貼りをメイン')">🍬 駄菓子接客・値札</span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="rethinkInputStep1" placeholder="例: パニックを予防しながら、無理のない作業量で... (自由入力可)" style="flex:1; font-size:12px; padding:6px 10px; border:1px solid #7dd3fc; border-radius:6px;">
+          <button type="button" class="btn btn-secondary" style="padding:6px 14px; font-size:12px; background:#0284c7; color:#fff; font-weight:700; border:none;" onclick="generateLongTermGoals(true, document.getElementById('rethinkInputStep1').value)">
+            ⚡ この切り口で再考案
+          </button>
+        </div>
+      </div>
+
+      <div class="goal-list" id="longTermGoalList"></div>
+      
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="goToStep(0)">← Step 0に戻る</button>
+        <button class="btn btn-primary" id="btnToStep2" disabled onclick="generateShortTermGoals()">短期目標を生成する (Step 2) →</button>
+      </div>
+    </div>
+
+    <!-- Step 2: Short-term Goal Selection -->
+    <div class="card" id="step2">
+      <div class="selected-banner" id="bannerSelectedLongGoal"></div>
+      <div class="card-h2" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span><span>🚀</span> Step 2: 短期目標の選択</span>
+        <button type="button" class="btn btn-secondary" style="padding:5px 14px; font-size:12px; background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; font-weight:700;" onclick="generateShortTermGoals(true)">
+          🔄 別の角度から再考案・再提案
+        </button>
+      </div>
+      <div class="card-desc">長期目標を達成するための短期目標5件または6番目の自由入力から、最適な1件を選択してください。ご自身で考えた目標を直接入力して提案することも可能です。現在の提案にしっくり来ない場合は、以下の重視ポイントを選択または入力して【再考案】ができます。</div>
+
+      <!-- 再考案 アシスタントブロック -->
+      <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:10px 14px; margin-bottom:14px;">
+        <div style="font-size:11px; font-weight:700; color:#0369a1; margin-bottom:6px;">
+          💡 再考案の切り口・重視ポイントを指定する
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;">
+          <span class="chip-item" onclick="setRethinkChip('step2', '通所時間と作業習慣の定着ステップ')">⏰ 通所時間・習慣</span>
+          <span class="chip-item" onclick="setRethinkChip('step2', 'マニュアル確認と自己検品スモールステップ')">📋 マニュアル・自己検品</span>
+          <span class="chip-item" onclick="setRethinkChip('step2', '作業中の困りごと相談・ヘルプサイン提出')">🆘 困りごと相談・ヘルプ</span>
+          <span class="chip-item" onclick="setRethinkChip('step2', '1枠50分の集中力維持ステップ')">⏱️ 50分集中維持</span>
+          <span class="chip-item" onclick="setRethinkChip('step2', '作業前後の道具準備・片付けの自立')">🧹 準備・片付け自立</span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="rethinkInputStep2" placeholder="例: 最初は1時間から無理なく通所させる... (自由入力可)" style="flex:1; font-size:12px; padding:6px 10px; border:1px solid #7dd3fc; border-radius:6px;">
+          <button type="button" class="btn btn-secondary" style="padding:6px 14px; font-size:12px; background:#0284c7; color:#fff; font-weight:700; border:none;" onclick="generateShortTermGoals(true, document.getElementById('rethinkInputStep2').value)">
+            ⚡ この切り口で再考案
+          </button>
+        </div>
+      </div>
+
+      <div class="goal-list" id="shortTermGoalList"></div>
+
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="goToStep(1)">← Step 1に戻る</button>
+        <button class="btn btn-primary" id="btnToStep3" disabled onclick="generateDetailPlans()">具体的計画を生成する (Step 3) →</button>
+      </div>
+    </div>
+
+    <!-- Step 3: Detailed Support Matrix Selection (3 to 4 items) -->
+    <div class="card" id="step3">
+      <div class="selected-banner" id="bannerSelectedShortGoal"></div>
+      <div class="card-h2" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <span><span>🛠️</span> Step 3: 具体的支援計画の選択</span>
+        <button type="button" class="btn btn-secondary" style="padding:5px 14px; font-size:12px; background:#eff6ff; border-color:#93c5fd; color:#1d4ed8; font-weight:700;" onclick="generateDetailPlans(true)">
+          🔄 別の角度から再考案・再提案
+        </button>
+      </div>
+      <div class="card-desc">10件の計画案から <strong>3〜4件</strong> チェック選択してください。現在の提案にしっくり来ない場合は、以下の重視ポイントを選択または入力して【再考案】ができます。</div>
+
+      <!-- 再考案 アシスタントブロック -->
+      <div style="background:#f0f9ff; border:1px solid #bae6fd; border-radius:10px; padding:10px 14px; margin-bottom:14px;">
+        <!-- キープ中項目の保護バナー -->
+        <div id="keepItemsNotice" style="font-size:12px; font-weight:700; color:#15803d; background:#dcfce7; border:1px solid #86efac; border-radius:6px; padding:8px 12px; margin-bottom:10px; display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              🔒 チェック選択中の <span id="keepCountBadge" style="text-decoration:underline; font-size:13px;">0</span> 件を【キープ固定】しています（再考案しても上部にそのまま残ります）。
+            </div>
+            <button type="button" onclick="clearKeptAndRegenerateStep3()" style="background:#fff; border:1.5px solid #16a34a; border-radius:5px; color:#15803d; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,0.05);" title="固定を解除して10件すべて新しく作り直します">
+              🔓 キープを解除して10件すべて完全新規考案
+            </button>
+          </div>
+        </div>
+
+        <div style="font-size:11px; font-weight:700; color:#0369a1; margin-bottom:6px;">
+          💡 再考案の切り口・重視ポイントを指定する
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px;">
+          <span class="chip-item" onclick="setRethinkChip('step3', '視覚的マニュアルと個別指導を強化')">👁️ 視覚指示・個別指導</span>
+          <span class="chip-item" onclick="setRethinkChip('step3', 'ダブルチェックと自己検品体制重視')">☑️ 二重点検・検品強化</span>
+          <span class="chip-item" onclick="setRethinkChip('step3', '静養スペース確保と健康面談サポート')">🌿 静養・健康サポート</span>
+          <span class="chip-item" onclick="setRethinkChip('step3', '工賃算出・達成感のフィードバック重視')">📈 工賃・成果評価</span>
+          <span class="chip-item" onclick="setRethinkChip('step3', '駄菓子・ビーズ・コーヒー作業に特化')">☕ 事業所固有作業特化</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input type="text" id="rethinkInputStep3" placeholder="例: 疲れたらすぐ静養室を使える配慮を入れる... (自由入力可)" style="flex:1; min-width:200px; font-size:12px; padding:6px 10px; border:1px solid #7dd3fc; border-radius:6px;">
+          <button type="button" class="btn btn-secondary" style="padding:6px 12px; font-size:12px; background:#0284c7; color:#fff; font-weight:700; border:none;" onclick="generateDetailPlans(true, document.getElementById('rethinkInputStep3').value)" title="チェック中の項目はキープしたまま、未チェック枠を再考案します">
+            ⚡ この切り口で再考案
+          </button>
+          <button type="button" class="btn btn-secondary" style="padding:6px 12px; font-size:12px; background:#475569; color:#fff; font-weight:700; border:none;" onclick="clearKeptAndRegenerateStep3()" title="選択中のキープを解除し、全10件を入力した切り口で完全新規作成します">
+            🔄 全10件を新規考案
+          </button>
+        </div>
+      </div>
+
+      <div id="aiGenerationStatusBanner" style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:8px; font-size:13px; line-height:1.6; box-shadow:0 1px 3px rgba(0,0,0,0.05);"></div>
+
+      <div class="table-responsive">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th style="width:40px; text-align:center;">選択</th>
+              <th style="width:30px; text-align:center;">No</th>
+              <th style="width:30%;">具体的到達目標</th>
+              <th style="width:30%;">本人の役割</th>
+              <th style="width:36%;">支援内容・配慮事項</th>
+            </tr>
+          </thead>
+          <tbody id="detailPlanTableBody"></tbody>
+        </table>
+      </div>
+
+      <div style="font-size:13px; font-weight:700; color:var(--primary-dark); margin-bottom:14px;">
+        選択中: <span id="selectedDetailCount">0</span> / 4 件（3〜4件を選択してください）
+      </div>
+
+      <div class="btn-row">
+        <button class="btn btn-secondary" onclick="goToStep(2)">← Step 2に戻る</button>
+        <button class="btn btn-primary" id="btnToStep4" disabled onclick="buildSummary()">計画書まとめを表示 (Step 4) →</button>
+      </div>
+    </div>
+
+    <!-- Step 4: Summary & A4 Print / Porte Export -->
+    <div class="card" id="step4">
+      <div class="card-h2"><span>📄</span> Step 4: 個別支援計画書（完成・プレビュー）</div>
+      <div class="card-desc">文字の微調整や、A4印刷・Porteデータベースへの登録が可能です。</div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-bottom:16px;" class="no-print">
+        <button class="btn btn-secondary" onclick="copyFullPlanText()">📋 全文テキストコピー</button>
+        <button class="btn btn-success" onclick="saveToPorteSupabase()">💾 PorteのDBに保存</button>
+        <button class="btn btn-primary" onclick="window.print()">🖨️ A4印刷 / PDF出力</button>
+      </div>
+
+      <!-- Printable A4 Format -->
+      <div class="a4-sheet">
+        <div style="text-align:center; font-size:18px; font-weight:800; border-bottom:2px solid #000; padding-bottom:6px; margin-bottom:16px;">
+          個別支援計画書（原案）
+        </div>
+
+        <table class="sheet-table">
+          <tr>
+            <th style="width:15%;">利用者氏名</th>
+            <td style="width:35%; font-weight:700;">
+              <input type="text" class="sheet-edit" id="sheetUserName">
+            </td>
+            <th style="width:15%;">作成年月日</th>
+            <td style="width:35%;">
+              <input type="date" class="sheet-edit" id="sheetCreateDate">
+            </td>
+          </tr>
+          <tr>
+            <th>サービス種別</th>
+            <td><input type="text" class="sheet-edit" id="sheetServiceType"></td>
+            <th>適用期間</th>
+            <td><input type="text" class="sheet-edit" id="sheetPeriod" value="6ヶ月間"></td>
+          </tr>
+        </table>
+
+        <table class="sheet-table">
+          <tr><th>総合的な援助の方針</th></tr>
+          <tr>
+            <td><textarea class="sheet-edit" id="sheetPolicy" rows="3"></textarea></td>
+          </tr>
+        </table>
+
+        <table class="sheet-table">
+          <tr>
+            <th style="width:50%;">長期目標</th>
+            <th style="width:50%;">短期目標</th>
+          </tr>
+          <tr>
+            <td><textarea class="sheet-edit" id="sheetLongGoal" rows="3"></textarea></td>
+            <td><textarea class="sheet-edit" id="sheetShortGoal" rows="3"></textarea></td>
+          </tr>
+        </table>
+
+        <table class="sheet-table">
+          <thead>
+            <tr>
+              <th style="width:5%;">No</th>
+              <th style="width:30%;">具体的到達目標</th>
+              <th style="width:30%;">本人の役割</th>
+              <th style="width:35%;">支援内容</th>
+            </tr>
+          </thead>
+          <tbody id="sheetTaskRows"></tbody>
+        </table>
+
+        <div style="margin-top:20px; font-size:11px; display:flex; justify-content:space-between;">
+          <div>上記個別支援計画について説明を受け、同意いたしました。<br><br>同意日: 令和____年____月____日&nbsp;&nbsp;&nbsp;&nbsp;署名: ______________________</div>
+          <div>交付日: 令和____年____月____日</div>
+        </div>
+      </div>
+
+      <div class="btn-row no-print" style="margin-top:24px;">
+        <button class="btn btn-secondary" onclick="goToStep(3)">← Step 3に戻る</button>
+        <button class="btn btn-secondary" style="color:var(--danger);" onclick="resetAllSteps()">最初からやり直す</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Toast Element -->
+  <div class="toast-popup" id="toastPopup"></div>
+
+  <!-- JavaScript App Engine -->
+  <script>
+    // URL parameters & State variables
+    const _urlParams = new URLSearchParams(window.location.search);
+    let targetUserId = _urlParams.get('userId') || '';
+
+    function returnToMainScreen() {
+      if (targetUserId) {
+        window.location.href = 'index.html?userId=' + encodeURIComponent(targetUserId) + '&tab=plan';
+      } else {
+        window.location.href = 'index.html';
+      }
+    }
+
+    let currentStep = 0;
+    let selectedLongGoalText = '';
+    let selectedShortGoalText = '';
+    let currentLongTermGoals = [];
+    let currentShortTermGoals = [];
+    let customLongGoalText = '';
+    let customShortGoalText = '';
+    let isCustomLongSelected = false;
+    let isCustomShortSelected = false;
+    let generatedDetailItems = [];
+    let selectedDetailIndices = [];
+    let porteUsersList = [];
+    let supabaseClient = null;
+
+    const stepNames = ['基本情報', '長期目標', '短期目標', '具体的計画', 'まとめ・出力'];
+
+    // Provider models mapping
+    const providerModels = {
+      offline: [{ val: 'offline', text: '⚡ オフライン定型文エンジン（100%確実・高精度）' }],
+      gemini: [
+        { val: 'gemini-2.5-flash-lite', text: 'Gemini 2.5 Flash Lite（推奨・高速安定）' },
+        { val: 'gemini-flash-latest', text: 'Gemini Flash Latest（最新自動追従）' },
+        { val: 'gemini-3.8-flash', text: 'Gemini 3.8 Flash（Google最新世代）' }
+      ],
+      openai: [
+        { val: 'gpt-4o-mini', text: 'GPT-4o mini（標準・推奨）' },
+        { val: 'gpt-4o', text: 'GPT-4o（高精度）' }
+      ],
+      groq: [
+        { val: 'llama-3.3-70b-versatile', text: 'Llama 3.3 70B（超高速）' }
+      ],
+      openrouter: [
+        { val: 'google/gemini-2.5-flash', text: 'Gemini 2.5 Flash' },
+        { val: 'meta-llama/llama-3.3-70b-instruct', text: 'Llama 3.3 70B' }
+      ],
+      claude: [
+        { val: 'claude-3-5-haiku-20241022', text: 'Claude 3.5 Haiku' },
+        { val: 'claude-3-5-sonnet-20241022', text: 'Claude 3.5 Sonnet' }
+      ]
+    };
+
+    // Initialize App
+    document.addEventListener('DOMContentLoaded', async () => {
+      renderStepper();
+      loadApiSettings();
+      handleProviderChange();
+
+      // Set default create date
+      document.getElementById('sheetCreateDate').value = new Date().toISOString().split('T')[0];
+
+      await initSupabaseConnection();
+      if (supabaseClient) {
+        await loadPorteUsersFromSupabase();
+      }
+
+      // If targetUserId is present and found, auto-select
+      if (targetUserId && porteUsersList.length > 0) {
+        const matched = porteUsersList.find(u => u.id === targetUserId);
+        if (matched) {
+          const sel = document.getElementById('porteUserSelect');
+          if (sel) sel.value = targetUserId;
+          handlePorteUserSelected();
+          showToast(`👥 ${matched.name} 様の個別支援計画を作成します`);
+          return;
+        }
+      }
+
+      // Fallback demo sample if not specified
+      if (!targetUserId) {
+        loadDemoSample('new');
+      }
+    });
+
+    // Supabase Connection initialization
+    async function initSupabaseConnection() {
+      try {
+        if (typeof SUPABASE_URL !== 'undefined' && typeof SUPABASE_KEY !== 'undefined') {
+          supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+          document.getElementById('badgePorteStatus').textContent = 'Porte DB: 接続可能';
+          document.getElementById('badgePorteStatus').style.background = '#dcfce7';
+          document.getElementById('badgePorteStatus').style.color = '#15803d';
+          // Supabase接続後にAPIキーを自動ロード（全端末共有）
+          await loadApiKeysFromSupabase();
+        }
+      } catch (e) {
+        console.warn('Supabase config not active:', e);
+      }
+    }
+
+    // Supabase の設定テーブルからAPIキーを読み込む
+    async function loadApiKeysFromSupabase() {
+      if (!supabaseClient) return;
+      try {
+        const providers = ['gemini', 'openai', 'groq', 'openrouter', 'claude'];
+        const { data, error } = await supabaseClient
+          .from('設定')
+          .select('key, value')
+          .in('key', providers.map(p => 'ai_key_' + p).concat(providers.map(p => 'ai_model_' + p)).concat(['ai_last_provider']));
+        if (error || !data) return;
+        data.forEach(row => {
+          if (row.key.startsWith('ai_key_')) {
+            const provider = row.key.replace('ai_key_', '');
+            // Supabaseの値でlocalStorageを更新（Supabase優先）
+            if (row.value) localStorage.setItem('porte_ai_key_' + provider, row.value);
+          } else if (row.key.startsWith('ai_model_')) {
+            const provider = row.key.replace('ai_model_', '');
+            if (row.value) localStorage.setItem('porte_ai_model_' + provider, row.value);
+          } else if (row.key === 'ai_last_provider') {
+            if (row.value) localStorage.setItem('porte_ai_last_provider', row.value);
+          }
+        });
+        // 画面に反映
+        loadApiSettings();
+        updateSavedBadgeSummary();
+        showToast('☁️ Supabase からAPIキーを同期しました');
+      } catch (e) {
+        console.warn('Supabase APIキー読み込みエラー:', e);
+      }
+    }
+
+    // Append Wish Preset Chip to Textarea
+    function appendWishChip(text) {
+      const area = document.getElementById('inputWish');
+      if (!area) return;
+      const current = area.value.trim();
+      if (current) {
+        // Append nicely with punctuation
+        const lastChar = current.slice(-1);
+        const sep = (lastChar === '。' || lastChar === '！' || lastChar === '？') ? ' ' : '。';
+        area.value = current + sep + text + '。';
+      } else {
+        area.value = text + '。';
+      }
+      showToast(`💡 文例「${text}」を主訴にワンクリック挿入しました！`);
+    }
+
+    function clearWishText() {
+      const area = document.getElementById('inputWish');
+      if (area) {
+        area.value = '';
+        area.focus();
+        showToast('🧹 主訴（希望する生活）の内容をクリアしました');
+      }
+    }
+
+    function clearPolicyText() {
+      const area = document.getElementById('inputPolicy');
+      if (area) {
+        area.value = '';
+        area.focus();
+        showToast('🧹 総合方針の内容をクリアしました');
+      }
+    }
+
+    // AI Auto Create Policy from Wish
+    async function convertWishToPolicy() {
+      const wishArea = document.getElementById('inputWish');
+      const policyArea = document.getElementById('inputPolicy');
+      const wish = wishArea ? wishArea.value.trim() : '';
+
+      if (!wish) {
+        alert('「本人の主訴（希望する生活）」を入力するか、上のキーワードチップを選択してからAI自動作成を実行してください。');
+        if (wishArea) wishArea.focus();
+        return;
+      }
+
+      showToast('⏳ 本人の主訴をもとに「総合的な援助の方針」を変換中...');
+
+      const prompt = `あなたは就労継続支援B型事業所のサービス管理責任者です。
+以下の本人の主訴・希望を踏まえ、個別支援計画の「総合的な援助の方針（サビ管の方針）」として適切な文章を1〜2文のフォーマルな福祉専門的表現で作成してください。
+
+【本人の主訴・希望】: "${wish}"
+
+【出力の注意事項】:
+・挨拶や前置きは一切不要です。
+・「〜できるよう総合的に支援する。」「〜環境を整えサポートを行う。」などの形式で、方針文のみを出力してください。`;
+
+      let result = null;
+      let isLiveAI = false;
+
+      try {
+        result = await callLLMApi(prompt);
+        if (result) {
+          result = result.replace(/```json/g, '').replace(/```/g, '').trim();
+          if (result.startsWith('"') && result.endsWith('"')) {
+            result = result.slice(1, -1);
+          }
+          isLiveAI = true;
+        }
+      } catch (err) {
+        console.warn('convertWishToPolicy API error:', err);
+      }
+
+      // Smart Dynamic Generator if offline or API Key missing
+      if (!result || result.length < 5 || result.includes('エラー') || result.includes('APIキー')) {
+        isLiveAI = false;
+
+        let actList = [];
+        if (wish.match(/(駄菓子|販売|接客|値札)/)) actList.push('駄菓子販売');
+        if (wish.match(/(アクセサリー|ビーズ|ハンドメイド|作品|制作|手作業)/)) actList.push('アクセサリー制作');
+        if (wish.match(/(コーヒー|焙煎|計量|封入)/)) actList.push('コーヒー作業');
+        if (wish.match(/(シール|検品|陳列|軽作業)/)) actList.push('商品陳列・軽作業');
+        if (wish.match(/(パソコン|PC|入力|タイピング)/)) actList.push('PC入力作業');
+        if (wish.match(/(外出|レク|イベント|余暇)/)) actList.push('外出レク');
+
+        let actStr = actList.length > 0 ? actList.join('・') : 'ご本人の興味関心に添った作業';
+
+        if (wish.match(/(通所|安定|ペース|体調|健康|静養)/)) {
+          result = `ご本人の体調やペースに配慮しながら、${actStr}などの作業を取り入れ、安心して通所を継続できるよう総合的に支援する。`;
+        } else if (wish.match(/(精度|ミス|丁寧|集中|検品)/)) {
+          result = `${actStr}を通じて得意な工程を活かしつつ、視覚的マニュアルや検品体制の工夫により作業精度の向上と達成感を高められるよう総合的に支援する。`;
+        } else if (wish.match(/(工賃|手当|工賃アップ|手当向上|スピード|効率)/)) {
+          result = `${actStr}のステップアップを図り、作業手順の習得と作業手当（工賃）向上に向けたモチベーション維持を目標に総合的に支援する。`;
+        } else if (wish.match(/(挨拶|報連相|人間関係|コミュニケーション)/)) {
+          result = `${actStr}を行う中で挨拶や報連相の定着を図り、職員や周囲と良好な関係で安心して活動できるよう総合的に支援する。`;
+        } else {
+          result = `ご本人が関心を持つ${actStr}に意欲的に取り組める環境を整え、自己肯定感と通所意欲を高められるよう総合的に支援する。`;
+        }
+      }
+
+      if (policyArea) {
+        policyArea.value = result;
+        policyArea.focus();
+      }
+
+      if (isLiveAI) {
+        showToast('✨ リアルAI通信により「総合的な援助の方針」を生成しました！');
+      } else {
+        showToast('⚡ 主訴キーワードを解析し「総合的な援助の方針」を高度自動生成しました（※APIキー設定でリアルAI通信が可能）');
+      }
+    }
+
+    // Toggle API Key text visibility
+    function toggleApiKeyVisibility() {
+      const input = document.getElementById('apiKeyInput');
+      const btn = document.getElementById('btnToggleKeyVisibility');
+      if (input) {
+        input.classList.toggle('show-text');
+        if (btn) btn.textContent = input.classList.contains('show-text') ? '🙈' : '👁️';
+      }
+    }
+
+    // Provider Change Handler (Per-Provider Key Switching)
+    function handleProviderChange() {
+      const provider = document.getElementById('apiProviderSelect').value;
+      const modelSel = document.getElementById('apiModelSelect');
+      const keyInput = document.getElementById('apiKeyInput');
+      const list = providerModels[provider] || providerModels.offline;
+      
+      modelSel.innerHTML = list.map(m => `<option value="${m.val}">${m.text}</option>`).join('');
+
+      // Load saved key & model specifically for this provider
+      if (provider !== 'offline') {
+        let savedKey = localStorage.getItem('porte_ai_key_' + provider) || '';
+        if (!savedKey && typeof PRECONFIGURED_API_KEYS !== 'undefined' && PRECONFIGURED_API_KEYS[provider]) {
+          savedKey = PRECONFIGURED_API_KEYS[provider];
+        }
+        const savedModel = localStorage.getItem('porte_ai_model_' + provider) || '';
+        keyInput.value = savedKey;
+        if (savedModel && list.some(m => m.val === savedModel)) {
+          modelSel.value = savedModel;
+        }
+      } else {
+        keyInput.value = '';
+      }
+
+      updateSavedBadgeSummary();
+    }
+
+    // Render Stepper Bar
+    function renderStepper() {
+      const el = document.getElementById('stepperNav');
+      let html = '';
+      stepNames.forEach((name, idx) => {
+        const numCls = idx === currentStep ? 'active' : (idx < currentStep ? 'done' : '');
+        const txtCls = idx === currentStep ? 'active' : '';
+        const lineCls = idx < currentStep ? 'done' : '';
+        const icon = idx < currentStep ? '✓' : (idx + 1);
+
+        html += `
+          <div class="step-item">
+            <div class="step-num ${numCls}">${icon}</div>
+            <span class="step-text ${txtCls}">${name}</span>
+          </div>
+        `;
+        if (idx < stepNames.length - 1) {
+          html += `<div class="step-line ${lineCls}"></div>`;
+        }
+      });
+      el.innerHTML = html;
+    }
+
+    // Navigation & History handling
+    let isNavigatingHistory = false;
+
+    window.addEventListener('popstate', function(event) {
+      if (event.state && typeof event.state.step === 'number') {
+        isNavigatingHistory = true;
+        goToStep(event.state.step, true);
+        isNavigatingHistory = false;
+      } else {
+        returnToMainScreen();
+      }
+    });
+
+    function returnToMainScreen() {
+      if (window.history.length > 1 && document.referrer.includes('index.html')) {
+        window.history.back();
+      } else {
+        window.location.href = 'index.html';
+      }
+    }
+
+    // Step Switcher
+    function goToStep(stepNum, isFromPopState = false) {
+      currentStep = stepNum;
+      if (!isFromPopState && !isNavigatingHistory) {
+        try { history.pushState({ step: stepNum }, '', location.href); } catch(e){}
+      }
+      renderStepper();
+      document.querySelectorAll('.card').forEach((c, idx) => {
+        if (idx === stepNum) c.classList.add('active');
+        else c.classList.remove('active');
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // Load Demo Samples
+    function loadDemoSample(type) {
+      if (type === 'new') {
+        document.getElementById('inputUserName').value = '新保 健太';
+        document.getElementById('inputServiceType').value = '就労継続支援B型';
+        document.getElementById('inputWish').value = '穏やかに安心して通所したい。パソコン入力を覚えて作業手当を増やしたい。';
+        document.getElementById('inputPolicy').value = ''; // 空欄にして「AI自動作成ボタン」を押しやすく設定
+        showToast('🌱 新規利用者のサンプル主訴をセットしました');
+      } else {
+        document.getElementById('inputUserName').value = '鈴木 美咲';
+        document.getElementById('inputServiceType').value = '就労継続支援B型';
+        document.getElementById('inputWish').value = '作業精度を上げてミスを減らしたい。周りと良好な関係を作りたい。';
+        document.getElementById('inputPolicy').value = '';
+        showToast('👥 既存利用者のサンプル主訴をセットしました');
+      }
+    }
+
+    // Load Users from Porte Supabase
+    async function loadPorteUsersFromSupabase() {
+      if (!supabaseClient) {
+        showToast('⚠️ Supabase設定が見つかりません。手動入力をご利用ください。');
+        return;
+      }
+      try {
+        showToast('⏳ Porteから利用者一覧を取得中...');
+        const { data, error } = await supabaseClient
+          .from('利用者')
+          .select('id, name, furigana, serviceType, userStatus')
+          .order('name');
+        
+        if (error) throw error;
+        porteUsersList = data || [];
+        
+        const sel = document.getElementById('porteUserSelect');
+        sel.innerHTML = '<option value="">-- 手動入力（新規利用者） --</option>' + 
+          porteUsersList.map(u => `<option value="${u.id}">${u.name} (${u.serviceType || 'B型'})</option>`).join('');
+        
+        if (targetUserId) {
+          sel.value = targetUserId;
+        }
+
+        showToast(`✅ Porteから ${porteUsersList.length} 名の利用者を読み込みました！`);
+      } catch (err) {
+        alert('Porteデータ取得エラー: ' + err.message);
+      }
+    }
+
+    function handlePorteUserSelected() {
+      const uid = document.getElementById('porteUserSelect').value;
+      targetUserId = uid || '';
+      if (!uid) return;
+      const user = porteUsersList.find(u => u.id === uid);
+      if (user) {
+        document.getElementById('inputUserName').value = user.name;
+        if (user.serviceType) document.getElementById('inputServiceType').value = user.serviceType;
+        showToast(`👥 ${user.name} 様を選択しました`);
+      }
+    }
+
+    function setRethinkChip(stepId, text) {
+      const inputId = stepId === 'step1' ? 'rethinkInputStep1' : (stepId === 'step2' ? 'rethinkInputStep2' : 'rethinkInputStep3');
+      const input = document.getElementById(inputId);
+      if (input) {
+        input.value = text;
+      }
+      if (stepId === 'step1') generateLongTermGoals(true, text);
+      else if (stepId === 'step2') generateShortTermGoals(true, text);
+      else if (stepId === 'step3') generateDetailPlans(true, text);
+    }
+
+    let lastAiCallStatus = {
+      usedLiveAI: false,
+      provider: 'offline',
+      model: '',
+      errorDetail: ''
+    };
+
+    // Call LLM API (Gemini, OpenAI, Groq, OpenRouter, Claude) with fallback to offline mode
+    async function callLLMApi(prompt) {
+      lastAiCallStatus = { usedLiveAI: false, provider: 'offline', model: '', errorDetail: '' };
+
+      const providerSelect = document.getElementById('apiProviderSelect');
+      const provider = providerSelect ? providerSelect.value : 'offline';
+      const modelSelect = document.getElementById('apiModelSelect');
+      const model = modelSelect ? modelSelect.value : '';
+      const keyInput = document.getElementById('apiKeyInput');
+      const userKey = keyInput ? keyInput.value.trim() : '';
+
+      const savedKey = localStorage.getItem('porte_ai_key_' + provider) || (typeof PRECONFIGURED_API_KEYS !== 'undefined' ? PRECONFIGURED_API_KEYS[provider] : '');
+      const apiKey = userKey || savedKey;
+
+      lastAiCallStatus.provider = provider;
+      lastAiCallStatus.model = model;
+
+      if (provider === 'offline') {
+        lastAiCallStatus.errorDetail = 'オフライン定型文モード';
+        return null;
+      }
+      if (!apiKey) {
+        lastAiCallStatus.errorDetail = 'APIキー未設定';
+        return null;
+      }
+
+      try {
+        if (provider === 'gemini') {
+          const targetModel = model || 'gemini-2.5-flash-lite';
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${apiKey}`;
+          let resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.95,
+                topP: 0.95
+              }
+            })
+          });
+
+          // 自動フォールバック（もし404等で旧モデルが弾かれた場合は gemini-2.5-flash-lite で1回再試行）
+          if (!resp.ok && targetModel !== 'gemini-2.5-flash-lite' && (resp.status === 404 || resp.status === 400)) {
+            console.warn(`Gemini ${targetModel} failed (${resp.status}), retrying with gemini-2.5-flash-lite...`);
+            const fallbackUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${apiKey}`;
+            resp = await fetch(fallbackUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: prompt }] }],
+                generationConfig: { temperature: 0.95, topP: 0.95 }
+              })
+            });
+          }
+
+          if (!resp.ok) {
+            const errBody = await resp.text().catch(() => '');
+            console.warn('Gemini API Error:', resp.status, errBody);
+            let detail = `Gemini エラー (${resp.status})`;
+            if (resp.status === 429) {
+              detail = 'Gemini API一時利用制限 (429: 利用頻度・クォータ制限)';
+            } else if (resp.status === 404) {
+              detail = 'Gemini モデル未検出 (404)';
+            }
+            lastAiCallStatus.errorDetail = detail;
+            return null;
+          }
+          const data = await resp.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || null;
+          if (text) {
+            lastAiCallStatus.usedLiveAI = true;
+          }
+          return text;
+        } else if (provider === 'openai' || provider === 'groq' || provider === 'openrouter') {
+          let endpoint = 'https://api.openai.com/v1/chat/completions';
+          if (provider === 'groq') endpoint = 'https://api.groq.com/openai/v1/chat/completions';
+          if (provider === 'openrouter') endpoint = 'https://openrouter.ai/api/v1/chat/completions';
+
+          const headers = {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`
+          };
+          if (provider === 'openrouter') {
+            headers['HTTP-Referer'] = window.location.href;
+            headers['X-Title'] = 'Porte Support Plan Builder';
+          }
+
+          const resp = await fetch(endpoint, {
+            method: 'POST',
+            headers: headers,
+            body: JSON.stringify({
+              model: model || (provider === 'groq' ? 'llama-3.3-70b-versatile' : 'gpt-4o-mini'),
+              temperature: 0.9,
+              messages: [{ role: 'user', content: prompt }]
+            })
+          });
+          if (!resp.ok) {
+            console.warn(`${provider} API Error:`, resp.status);
+            lastAiCallStatus.errorDetail = `${provider} エラー (${resp.status})`;
+            return null;
+          }
+          const data = await resp.json();
+          const text = data?.choices?.[0]?.message?.content || null;
+          if (text) {
+            lastAiCallStatus.usedLiveAI = true;
+          }
+          return text;
+        } else if (provider === 'claude') {
+          const resp = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': apiKey,
+              'anthropic-version': '2023-06-01'
+            },
+            body: JSON.stringify({
+              model: model || 'claude-3-5-haiku-20241022',
+              max_tokens: 1024,
+              temperature: 0.9,
+              messages: [{ role: 'user', content: prompt }]
+            })
+          });
+          if (!resp.ok) {
+            console.warn('Claude API Error:', resp.status);
+            lastAiCallStatus.errorDetail = `Claude エラー (${resp.status})`;
+            return null;
+          }
+          const data = await resp.json();
+          const text = data?.content?.[0]?.text || null;
+          if (text) {
+            lastAiCallStatus.usedLiveAI = true;
+          }
+          return text;
+        }
+      } catch (err) {
+        console.warn('LLM API Call Exception:', err);
+        lastAiCallStatus.errorDetail = `通信エラー (${err.message || '接続失敗'})`;
+        return null;
+      }
+      return null;
+    }
+
+    // Helper: Escaping HTML
+    function escHtml(s) {
+      return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // Helper: Extract clean string from possible AI object / value
+    function extractGoalText(g) {
+      if (g === null || g === undefined) return '';
+      if (typeof g === 'string') return g.trim();
+      if (typeof g === 'number') return String(g);
+      if (typeof g === 'object') {
+        const candidates = [
+          g.goal, g.text, g.content, g.title,
+          g.shortTermGoal, g.short_term_goal, g.shortGoal,
+          g.longTermGoal, g.long_term_goal, g.longGoal,
+          g.target, g.plan, g.name,
+          g['短期目標'], g['長期目標'], g['目標'], g['到達目標'], g['内容'], g['案'],
+          g.description
+        ];
+        for (const c of candidates) {
+          if (typeof c === 'string' && c.trim()) return c.trim();
+        }
+        for (const v of Object.values(g)) {
+          if (typeof v === 'string' && v.trim()) return v.trim();
+          if (typeof v === 'object' && v !== null) {
+            const nested = extractGoalText(v);
+            if (nested) return nested;
+          }
+        }
+      }
+      return String(g || '').trim();
+    }
+
+    // Helper: Normalize goal list to array of clean strings
+    function normalizeGoalList(parsed) {
+      if (!parsed) return [];
+      if (Array.isArray(parsed)) {
+        return parsed.map(extractGoalText).filter(Boolean);
+      }
+      if (typeof parsed === 'object') {
+        for (const key of Object.keys(parsed)) {
+          if (Array.isArray(parsed[key])) {
+            const list = parsed[key].map(extractGoalText).filter(Boolean);
+            if (list.length > 0) return list;
+          }
+        }
+        const values = Object.values(parsed).map(extractGoalText).filter(Boolean);
+        if (values.length > 0) return values;
+      }
+      return [];
+    }
+
+    // Helper: Normalize detail plan item (Step 3)
+    function normalizeDetailItem(item) {
+      if (!item || typeof item !== 'object') return null;
+      const goal = item.goal || item.target || item['到達目標'] || item['目標'] || item['具体的目標'] || item.title || '';
+      const role = item.role || item.userRole || item['本人の役割'] || item['本人の行動'] || item['役割'] || '';
+      const support = item.support || item.staffSupport || item['支援内容'] || item['事業所の支援内容'] || item['支援'] || item['対応'] || '';
+      return {
+        goal: String(goal || '').trim(),
+        role: String(role || '').trim(),
+        support: String(support || '').trim(),
+        isKept: !!item.isKept,
+        isNewAI: !!item.isNewAI
+      };
+    }
+
+    // Helper: Parse JSON from AI response text
+    function parseJsonResponse(raw) {
+      if (!raw || typeof raw !== 'string') return null;
+      try {
+        let cleaned = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
+        const jsonMatch = cleaned.match(/\[[\s\S]*\]/) || cleaned.match(/\{[\s\S]*\}/);
+        if (jsonMatch) {
+          return JSON.parse(jsonMatch[0]);
+        }
+        return JSON.parse(cleaned);
+      } catch (e) {
+        console.warn('Failed to parse JSON from AI response:', raw, e);
+        return null;
+      }
+    }
+
+    // Step 1: Generate Long-term Goals (5 items)
+    async function generateLongTermGoals(isReload = false, rethinkFocus = '') {
+      const name = document.getElementById('inputUserName').value.trim() || '利用者';
+      const wish = document.getElementById('inputWish').value.trim();
+      const policy = document.getElementById('inputPolicy').value.trim();
+      const inputVal = document.getElementById('rethinkInputStep1') ? document.getElementById('rethinkInputStep1').value.trim() : '';
+      const focusText = (rethinkFocus || inputVal).trim();
+
+      if (!wish && !policy) {
+        alert('希望する生活または総合的な援助の方針を入力してください。');
+        if (currentStep !== 0) goToStep(0);
+        return;
+      }
+
+      showToast(focusText ? `🔄 「${focusText}」の切り口で再考案中...` : (isReload ? '🔄 別の角度から長期目標案を再考案中...' : '⏳ 長期目標案を生成中...'));
+
+      let focusPrompt = '';
+      if (focusText) {
+        focusPrompt = `\n【再考案の重点切り口・こだわり要求】: "${focusText}"\n※現在提案中の案には納得がいっていません。上記のこだわり要求「${focusText}」を最優先に反映させ、完全に新しい切り口・着眼点から深く再考案した候補を5件作成してください。`;
+      } else if (isReload) {
+        focusPrompt = `\n※現在提案中の案とは語彙や表現、着眼点（体調セルフケア、作業手順、対人コミュニケーション、工賃獲得、社会参加など）をガラリと変え、全く新しい別案の長期目標を5件作成してください。`;
+      }
+
+      const prompt = `あなたは就労継続支援B型事業所のサービス管理責任者です。
+【本人の希望】${wish}
+【総合方針】${policy}${focusPrompt}
+
+就労継続支援B型の支援範囲に基づき、長期目標の候補を5件作成しJSON配列で出力してください。
+【重要】前回の提案と重複するようなありきたりな表現を避け、本人の強みや困りごとに深く寄り添った具体的かつ個性的な表現で、5つの異なる角度（通所安定、作業スキル向上、対人関係・報連相、セルフケア・体調管理、社会参加・役割意識など）から5件作成してください。
+【形式】出力はオブジェクトではなく、文字列のみのフラットなJSON配列としてください:
+["目標1", "目標2", "目標3", "目標4", "目標5"]`;
+
+      let goals = [];
+      try {
+        const aiRaw = await callLLMApi(prompt);
+        const parsed = parseJsonResponse(aiRaw);
+        goals = normalizeGoalList(parsed);
+      } catch (err) {
+        console.warn('generateLongTermGoals error:', err);
+      }
+
+      if (!goals || !Array.isArray(goals)) {
+        goals = [];
+      }
+      if (goals.length < 5) {
+        const pool = [
+          focusText ? `【${focusText}】を意識し、自分のペースに合わせた安定した通所（週3〜4日）を継続して取り組むことができる。` : `自分のペースに合わせた安定した通所（週3〜4日）を継続し、無理なく作業活動に取り組むことができる。`,
+          focusText ? `【${focusText}】を取り入れ、得意な作業工程を増やし正確性を意識して責任を持って仕事に取り組むことができる。` : `得意な作業工程（駄菓子値札貼り、ビーズ制作等）を増やし、正確性を意識して責任を持って仕事に取り組むことができる。`,
+          `事業所での挨拶や報連相（報告・連絡・相談）を習慣化し、周囲と安心して作業できる環境を作る。`,
+          `作業効率とスキルの向上を図り、時給手当アップと作業への自信を高めることができる。`,
+          `生活リズムの整えと体調管理を身につけ、持続力を持って作業時間を維持することができる。`,
+          `新しい作業工程（商品陳列やコーヒー焙煎・計量等）に意欲的にチャレンジし、自立的な作業姿勢を身につける。`,
+          `困りごとや疲労を感じた際に適切なタイミングでヘルプサインを出し、セルフケアを行いながら通所を継続できる。`,
+          `指示を正確に理解して作業をやり遂げ、職場内での信頼関係と労働意欲を深めることができる。`,
+          `作業前後の準備・片付けを主導的に行い、集中力を保ちながら安全・丁寧に業務を遂行できる。`,
+          `毎月の通所目標を意識し、精神的な安定と自己肯定感を育みながら社会参加の基盤を作る。`
+        ];
+        const unused = pool.filter(p => !goals.includes(p)).sort(() => Math.random() - 0.5);
+        while (goals.length < 5 && unused.length > 0) {
+          goals.push(unused.pop());
+        }
+      }
+
+      if (!isReload) {
+        customLongGoalText = '';
+        isCustomLongSelected = false;
+        selectedLongGoalText = '';
+        document.getElementById('btnToStep2').disabled = true;
+      } else {
+        if (isCustomLongSelected && customLongGoalText.trim()) {
+          selectedLongGoalText = customLongGoalText.trim();
+          document.getElementById('btnToStep2').disabled = false;
+        } else {
+          isCustomLongSelected = false;
+          selectedLongGoalText = '';
+          document.getElementById('btnToStep2').disabled = true;
+        }
+      }
+      renderGoalOptions('longTermGoalList', goals, 'long');
+
+      if (lastAiCallStatus.usedLiveAI) {
+        showToast(focusText ? `✨ AIが「${focusText}」に特化した長期目標案を生成しました！` : (isReload ? '✨ AIが新しい視点で長期目標案を再考案しました！' : '✨ AIが長期目標案を生成しました！'));
+      } else {
+        showToast(lastAiCallStatus.errorDetail ? `⚠️ 定型文から生成しました (${lastAiCallStatus.errorDetail})` : '⚡ 定型文エンジンで長期目標案を生成しました');
+      }
+
+      if (!isReload) goToStep(1);
+    }
+
+    // Step 2: Generate Short-term Goals (5 items)
+    async function generateShortTermGoals(isReload = false, rethinkFocus = '') {
+      const wish = document.getElementById('inputWish').value.trim();
+      const inputVal = document.getElementById('rethinkInputStep2') ? document.getElementById('rethinkInputStep2').value.trim() : '';
+      const focusText = (rethinkFocus || inputVal).trim();
+
+      if (!selectedLongGoalText) {
+        alert('Step 1で長期目標を1つ選択してください。');
+        if (currentStep !== 1) goToStep(1);
+        return;
+      }
+
+      showToast(focusText ? `🔄 「${focusText}」の切り口で短期目標を再考案中...` : (isReload ? '🔄 別のステップから短期目標案を再考案中...' : '⏳ 短期目標案を生成中...'));
+
+      let focusPrompt = '';
+      if (focusText) {
+        focusPrompt = `\n【再考案の重点切り口・こだわり要求】: "${focusText}"\n※現在の提案には納得がいっていません。上記のこだわり要求「${focusText}」を強く反映し、長期目標達成に向けたスモールステップとして深く再考案した候補5件を作成してください。`;
+      } else if (isReload) {
+        focusPrompt = `\n※現在の提案とは視点や表現をガラリと変え、具体的な動作手順、報告マナー、時間配分、セルフチェック、道具準備など、異なる切り口のスモールステップ5件を再考案してください。`;
+      }
+
+      const prompt = `選択された長期目標: ${selectedLongGoalText}
+本人の希望: ${wish}${focusPrompt}
+
+長期目標に向けたスモールステップとしての短期目標の候補5件をJSON配列で出力してください。
+【重要】前回の提案と重複するような表現は避け、動作手順、作業報告、時間配分、セルフチェック、道具準備など、視点をガラリと変えた具体的なスモールステップ5件を作成してください。
+【形式】出力はオブジェクトではなく、文字列のみのフラットなJSON配列としてください:
+["短期目標1", "短期目標2", "短期目標3", "短期目標4", "短期目標5"]`;
+
+      let goals = [];
+      try {
+        const aiRaw = await callLLMApi(prompt);
+        const parsed = parseJsonResponse(aiRaw);
+        goals = normalizeGoalList(parsed);
+      } catch (err) {
+        console.warn('generateShortTermGoals error:', err);
+      }
+
+      if (!goals || !Array.isArray(goals)) {
+        goals = [];
+      }
+      if (goals.length < 5) {
+        const pool = [
+          focusText ? `【${focusText}】を意識し、通所日数を確保して決められた時間に通所することができる。` : `通所日数を意識し、週3日以上の決められた時間に通所することができる。`,
+          focusText ? `【${focusText}】を重視し、作業マニュアルを確認しながら自己検品を行うことができる。` : `作業マニュアルを確認しながら集中して取り組み、自己検品を行うことができる。`,
+          `作業中の疑問や体調の変化があった際に、自分からスタッフへ声かけ相談ができる。`,
+          `一定の姿勢と集中力を保ち、1回の作業時間（50分）をやり遂げることができる。`,
+          `疲労を感じた際は適切なタイミングでリフレッシュし、体調を自己調整できる。`,
+          `作業開始時の挨拶と道具の準備をスムーズに行い、意欲的に作業に取りかかることができる。`,
+          `商品ラベル・値札貼り等の細かい手作業で、ズレやシワのない丁寧な仕上げを意識できる。`,
+          `指示された数量や作業工程を守り、提出前にダブルチェックを実施できる。`,
+          `作業中の不要な焦りを減らし、一定のテンポを保って落ち着いて業務を進めることができる。`,
+          `報告・連絡・相談を怠らず、スタッフや他の利用者と円滑な協力関係を維持できる。`
+        ];
+        const unused = pool.filter(p => !goals.includes(p)).sort(() => Math.random() - 0.5);
+        while (goals.length < 5 && unused.length > 0) {
+          goals.push(unused.pop());
+        }
+      }
+
+      const wishText = document.getElementById('inputWish') ? document.getElementById('inputWish').value.trim() : '';
+      const policyText = document.getElementById('inputPolicy') ? document.getElementById('inputPolicy').value.trim() : '';
+
+      document.getElementById('bannerSelectedLongGoal').innerHTML = `
+        <div style="font-size:12px; font-weight:800; color:#1e40af; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+          📌 【計画作成の前提条件（本人の希望・総合方針・長期目標）】
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:8px; font-size:12px; line-height:1.5;">
+          <div style="background:#fff; border:1px solid #dbeafe; padding:8px 12px; border-radius:6px;">
+            <strong style="color:#1d4ed8;">🌱 本人の希望:</strong> ${wishText || '（未入力）'}
+          </div>
+          <div style="background:#fff; border:1px solid #dbeafe; padding:8px 12px; border-radius:6px;">
+            <strong style="color:#1d4ed8;">📋 総合的な援助の方針:</strong> ${policyText || '（未入力）'}
+          </div>
+          <div style="background:#fff; border:1px solid #dbeafe; padding:8px 12px; border-radius:6px; grid-column: 1 / -1;">
+            <strong style="color:#1d4ed8;">🎯 選択された長期目標:</strong> ${selectedLongGoalText || '（未選択）'}
+          </div>
+        </div>
+      `;
+      if (!isReload) {
+        customShortGoalText = '';
+        isCustomShortSelected = false;
+        selectedShortGoalText = '';
+        document.getElementById('btnToStep3').disabled = true;
+      } else {
+        if (isCustomShortSelected && customShortGoalText.trim()) {
+          selectedShortGoalText = customShortGoalText.trim();
+          document.getElementById('btnToStep3').disabled = false;
+        } else {
+          isCustomShortSelected = false;
+          selectedShortGoalText = '';
+          document.getElementById('btnToStep3').disabled = true;
+        }
+      }
+      renderGoalOptions('shortTermGoalList', goals, 'short');
+
+      if (lastAiCallStatus.usedLiveAI) {
+        showToast(focusText ? `✨ AIが「${focusText}」に特化した短期目標案を生成しました！` : (isReload ? '✨ AIが新しいステップで短期目標案を再考案しました！' : '✨ AIが短期目標案を生成しました！'));
+      } else {
+        showToast(lastAiCallStatus.errorDetail ? `⚠️ 定型文から生成しました (${lastAiCallStatus.errorDetail})` : '⚡ 定型文エンジンで短期目標案を生成しました');
+      }
+
+      if (!isReload) goToStep(2);
+    }
+
+    // Step 3: キープ固定を解除して全10件を完全新規考案
+    function clearKeptAndRegenerateStep3() {
+      selectedDetailIndices = [];
+      const inputVal = document.getElementById('rethinkInputStep3') ? document.getElementById('rethinkInputStep3').value.trim() : '';
+      generateDetailPlans(true, inputVal, true);
+    }
+
+    // Step 3: Generate Detailed Plans (10 items total)
+    async function generateDetailPlans(isReload = false, rethinkFocus = '', clearKept = false) {
+      const inputVal = document.getElementById('rethinkInputStep3') ? document.getElementById('rethinkInputStep3').value.trim() : '';
+      const focusText = (rethinkFocus || inputVal).trim();
+      const wishText = document.getElementById('inputWish') ? document.getElementById('inputWish').value.trim() : '';
+      const policyText = document.getElementById('inputPolicy') ? document.getElementById('inputPolicy').value.trim() : '';
+
+      if (!selectedShortGoalText) {
+        alert('Step 2で短期目標を1つ選択してください。');
+        if (currentStep !== 2) goToStep(2);
+        return;
+      }
+
+      // キープ固定項目の抽出（clearKept時はキープ解除して10件全生成）
+      let keptItems = [];
+      if (isReload && !clearKept && selectedDetailIndices.length > 0 && generatedDetailItems.length > 0) {
+        keptItems = selectedDetailIndices.map(idx => {
+          const item = generatedDetailItems[idx];
+          return item ? { ...item, isKept: true, isNewAI: false } : null;
+        }).filter(Boolean);
+      }
+
+      const numNeeded = 10 - keptItems.length;
+
+      if (keptItems.length > 0) {
+        showToast(`🔒 選択中の ${keptItems.length} 件を固定保持し、残り ${numNeeded} 件を「${focusText || '別角度'}」で再考案中...`);
+      } else {
+        showToast(focusText ? `🔄 「${focusText}」の切り口で具体的計画を再考案中...` : (isReload ? '🔄 全10件を別の切り口で再考案中...' : '⏳ 具体的支援計画案を生成中...'));
+      }
+
+      let focusPrompt = '';
+      if (focusText) {
+        focusPrompt = `\n【再考案の重点切り口・配慮要望】: "${focusText}"\n※現在の提案には納得がいっていません。上記の配慮要望「${focusText}」を到達目標・本人の役割・支援内容の全項目に最優先で直接反映させてください。`;
+      } else if (isReload) {
+        focusPrompt = `\n※現在の提案とは文言・着眼点を完全に一新し、環境調整、視覚指示、健康面談、二重点検、作業手当フィードバックなど、多角的な支援内容で全く新しい計画案を作成してください。`;
+      }
+
+      let keptPrompt = '';
+      if (keptItems.length > 0) {
+        keptPrompt = `\n【既に採用・固定中の計画 (${keptItems.length}件)】:\n` + 
+          keptItems.map((k, idx) => `・到達目標: ${k.goal} / 本人の役割: ${k.role} / 支援内容: ${k.support}`).join('\n') +
+          `\n※上記の固定項目と内容が重複しないよう、全く新しい補完的アイデアを作成してください。`;
+      }
+
+      let newItems = [];
+      if (numNeeded > 0) {
+        const prompt = `あなたは就労継続支援B型事業所のサービス管理責任者です。
+個別支援計画の「具体的支援計画」を作成してください。
+
+【計画作成における必須要件】:
+単一の項目（短期目標のみ等）に偏らず、以下の4つの要素【1.本人の希望】【2.総合的な援助の方針】【3.長期目標】【4.短期目標】の全てを複合的かつ網羅的に踏まえた「具体的到達目標」「本人の役割」「事業所の支援内容」を作成してください。
+
+1. 【本人の希望】: ${wishText || '指定なし'}
+2. 【総合的な援助の方針】: ${policyText || '指定なし'}
+3. 【長期目標】: ${selectedLongGoalText}
+4. 【短期目標】: ${selectedShortGoalText}
+${focusPrompt}${keptPrompt}
+
+【重要】前回の提案と重複するようなありきたりな表現を避け、本人の特性と重点切り口を深く反映させた独自性のある計画を【必ず${numNeeded}件】作成し、JSON配列で出力してください:
+[{"goal":"到達目標1","role":"本人の役割1","support":"支援内容1"}, ...]`;
+
+        try {
+          const aiRaw = await callLLMApi(prompt);
+          const parsed = parseJsonResponse(aiRaw);
+          let rawList = [];
+          if (Array.isArray(parsed)) {
+            rawList = parsed;
+          } else if (parsed && typeof parsed === 'object') {
+            for (const k of Object.keys(parsed)) {
+              if (Array.isArray(parsed[k])) {
+                rawList = parsed[k];
+                break;
+              }
+            }
+          }
+          if (rawList.length > 0) {
+            newItems = rawList.map(item => {
+              const norm = normalizeDetailItem(item);
+              return norm && (norm.goal || norm.role || norm.support) ? norm : null;
+            }).filter(Boolean);
+          }
+        } catch (err) {
+          console.warn('generateDetailPlans error:', err);
+        }
+      }
+
+      // AI生成件数が不足している場合やオフライン時のみ、不足分を賢くプールから補完
+      if (newItems.length < numNeeded) {
+        const contextStr = (wishText + ' ' + policyText + ' ' + selectedLongGoalText + ' ' + selectedShortGoalText + ' ' + focusText).toLowerCase();
+
+        const hasPc = /(パソコン|pc|タイピング|データ入力|文字入力)/i.test(contextStr);
+        const hasDagashi = /(駄菓子|接客|販売|値札)/i.test(contextStr);
+        const hasBeads = /(ビーズ|ハンドメイド|アクセサリー|手芸|制作|作品)/i.test(contextStr);
+        const hasCoffee = /(コーヒー|珈琲|焙煎|計量|封入)/i.test(contextStr);
+        const hasSeal = /(シール|ラベル|軽作業|袋詰め|検品)/i.test(contextStr);
+        const hasClean = /(掃除|清掃|環境整備|片付け|クリーン)/i.test(contextStr);
+
+        const basePool = [
+          { 
+            goal: focusText ? `【${focusText}】に基づく通所リズムと体調の安定維持` : '通所日数の安定維持（週3〜4日）', 
+            role: focusText ? `【${focusText}】を活用し、前日に睡眠と休息をしっかりとって通所する。` : '前日に睡眠をしっかりとり、体調を整えて通所する。', 
+            support: focusText ? `【${focusText}】を最優先に配慮し、登所時に検温・体調確認を行い安心して過ごせる環境を提供する。` : '登所時に笑顔で出迎え、検温と体調確認を行い安心して過ごせる環境を提供する。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】を取り入れた作業手順の定着と正確性の向上` : '作業手順の定着と正確性の向上', 
+            role: focusText ? `【${focusText}】の配慮のもと、写真付きマニュアルを確認しながら落ち着いて作業を進める。` : '写真付きマニュアルを確認しながら作業を行い丁寧に進める。', 
+            support: focusText ? `【${focusText}】を導入し、工程ごとの視覚的な指示書を用意して出来た工程を具体的に承認評価する。` : '工程ごとの視覚的な指示書を用意し、出来た工程を具体的に承認評価する。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】による不要な焦り軽減と一定ペース維持` : '作業中の不要な焦り軽減と一定ペース維持', 
+            role: focusText ? `【${focusText}】を意識し、周りのスピードに惑わされず自分の落ち着いたテンポで取り組む。` : '周りのスピードに惑わされず、自分の落ち着いたテンポで作業を進める。', 
+            support: focusText ? `【${focusText}】に留意して急かさず、仕上がりの丁寧さを褒め、落ち着いて取り組めるよう声かけする。` : '作業量を急かさず、仕上がりの丁寧さを褒め、落ち着いて取り組めるよう声かけする。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】を通じた困りごとの早期相談・ヘルプサイン獲得` : '困りごとの早期相談・ヘルプサインの獲得', 
+            role: focusText ? `【${focusText}】の機会を活用し、不明点や精神的疲労を感じた際はスタッフに合図・相談する。` : '不明点や精神的疲労を感じた時は遠慮なくスタッフに合図・相談する。', 
+            support: focusText ? `【${focusText}】の体制を整え、相談しやすい受容的な雰囲気で迅速かつ親身に応答する。` : '相談しやすい受容的な雰囲気を保ち、相談を受けた際は安心感を持って迅速に応答する。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】を取り入れた集中力・持続力の無理のない向上` : '集中力・持続力の無理のない向上', 
+            role: focusText ? `【${focusText}】で疲労をリセットしながら、1回の作業時間（50分）を落ち着いてやり遂げる。` : 'タイマーを意識して1回の作業時間（50分）を落ち着いてやり遂げる。', 
+            support: focusText ? `【${focusText}】のタイミングを適切に促し、定時ごとの休憩アナウンスや水分補給を支援する。` : '定時ごとの休憩アナウンスを行い、適度なストレッチや水分補給を促す。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】の配慮下での自主検品によるミス防止と達成感` : '自主検品によるミス防止と達成感', 
+            role: focusText ? `【${focusText}】で落ち着いた状態で、仕上がり時に所定のチェックシートで自己確認を行う。` : '仕上がり時に所定のチェックシートで自己確認を行う。', 
+            support: focusText ? `【${focusText}】を考慮したチェック体制を整え、検品ポイントを明確に提示して成功体験を共有する。` : 'ダブルチェック体制を整え、検品ポイントを事前に明確に提示して成功体験を共有する。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】を通じた安心できる挨拶と対人コミュニケーション` : '挨拶と対人マナーの安心した定着', 
+            role: focusText ? `【${focusText}】で無理のない心理状態を保ち、朝夕の挨拶や御礼を自分のペースで発信する。` : '朝夕の挨拶や「お願いします」「ありがとうございます」を無理なく発信する。', 
+            support: focusText ? `【${focusText}】を尊重し、人間関係の緊張や不安を軽減できるよう温かい声かけで見守る。` : 'スタッフが率先して温かい挨拶を行い、人間関係の緊張や不安を軽減する。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】によるメンタル・ストレスの自己管理` : '静養・メンタル・ストレスの自己管理', 
+            role: focusText ? `【${focusText}】を利用し、体調不良や気分の落ち込みを感じたら無理をせず利用を申し出る。` : '体調不良や気分の落ち込みを感じたら無理をせず静養室利用を申し出る。', 
+            support: focusText ? `【${focusText}】の環境を整備し、個別の健康面談や日々の傾聴を適宜実施する。` : '静養スペースの環境を整え、個別の健康面談や日々の傾聴を適宜実施する。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】に支えられた役割意識と作業への自信醸成` : '役割意識・作業への自信の醸成', 
+            role: focusText ? `【${focusText}】でエネルギーを充電し、自分の担当作業を最後までやり遂げてスタッフに報告する。` : '自分の担当作業を最後までやり遂げ、仕上がりをスタッフに報告する。', 
+            support: focusText ? `【${focusText}】の取り組みを労い、工賃・作業手当への達成感と自己肯定感を高める声かけをする。` : '工賃・作業手当の仕組みを説明し、労働への達成感と自己肯定感を高める声かけをする。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】の効果を振り返る月1回の定期面談` : '月1回の振り返り面談への参加', 
+            role: focusText ? `【${focusText}】の活用状況や1ヶ月の頑張りをスタッフと共に振り返る。` : '1ヶ月の通所や作業の頑張りをスタッフと共に振り返る。', 
+            support: focusText ? `【${focusText}】の成果を共に喜び、次のステップやさらなる配慮事項を一緒に検討する。` : '定期面談で成果を共に喜び、次のステップや安心できる配慮を一緒に設定する。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】を踏まえた作業環境の整理整頓と道具管理` : '作業環境の整理整頓と道具管理', 
+            role: focusText ? `【${focusText}】で整えた気持ちで、作業前後に道具の定位置管理と机上の拭き掃除を行う。` : '作業前後に道具の定位置管理と机上の簡単な拭き掃除を行う。', 
+            support: focusText ? `【${focusText}】と作業効率を両立できるよう、整理用トレーや片付けラベルの配置をサポートする。` : '整理用トレーや片付けラベルを配置し、作業しやすい環境整備をサポートする。' 
+          },
+          { 
+            goal: focusText ? `【${focusText}】を取り入れた見通しのある作業スケジューリング` : '時間配分と見通しを持った作業', 
+            role: focusText ? `【${focusText}】を組み込んだスケジュールを意識し、時間ごとの目安を見据えて作業を進める。` : '時計を確認しながら、時間ごとの目安を見据えて作業を進める。', 
+            support: focusText ? `【${focusText}】を取り入れた無理のないタイムスケジュールを提示し、不安なく作業できるよう促す。` : '見通しが立ちやすいスケジュールをあらかじめ提示し、不安なく作業できるよう促す。' 
+          }
+        ];
+
+        const specificPool = [];
+        if (hasSeal) specificPool.push({ goal: focusText ? `【${focusText}】を意識したシール貼り・軽作業習得` : 'シール貼り・軽作業の丁寧な習得', role: '見本と照らし合わせながら、シワやズレがないよう丁寧にシールを貼る。', support: '位置合わせの補助シートや現物サンプルを用意し、できた工程をしっかり認める。' });
+        if (hasClean) specificPool.push({ goal: focusText ? `【${focusText}】を取り入れた清掃・美化作業のスキル向上` : '清掃・美化作業のスキル向上', role: '手順書に沿ってモップ掛けやゴミ分別、拭き掃除を責任を持って行う。', support: '清掃チェック表を用意し、綺麗な環境づくりへの貢献をフィードバックする。' });
+        if (hasCoffee) specificPool.push({ goal: focusText ? `【${focusText}】に配慮したコーヒー作業（焙煎・計量・封入）の習得` : 'コーヒー作業（焙煎・計量・封入）の習得', role: '計量器の目盛りをしっかり確認し、正確なグラム数で袋詰めを行う。', support: '過去の経験を尊重し、デジタルスケールや専用じょうご等を用いて負担の少ない工程を提供する。' });
+        if (hasBeads) specificPool.push({ goal: focusText ? `【${focusText}】で落ち着いて取り組むビーズ制作の習得` : 'ビーズ・ハンドメイド制作の安心した習得', role: '無理のない簡単な工程からスタートし、自分のペースで丁寧に制作する。', support: '最初から難しい作品を求めず、得意な工程を切り出して手元のサポートを寄り添って行う。' });
+        if (hasDagashi) specificPool.push({ goal: focusText ? `【${focusText}】を意識した駄菓子接客・値札貼り作業の精度向上` : '駄菓子接客・値札貼り作業の精度向上', role: '商品と値札を照合し、まっすぐに丁寧に貼り付ける。', support: '現物サンプルを配置し、作業終了時に仕上がり状況を評価・フィードバックする。' });
+        if (hasPc) specificPool.push({ goal: focusText ? `【${focusText}】を取り入れたPC入力のスキル向上` : 'PC入力のスピード・正確性向上', role: 'タイピング練習やデータ入力で目標文字数を無理なく目指す。', support: '入力レベルに合わせた課題を提供し、成長が実感できるようフィードバックする。' });
+
+        const existingGoals = [...keptItems, ...newItems].map(k => k.goal);
+        const fullPool = [...specificPool, ...basePool].filter(p => !existingGoals.includes(p.goal));
+        const shuffled = [...fullPool].sort(() => Math.random() - 0.5);
+
+        const fillCount = numNeeded - newItems.length;
+        const fallbackItems = shuffled.slice(0, fillCount).map(item => ({ ...item, isKept: false, isNewAI: false }));
+        newItems = [...newItems, ...fallbackItems];
+      }
+
+      // キープ項目 + 新規再考案項目を合体
+      const combinedItems = [...keptItems, ...newItems];
+      generatedDetailItems = combinedItems;
+
+      // キープした項目のインデックス (0, 1, ..., keptItems.length - 1) を選択状態に維持
+      selectedDetailIndices = keptItems.map((_, idx) => idx);
+
+      renderDetailTable(combinedItems, true);
+
+      // AI生成ステータスバナーの更新
+      const aiStatusBanner = document.getElementById('aiGenerationStatusBanner');
+      if (aiStatusBanner) {
+        if (lastAiCallStatus.usedLiveAI) {
+          aiStatusBanner.style.display = 'block';
+          aiStatusBanner.style.background = '#f0fdf4';
+          aiStatusBanner.style.border = '1px solid #86efac';
+          aiStatusBanner.style.color = '#166534';
+          aiStatusBanner.innerHTML = `
+            <div style="font-weight:700; font-size:13px; margin-bottom:2px;">✨ Gemini AI による新提案の生成に成功しました</div>
+            <div>キープ固定中の <strong>${keptItems.length}件（1番〜${keptItems.length}番）</strong> を保護し、残りの <strong>${numNeeded}件（${keptItems.length + 1}番〜10番）</strong> を「<strong>${focusText || '多角的な新視点'}</strong>」の切り口を反映してGemini AIによって完全新規考案しました。</div>
+          `;
+        } else {
+          aiStatusBanner.style.display = 'block';
+          aiStatusBanner.style.background = '#fffbeb';
+          aiStatusBanner.style.border = '1px solid #fde68a';
+          aiStatusBanner.style.color = '#92400e';
+          const errReason = lastAiCallStatus.errorDetail || 'オフライン・通信制限';
+          aiStatusBanner.innerHTML = `
+            <div style="font-weight:700; font-size:13px; margin-bottom:2px;">⚠️ AI通信ステータス案内 (${errReason})</div>
+            <div>Gemini APIの利用頻度制限（429: Quota Exceeded等）または未接続のため、指定された重点切り口「<strong>${focusText || '重点事項'}</strong>」を全項目に自動適用した高精度定型文エンジンで3番〜10番を生成しました。<br>
+            <span style="font-size:11px; color:#b45309;">※数十秒〜1分ほど時間を置いて「再考案」を押すと、Gemini AIによる完全新規出力が再開されます。</span></div>
+          `;
+        }
+      }
+      document.getElementById('bannerSelectedShortGoal').innerHTML = `
+        <div style="font-size:12px; font-weight:800; color:#1e40af; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+          📌 【計画作成の前提条件（本人の希望・総合方針・長短目標）】
+        </div>
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:8px; font-size:12px; line-height:1.5;">
+          <div style="background:#fff; border:1px solid #dbeafe; padding:8px 12px; border-radius:6px;">
+            <strong style="color:#1d4ed8;">🌱 本人の希望:</strong> ${wishText || '（未入力）'}
+          </div>
+          <div style="background:#fff; border:1px solid #dbeafe; padding:8px 12px; border-radius:6px;">
+            <strong style="color:#1d4ed8;">📋 総合的な援助の方針:</strong> ${policyText || '（未入力）'}
+          </div>
+          <div style="background:#fff; border:1px solid #dbeafe; padding:8px 12px; border-radius:6px;">
+            <strong style="color:#1d4ed8;">🎯 長期目標:</strong> ${selectedLongGoalText || '（未選択）'}
+          </div>
+          <div style="background:#fff; border:1px solid #dbeafe; padding:8px 12px; border-radius:6px;">
+            <strong style="color:#2563eb;">⏱️ 短期目標:</strong> ${selectedShortGoalText || '（未選択）'}
+          </div>
+        </div>
+      `;
+
+      if (lastAiCallStatus.usedLiveAI) {
+        if (keptItems.length > 0) {
+          showToast(`✨ AI新提案を生成しました！（キープ中の ${keptItems.length} 件を保持し、残り ${numNeeded} 件を新考案）`);
+        } else {
+          showToast(focusText ? `✨ AIが「${focusText}」に特化した新提案10件を生成しました！` : (isReload ? '✨ AIが新しい視点で具体的計画10件を再考案しました！' : '✨ AIが具体的支援計画10件を生成しました！'));
+        }
+      } else {
+        showToast(lastAiCallStatus.errorDetail ? `⚠️ 定型文から生成しました (${lastAiCallStatus.errorDetail})` : '⚡ 定型文エンジンで具体的支援計画案を生成しました');
+      }
+
+      if (!isReload) goToStep(3);
+    }
+
+    // Render Goal Options (Step 1 & Step 2)
+    function renderGoalOptions(containerId, goals, type) {
+      const container = document.getElementById(containerId);
+      const cleanGoals = (Array.isArray(goals) ? goals : [goals]).map(extractGoalText).filter(Boolean);
+      if (type === 'long') {
+        currentLongTermGoals = cleanGoals;
+      } else {
+        currentShortTermGoals = cleanGoals;
+      }
+
+      const isCustomSelected = (type === 'long' ? isCustomLongSelected : isCustomShortSelected);
+      const customVal = (type === 'long' ? customLongGoalText : customShortGoalText) || '';
+
+      let html = cleanGoals.map((g, idx) => {
+        const isSelected = !isCustomSelected && ((type === 'long' ? selectedLongGoalText : selectedShortGoalText) === g);
+        return `
+        <div class="goal-card${isSelected ? ' selected' : ''}" onclick="selectGoalOption(this, '${type}', ${idx})">
+          <div class="goal-badge">${idx + 1}</div>
+          <div class="goal-text">${escHtml(g)}</div>
+        </div>
+      `;
+      }).join('');
+
+      // 6番目の自由入力項目
+      html += `
+        <div class="goal-card custom-goal-card${isCustomSelected ? ' selected' : ''}" id="customGoalCard_${type}" onclick="selectCustomGoalOption('${type}')" style="background:${isCustomSelected ? 'var(--primary-light)' : '#f8fafc'}; border:2px ${isCustomSelected ? 'solid var(--primary)' : 'dashed #94a3b8'};">
+          <div class="goal-badge" style="${isCustomSelected ? 'background:var(--primary); color:#fff;' : 'background:#64748b; color:#fff;'}">6</div>
+          <div class="goal-text" style="width:100%;">
+            <div style="font-weight:700; color:#1e293b; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px;">
+              <span>✏️ 自由入力（独自の${type === 'long' ? '長期目標' : '短期目標'}を入力して提案）</span>
+              <span style="font-size:11px; font-weight:normal; color:#64748b;">※自分で考えた目標を直接入力して設定できます</span>
+            </div>
+            <textarea id="customGoalInput_${type}" rows="2" 
+              placeholder="${type === 'long' ? '独自の長期目標を入力してください（例: 得意な作業を中心に通所リズムを確立し、自信を育む。）' : '独自の短期目標を入力してください（例: 1枠50分の作業に集中し、終了後に自己点検を行う。）'}" 
+              style="width:100%; font-size:13px; line-height:1.5; padding:8px 10px; border:1.5px solid ${isCustomSelected ? 'var(--primary)' : '#cbd5e1'}; border-radius:6px; resize:vertical; font-family:inherit; box-sizing:border-box; background:#fff;"
+              onclick="event.stopPropagation(); selectCustomGoalOption('${type}')"
+              oninput="onCustomGoalInput('${type}', this.value)">${escHtml(customVal)}</textarea>
+          </div>
+        </div>
+      `;
+
+      container.innerHTML = html;
+    }
+
+    function selectGoalOption(el, type, target) {
+      if (type === 'long') {
+        isCustomLongSelected = false;
+      } else {
+        isCustomShortSelected = false;
+      }
+
+      el.parentElement.querySelectorAll('.goal-card').forEach(c => c.classList.remove('selected'));
+      el.classList.add('selected');
+
+      const customCard = document.getElementById('customGoalCard_' + type);
+      if (customCard) {
+        customCard.classList.remove('selected');
+        customCard.style.background = '#f8fafc';
+        customCard.style.border = '2px dashed #94a3b8';
+        const badge = customCard.querySelector('.goal-badge');
+        if (badge) { badge.style.background = '#64748b'; badge.style.color = '#fff'; }
+        const input = document.getElementById('customGoalInput_' + type);
+        if (input) input.style.borderColor = '#cbd5e1';
+      }
+
+      const text = (typeof target === 'number')
+        ? ((type === 'long' ? currentLongTermGoals : currentShortTermGoals)[target] || '')
+        : extractGoalText(target);
+
+      if (type === 'long') {
+        selectedLongGoalText = text;
+        document.getElementById('btnToStep2').disabled = !text;
+      } else {
+        selectedShortGoalText = text;
+        document.getElementById('btnToStep3').disabled = !text;
+      }
+    }
+
+    function selectCustomGoalOption(type) {
+      const card = document.getElementById('customGoalCard_' + type);
+      const input = document.getElementById('customGoalInput_' + type);
+      const container = card ? card.parentElement : null;
+
+      if (container) {
+        container.querySelectorAll('.goal-card').forEach(c => c.classList.remove('selected'));
+      }
+      if (card) {
+        card.classList.add('selected');
+        card.style.background = 'var(--primary-light)';
+        card.style.border = '2px solid var(--primary)';
+        const badge = card.querySelector('.goal-badge');
+        if (badge) { badge.style.background = 'var(--primary)'; badge.style.color = '#fff'; }
+      }
+      if (input) {
+        input.style.borderColor = 'var(--primary)';
+        input.focus();
+      }
+
+      const val = input ? input.value.trim() : '';
+      if (type === 'long') {
+        isCustomLongSelected = true;
+        customLongGoalText = input ? input.value : '';
+        selectedLongGoalText = val;
+        document.getElementById('btnToStep2').disabled = !val;
+      } else {
+        isCustomShortSelected = true;
+        customShortGoalText = input ? input.value : '';
+        selectedShortGoalText = val;
+        document.getElementById('btnToStep3').disabled = !val;
+      }
+    }
+
+    function onCustomGoalInput(type, value) {
+      const card = document.getElementById('customGoalCard_' + type);
+      const container = card ? card.parentElement : null;
+      if (container) {
+        container.querySelectorAll('.goal-card').forEach(c => c.classList.remove('selected'));
+      }
+      if (card) {
+        card.classList.add('selected');
+        card.style.background = 'var(--primary-light)';
+        card.style.border = '2px solid var(--primary)';
+        const badge = card.querySelector('.goal-badge');
+        if (badge) { badge.style.background = 'var(--primary)'; badge.style.color = '#fff'; }
+      }
+
+      const val = value.trim();
+      if (type === 'long') {
+        isCustomLongSelected = true;
+        customLongGoalText = value;
+        selectedLongGoalText = val;
+        document.getElementById('btnToStep2').disabled = !val;
+      } else {
+        isCustomShortSelected = true;
+        customShortGoalText = value;
+        selectedShortGoalText = val;
+        document.getElementById('btnToStep3').disabled = !val;
+      }
+    }
+
+    // Render Detail Matrix Table (Step 3)
+    function renderDetailTable(items, preserveSelection = false) {
+      if (!preserveSelection) {
+        selectedDetailIndices = [];
+      }
+      const tbody = document.getElementById('detailPlanTableBody');
+      tbody.innerHTML = items.map((item, idx) => {
+        const isKept = !!item.isKept;
+        const isNew = !!item.isNewAI;
+        const badgeHtml = isKept 
+          ? `<div style="font-size:10px; background:#fef3c7; color:#92400e; padding:1px 5px; border-radius:4px; margin-top:3px; font-weight:700; border:1px solid #fde68a;">🔒キープ固定</div>`
+          : (isNew ? `<div style="font-size:10px; background:#dcfce7; color:#15803d; padding:1px 5px; border-radius:4px; margin-top:3px; font-weight:700; border:1px solid #86efac;">✨AI新提案</div>` : `<div style="font-size:10px; background:#e0f2fe; color:#0369a1; padding:1px 5px; border-radius:4px; margin-top:3px; font-weight:700; border:1px solid #bae6fd;">⚡定型文新案</div>`);
+
+        return `
+        <tr id="row_${idx}" onclick="toggleDetailRow(${idx})" style="cursor:pointer;">
+          <td style="text-align:center;">
+            <input type="checkbox" id="chk_${idx}" onclick="event.stopPropagation(); toggleDetailRow(${idx})">
+          </td>
+          <td style="text-align:center; font-weight:700; vertical-align:middle;">
+            ${idx + 1}
+            ${badgeHtml}
+          </td>
+          <td>${escHtml(item.goal)}</td>
+          <td>${escHtml(item.role)}</td>
+          <td>${escHtml(item.support)}</td>
+        </tr>
+      `;
+      }).join('');
+      updateDetailSelectionState();
+    }
+
+    function toggleDetailRow(idx) {
+      const pos = selectedDetailIndices.indexOf(idx);
+      if (pos >= 0) {
+        selectedDetailIndices.splice(pos, 1);
+      } else {
+        if (selectedDetailIndices.length >= 4) {
+          alert('具体的支援計画は最大4件まで選択可能です。');
+          return;
+        }
+        selectedDetailIndices.push(idx);
+      }
+      updateDetailSelectionState();
+    }
+
+    function updateDetailSelectionState() {
+      generatedDetailItems.forEach((_, idx) => {
+        const isSelected = selectedDetailIndices.includes(idx);
+        const row = document.getElementById(`row_${idx}`);
+        const chk = document.getElementById(`chk_${idx}`);
+        const lockBadge = document.getElementById(`lock_badge_${idx}`);
+        if (chk) chk.checked = isSelected;
+        if (lockBadge) lockBadge.style.display = isSelected ? 'inline-block' : 'none';
+        if (row) {
+          if (isSelected) {
+            row.style.background = '#f0fdf4';
+            row.style.fontWeight = '500';
+          } else {
+            row.style.background = '';
+            row.style.fontWeight = 'normal';
+          }
+        }
+      });
+
+      const count = selectedDetailIndices.length;
+      document.getElementById('selectedDetailCount').textContent = count;
+      document.getElementById('btnToStep4').disabled = (count < 3 || count > 4);
+
+      const notice = document.getElementById('keepItemsNotice');
+      const badgeCount = document.getElementById('keepCountBadge');
+      if (notice && badgeCount) {
+        if (count > 0) {
+          notice.style.display = 'block';
+          badgeCount.textContent = count;
+        } else {
+          notice.style.display = 'none';
+        }
+      }
+    }
+
+    // Step 4: Build Final Summary Sheet
+    function buildSummary() {
+      document.getElementById('sheetUserName').value = (document.getElementById('inputUserName').value || '山田 太郎') + ' 様';
+      document.getElementById('sheetServiceType').value = document.getElementById('inputServiceType').value;
+      document.getElementById('sheetPolicy').value = document.getElementById('inputPolicy').value;
+      document.getElementById('sheetLongGoal').value = selectedLongGoalText;
+      document.getElementById('sheetShortGoal').value = selectedShortGoalText;
+
+      const tbody = document.getElementById('sheetTaskRows');
+      const sortedIndices = [...selectedDetailIndices].sort((a, b) => a - b);
+      
+      tbody.innerHTML = sortedIndices.map((idx, i) => {
+        const item = generatedDetailItems[idx];
+        return `
+          <tr>
+            <td style="text-align:center; font-weight:700;">${i + 1}</td>
+            <td><textarea class="sheet-edit" rows="3">${item.goal}</textarea></td>
+            <td><textarea class="sheet-edit" rows="3">${item.role}</textarea></td>
+            <td><textarea class="sheet-edit" rows="3">${item.support}</textarea></td>
+          </tr>
+        `;
+      }).join('');
+
+      goToStep(4);
+    }
+
+    // Save to Porte Supabase Database
+    async function saveToPorteSupabase() {
+      if (!supabaseClient) {
+        alert('Supabase接続が有効化されていません。');
+        return;
+      }
+
+      try {
+        showToast('⏳ Porteのデータベースに保存中...');
+        const newId = 'sp' + Date.now() + Math.random().toString(36).substring(2, 6);
+        const userName = document.getElementById('sheetUserName').value.replace(' 様', '').trim();
+
+        // 1. targetUserId が未設定の場合は氏名から porteUsersList を逆引き
+        let resolvedUserId = targetUserId || document.getElementById('porteUserSelect').value;
+        if (!resolvedUserId && userName && porteUsersList.length > 0) {
+          const found = porteUsersList.find(u => 
+            u.name === userName || 
+            u.name.replace(/\s+/g, '') === userName.replace(/\s+/g, '')
+          );
+          if (found) {
+            resolvedUserId = found.id;
+            targetUserId = found.id;
+          }
+        }
+
+        // 2. サービス管理責任者名・事業所名
+        let mgrName = '友田篤賜';
+        let facilityName = 'ひとつぎ豊中小曽根';
+        try {
+          const sessRaw = sessionStorage.getItem('porte_session');
+          if (sessRaw) {
+            const sess = JSON.parse(sessRaw);
+            if (sess.name) mgrName = sess.name;
+          }
+        } catch(e) {}
+
+        const row = {
+          id: newId,
+          userId: resolvedUserId || null,
+          userName: userName,
+          serviceType: document.getElementById('sheetServiceType').value || '就労継続支援B型',
+          facility: facilityName,
+          manager: mgrName,
+          createDate: document.getElementById('sheetCreateDate').value,
+          startDate: document.getElementById('sheetCreateDate').value,
+          policy: document.getElementById('sheetPolicy').value,
+          longGoal: document.getElementById('sheetLongGoal').value,
+          shortGoal: document.getElementById('sheetShortGoal').value
+        };
+
+        // Tasks
+        const taskRows = document.querySelectorAll('#sheetTaskRows tr');
+        taskRows.forEach((r, idx) => {
+          const tas = r.querySelectorAll('textarea');
+          if (tas.length >= 3 && idx < 4) {
+            row[`task${idx + 1}`] = tas[0].value;
+            row[`role${idx + 1}`] = tas[1].value;
+            row[`support${idx + 1}`] = tas[2].value;
+            row[`period${idx + 1}`] = '6か月';
+          }
+        });
+
+        const { error } = await supabaseClient.from('個別支援計画').insert([row]);
+        if (error) throw error;
+
+        showToast('🎉 Porteのデータベースに正常に保存されました！');
+
+        // 保存成功モーダル表示
+        showSaveSuccessDialog(userName, resolvedUserId);
+      } catch (err) {
+        alert('Porte保存エラー: ' + err.message);
+      }
+    }
+
+    function showSaveSuccessDialog(name, uid) {
+      const existing = document.getElementById('save-success-modal');
+      if (existing) existing.remove();
+
+      const modalHtml = `
+        <div id="save-success-modal" class="modal-backdrop active" style="z-index:99999;">
+          <div class="modal-box" style="text-align:center; max-width:440px;">
+            <div style="font-size:48px; margin-bottom:12px;">🎉</div>
+            <h3 style="font-size:18px; font-weight:800; color:var(--dark); margin-bottom:8px;">Porteへの保存が完了しました</h3>
+            <p style="font-size:13px; color:var(--muted); margin-bottom:20px; line-height:1.6;">
+              <b>${name} 様</b> の個別支援計画（案）がPorteに正常登録されました。<br>
+              Porteの個別支援計画画面に戻って内容を確認しますか？
+            </p>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              <button class="btn btn-primary" onclick="goToPortePlan('${uid || ''}')" style="width:100%; font-size:14px; padding:12px;">
+                📋 Porteの個別支援計画画面を開く
+              </button>
+              <button class="btn btn-secondary" onclick="document.getElementById('save-success-modal').remove()" style="width:100%; font-size:13px;">
+                📄 この画面にとどまる（印刷・コピーなど）
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.body.insertAdjacentHTML('beforeend', modalHtml);
+    }
+
+    function goToPortePlan(uid) {
+      if (uid) {
+        window.location.href = 'index.html?userId=' + encodeURIComponent(uid) + '&tab=plan';
+      } else {
+        window.location.href = 'index.html';
+      }
+    }
+
+    // Copy Full Text
+    function copyFullPlanText() {
+      const text = `【個別支援計画書（案）】
+対象者: ${document.getElementById('sheetUserName').value}
+作成日: ${document.getElementById('sheetCreateDate').value}
+
+■ 総合的な援助の方針
+${document.getElementById('sheetPolicy').value}
+
+■ 長期目標
+${document.getElementById('sheetLongGoal').value}
+
+■ 短期目標
+${document.getElementById('sheetShortGoal').value}
+`;
+      navigator.clipboard.writeText(text);
+      showToast('📋 計画書テキストをクリップボードにコピーしました！');
+    }
+
+    // Save / Load Per-Provider Local Settings
+    async function saveApiSettings() {
+      const provider = document.getElementById('apiProviderSelect').value;
+      const model = document.getElementById('apiModelSelect').value;
+      const key = document.getElementById('apiKeyInput').value.trim();
+
+      if (provider === 'offline') {
+        showToast('⚡ オフライン定型文モードが選択されています。');
+        return;
+      }
+
+      if (!key) {
+        alert('API Key を入力してください。');
+        return;
+      }
+
+      // ローカルに保存
+      localStorage.setItem('porte_ai_key_' + provider, key);
+      localStorage.setItem('porte_ai_model_' + provider, model);
+      localStorage.setItem('porte_ai_last_provider', provider);
+
+      const providerNames = {
+        gemini: 'Gemini', openai: 'OpenAI', groq: 'Groq', openrouter: 'OpenRouter', claude: 'Claude'
+      };
+
+      // Supabase にも保存（全端末共有）
+      if (supabaseClient) {
+        try {
+          const upsertRows = [
+            { key: 'ai_key_' + provider, value: key },
+            { key: 'ai_model_' + provider, value: model },
+            { key: 'ai_last_provider', value: provider }
+          ];
+          for (const row of upsertRows) {
+            const { data: exist } = await supabaseClient.from('設定').select('key').eq('key', row.key).limit(1);
+            if (exist && exist.length > 0) {
+              await supabaseClient.from('設定').update({ value: row.value }).eq('key', row.key);
+            } else {
+              await supabaseClient.from('設定').insert([row]);
+            }
+          }
+          showToast(`☁️ ${providerNames[provider] || provider} のAPI KeyをSupabase（全端末共有）に保存しました！`);
+        } catch (e) {
+          console.warn('Supabase APIキー保存エラー:', e);
+          showToast(`⚙️ ${providerNames[provider] || provider} のAPI Keyをローカルに保存しました（Supabase保存失敗）`);
+        }
+      } else {
+        showToast(`⚙️ ${providerNames[provider] || provider} のAPI Keyをローカルに保存しました！`);
+      }
+
+      updateSavedBadgeSummary();
+    }
+
+    function loadApiSettings() {
+      const lastProvider = localStorage.getItem('porte_ai_last_provider') || 'gemini';
+      document.getElementById('apiProviderSelect').value = lastProvider;
+      handleProviderChange();
+    }
+
+    function clearApiSettings() {
+      const provider = document.getElementById('apiProviderSelect').value;
+      if (provider !== 'offline') {
+        localStorage.removeItem('porte_ai_key_' + provider);
+        localStorage.removeItem('porte_ai_model_' + provider);
+        document.getElementById('apiKeyInput').value = '';
+        showToast(`⚙️ ${provider} の保存キーを削除しました。`);
+      } else {
+        ['gemini', 'openai', 'groq', 'openrouter', 'claude'].forEach(p => {
+          localStorage.removeItem('porte_ai_key_' + p);
+          localStorage.removeItem('porte_ai_model_' + p);
+        });
+        document.getElementById('apiKeyInput').value = '';
+        showToast('⚙️ 全AIプロバイダーの保存キーをクリアしました。');
+      }
+      updateSavedBadgeSummary();
+    }
+
+    function updateSavedBadgeSummary() {
+      const providers = ['gemini', 'openai', 'groq', 'openrouter', 'claude'];
+      const pNames = { gemini: 'Gemini', openai: 'OpenAI', groq: 'Groq', openrouter: 'OpenRouter', claude: 'Claude' };
+      const savedList = providers.filter(p => {
+        const localK = localStorage.getItem('porte_ai_key_' + p);
+        const preK = (typeof PRECONFIGURED_API_KEYS !== 'undefined' && PRECONFIGURED_API_KEYS[p]);
+        return !!localK || !!preK;
+      }).map(p => pNames[p]);
+
+      const badge = document.getElementById('aiActiveBadge');
+      if (badge) {
+        if (savedList.length > 0) {
+          badge.textContent = `保存済みキー: ${savedList.join(', ')} ✓`;
+          badge.style.background = '#dcfce7';
+          badge.style.color = '#15803d';
+        } else {
+          badge.textContent = '保存済みキー: なし (オフライン定型文可能)';
+          badge.style.background = '#f1f5f9';
+          badge.style.color = '#64748b';
+        }
+      }
+
+      const currentProvider = document.getElementById('apiProviderSelect') ? document.getElementById('apiProviderSelect').value : 'offline';
+      const headerAiBadge = document.getElementById('badgeAiStatus');
+      if (headerAiBadge) {
+        if (currentProvider !== 'offline') {
+          const k = localStorage.getItem('porte_ai_key_' + currentProvider) || (typeof PRECONFIGURED_API_KEYS !== 'undefined' ? PRECONFIGURED_API_KEYS[currentProvider] : '');
+          if (k) {
+            headerAiBadge.textContent = `🤖 ${pNames[currentProvider] || currentProvider} AI 稼働中 (API接続済)`;
+            headerAiBadge.style.background = '#dcfce7';
+            headerAiBadge.style.color = '#15803d';
+          } else {
+            headerAiBadge.textContent = `⚠️ ${pNames[currentProvider] || currentProvider} (キー未設定・定型文モード)`;
+            headerAiBadge.style.background = '#fef3c7';
+            headerAiBadge.style.color = '#92400e';
+          }
+        } else {
+          headerAiBadge.textContent = '⚡ オフライン定型文モード';
+          headerAiBadge.style.background = '#e0f2fe';
+          headerAiBadge.style.color = '#0369a1';
+        }
+      }
+    }
+
+    function resetAllSteps() {
+      selectedLongGoalText = '';
+      selectedShortGoalText = '';
+      customLongGoalText = '';
+      customShortGoalText = '';
+      isCustomLongSelected = false;
+      isCustomShortSelected = false;
+      generatedDetailItems = [];
+      selectedDetailIndices = [];
+      goToStep(0);
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toastPopup');
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      setTimeout(() => { toast.style.display = 'none'; }, 3000);
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      try { history.replaceState({ step: 0 }, '', location.href); } catch(e){}
+      try {
+        const raw = sessionStorage.getItem('porte_session');
+        if (raw) {
+          const sess = JSON.parse(raw);
+          const r = String(sess.role || '');
+          const n = String(sess.name || '');
+          const isSabikan = r === 'サービス管理責任者' || r === 'サビ管' || r === '管理者' || n.indexOf('友田') >= 0 || sess.isAdmin === true;
+          if (!isSabikan) {
+            alert('個別支援計画 AIアシスタントは「サービス管理責任者」専用機能です。');
+            window.location.href = 'index.html';
+          }
+        }
+      } catch(e){}
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,3675 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="google" content="notranslate">
+  <title>ひとつぎ日報入力</title>
+  <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
+  <link rel="apple-touch-icon" href="favicon-kuma.jpg">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase-config.js?v=20261026b"></script>
+  <script src="supabase-adapter.js?v=20261026b"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      height: 100%;
+      overflow: hidden;
+    }
+
+    html,
+    body,
+    input,
+    select,
+    textarea,
+    button {
+      touch-action: manipulation;
+    }
+
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+
+    :root {
+      --pri: #3d5a3e;
+      --bg: #f7f4f0;
+      --card: #fff;
+      --bdr: #e0d6cf;
+      --sub: #8a7a6a;
+      --grn: #2e7d32;
+      --acc: #c07830;
+    }
+
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: var(--bg);
+      color: #333;
+      font-size: 15px;
+    }
+
+    /* ログイン */
+    #pg-login {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow-y: auto;
+    }
+
+    .login-box {
+      background: #fff;
+      border-radius: 16px;
+      padding: 36px 28px;
+      width: 100%;
+      max-width: 400px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, .1);
+    }
+
+    .login-logo {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .login-logo .ico {
+      font-size: 44px;
+      display: block;
+    }
+
+    .login-logo h1 {
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--pri);
+      margin-top: 8px;
+    }
+
+    .f label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sub);
+      margin-bottom: 5px;
+      margin-top: 14px;
+    }
+
+    .f input,
+    .f select {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1.5px solid var(--bdr);
+      border-radius: 8px;
+      font-size: 15px;
+      background: #fff;
+    }
+
+    .f input:focus,
+    .f select:focus {
+      outline: none;
+      border-color: var(--pri);
+    }
+
+    #btn-login {
+      width: 100%;
+      padding: 14px;
+      background: var(--pri);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 18px;
+    }
+
+    #login-err {
+      color: #c62828;
+      font-size: 13px;
+      text-align: center;
+      margin-top: 8px;
+      min-height: 16px;
+    }
+
+    .pin-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 2px solid #ccc;
+      background: #fff;
+      transition: all .15s ease;
+    }
+
+    .tb-staff-card {
+      background: #f8f6f2;
+      border: 1.5px solid var(--bdr);
+      border-radius: 12px;
+      padding: 14px 8px;
+      text-align: center;
+      cursor: pointer;
+      transition: .2s;
+    }
+
+    .tb-staff-card:hover {
+      border-color: var(--pri);
+      transform: translateY(-2px);
+    }
+
+    /* メイン */
+    #pg-main {
+      display: none;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      flex-direction: column;
+    }
+
+    #pg-loading {
+      display: none;
+      text-align: center;
+      padding: 80px 20px;
+      color: var(--sub);
+    }
+
+    .spin {
+      width: 32px;
+      height: 32px;
+      border: 3px solid var(--bdr);
+      border-top-color: var(--pri);
+      border-radius: 50%;
+      animation: sp .8s linear infinite;
+      margin: 0 auto 12px;
+    }
+
+    @keyframes sp {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* ヘッダー */
+    header {
+      background: var(--pri);
+      color: #fff;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    .hd-title {
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .hd-staff {
+      font-size: 13px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, .95);
+      background: rgba(255, 255, 255, .15);
+      padding: 5px 12px;
+      border-radius: 20px;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    #btn-logout {
+      background: rgba(255, 255, 255, .2);
+      border: none;
+      color: #fff;
+      padding: 6px 14px;
+      border-radius: 16px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    /* メインコンテンツ */
+    .main-inner {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 20px 16px;
+    }
+
+    /* セレクター行削除（サイドバーに統合）*/
+    .selector-row {
+      display: none;
+    }
+
+    /* カード */
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, .05);
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--sub);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* グリッド */
+    .grid2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .grid3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 12px;
+    }
+
+    /* フォーム */
+    .field {
+      margin-bottom: 14px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sub);
+      margin-bottom: 5px;
+    }
+
+    .field input,
+    .field select,
+    .field textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1.5px solid var(--bdr);
+      border-radius: 8px;
+      font-size: 14px;
+      background: #fff;
+    }
+
+    .field input:focus,
+    .field select:focus,
+    .field textarea:focus {
+      outline: none;
+      border-color: var(--pri);
+    }
+
+    .field textarea {
+      resize: vertical;
+      min-height: 90px;
+    }
+
+    .field .hint {
+      font-size: 11px;
+      color: var(--sub);
+      margin-top: 4px;
+    }
+
+    /* 実働時間 */
+    .work-time-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg);
+      border-radius: 8px;
+      padding: 6px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--pri);
+    }
+
+    /* 保存ボタン（フォーム最下部に配置：iPad等のキーボード表示時に入力欄を隠さない） */
+    .save-bar {
+      position: static;
+      margin-top: 16px;
+      background: #fff;
+      border: 1px solid var(--bdr);
+      border-radius: 12px;
+      padding: 14px 18px;
+      display: flex;
+      gap: 12px;
+      justify-content: flex-end;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, .05);
+    }
+
+    #btn-save {
+      padding: 12px 36px;
+      background: var(--pri);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(61, 90, 62, .3);
+      touch-action: manipulation;
+    }
+
+    #btn-save:disabled {
+      opacity: .6;
+      cursor: not-allowed;
+    }
+
+    #btn-cancel {
+      padding: 12px 20px;
+      background: #fff;
+      color: var(--sub);
+      border: 1.5px solid var(--bdr);
+      border-radius: 10px;
+      font-size: 15px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .author-badge-wrap {
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      min-height: 22px;
+    }
+
+    .author-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 10px;
+      border: 1.5px solid #2e7d32;
+      border-radius: 12px;
+      background: #f1f8e9;
+      color: #1b5e20;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+    }
+
+    .author-arrow {
+      color: #8a7a6a;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    /* 状態バッジ */
+    .status-opts {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .status-opt {
+      flex: 1;
+      min-width: 80px;
+      padding: 10px 4px;
+      border: 2px solid var(--bdr);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--sub);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .status-opt.on {
+      border-color: var(--pri);
+      background: var(--pri);
+      color: #fff;
+    }
+
+    .status-opt.on.absent {
+      border-color: #c62828;
+      background: #c62828;
+    }
+
+    .status-opt.on.other {
+      border-color: var(--acc);
+      background: var(--acc);
+    }
+
+    /* 完了メッセージ */
+    #pg-done {
+      display: none;
+      text-align: center;
+      padding: 60px 20px;
+    }
+
+    .done-ico {
+      font-size: 64px;
+      display: block;
+      margin-bottom: 16px;
+    }
+
+    #btn-next {
+      padding: 14px 40px;
+      background: var(--pri);
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 20px;
+    }
+
+    /* レイアウト */
+    #layout {
+      display: flex;
+      flex: 1;
+      height: calc(100vh - 50px);
+      height: calc(100dvh - 50px);
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    #sidebar {
+      width: 260px;
+      min-width: 240px;
+      background: #fff;
+      border-right: 1px solid var(--bdr);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    #sidebar-header {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--bdr);
+      background: var(--bg);
+    }
+
+    #sidebar-header .date-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+
+    #sidebar-header input[type=date] {
+      flex: 1;
+      width: 100%;
+      padding: 6px 28px 6px 8px;
+      border: 1.5px solid var(--bdr);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+
+    /* Windowsの日付形式による空カッコ () を防ぎ曜日を正しく表示するカスタム日付ラッパー */
+    .jp-date-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex: 1;
+      width: 100%;
+      min-width: 0;
+    }
+    input[type="date"].jp-date-enhanced {
+      padding-right: 28px !important;
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+      background: #fff;
+    }
+    input[type="date"].jp-date-enhanced::-webkit-date-and-time-value,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-fields-wrapper,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-text,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-year-field,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-month-field,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-day-field {
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+      opacity: 0 !important;
+    }
+    .jp-date-overlay {
+      position: absolute;
+      left: 6px;
+      right: 26px;
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: none;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      user-select: none;
+      font-size: 14px;
+      font-weight: 600;
+      color: #333;
+      background: #fff;
+      padding: 2px 4px;
+    }
+
+    #sidebar-header .search-box {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1.5px solid var(--bdr);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+
+    #user-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px 0;
+    }
+
+    .user-item {
+      padding: 12px 14px;
+      cursor: pointer;
+      border-bottom: 1px solid #f5f0ea;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .user-item:hover {
+      background: #f5f0ea;
+    }
+
+    .user-item.active {
+      background: var(--pri);
+      color: #fff;
+    }
+
+    .user-item .u-name {
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .user-item .u-kana {
+      font-size: 11px;
+      opacity: .7;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .user-item .u-badge {
+      font-size: 11px;
+      margin-top: 0;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .u-badge.saved {
+      color: var(--grn);
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .user-item.active .u-badge.saved {
+      color: #a5d6a7;
+    }
+
+    #content-area {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 20px 20px 28px;
+      height: 100%;
+      min-height: 0;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
+    }
+
+    .mobile-back-btn {
+      display: none;
+    }
+
+    /* スマホ表示最適化 (600px以下) */
+    @media(max-width:600px) {
+
+      html,
+      body {
+        height: auto !important;
+        min-height: 100%;
+        overflow-x: hidden !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      #pg-main {
+        height: auto !important;
+        min-height: 100vh;
+        overflow: visible !important;
+      }
+
+      #layout {
+        flex-direction: column;
+        height: auto !important;
+        min-height: calc(100vh - 54px);
+        overflow: visible !important;
+      }
+
+      body.mobile-view-list #sidebar {
+        width: 100% !important;
+        min-width: 100%;
+        display: flex !important;
+        height: calc(100vh - 54px);
+        border-right: none;
+      }
+
+      body.mobile-view-list #content-area {
+        display: none !important;
+      }
+
+      body.mobile-view-form #sidebar {
+        display: none !important;
+      }
+
+      body.mobile-view-form #content-area {
+        width: 100% !important;
+        height: auto !important;
+        overflow: visible !important;
+        display: block !important;
+        padding: 12px 10px 40px;
+      }
+
+      .mobile-back-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #fff;
+        color: var(--pri);
+        border: 1.5px solid var(--pri);
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        margin-bottom: 12px;
+        cursor: pointer;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+      }
+
+      header {
+        padding: 10px 14px;
+      }
+
+      .hd-title {
+        font-size: 16px;
+      }
+
+      .hd-staff {
+        font-size: 11px;
+        padding: 4px 8px;
+      }
+
+      #btn-logout {
+        font-size: 11px;
+        padding: 4px 10px;
+      }
+
+      .card {
+        padding: 16px 12px;
+        margin-bottom: 12px;
+        border-radius: 10px;
+      }
+
+      .grid2,
+      .grid3 {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+
+      .status-opts {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 6px;
+      }
+
+      .status-opt {
+        min-width: 0;
+        padding: 10px 2px;
+        font-size: 13px;
+      }
+
+      .save-bar {
+        padding: 12px;
+        gap: 8px;
+      }
+
+      #btn-save {
+        flex: 1;
+        padding: 12px 10px;
+        font-size: 15px;
+      }
+
+      #btn-cancel {
+        padding: 12px 12px;
+        font-size: 13px;
+      }
+    }
+
+    /* 珈琲HACCP ナビゲーション & カードウィザード スタイル */
+    .tb-nav-tabs {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 24px;
+      padding: 3px;
+      gap: 4px;
+    }
+
+    .tb-nav-btn {
+      background: none;
+      border: none;
+      color: #fff;
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: .2s;
+    }
+
+    .tb-nav-btn.active {
+      background: #fff;
+      color: var(--pri);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+    }
+
+    #layout-haccp {
+      display: none;
+      height: calc(100vh - 58px);
+      height: calc(100dvh - 58px);
+      overflow-y: auto;
+      background: var(--bg);
+      padding: 16px;
+    }
+
+    .haccp-sub-nav {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .haccp-sub-btn {
+      padding: 8px 18px;
+      border-radius: 24px;
+      border: 1.5px solid var(--bdr);
+      background: #fff;
+      color: var(--sub);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: .2s;
+    }
+
+    .haccp-sub-btn.active {
+      background: var(--pri);
+      color: #fff;
+      border-color: var(--pri);
+      box-shadow: 0 2px 8px rgba(61, 90, 62, 0.25);
+    }
+
+    /* カードめくりウィザード */
+    .haccp-card-wrap {
+      max-width: 620px;
+      margin: 10px auto 30px;
+      perspective: 1000px;
+    }
+
+    .haccp-card {
+      background: #fff;
+      border-radius: 24px;
+      padding: 32px 24px;
+      box-shadow: 0 8px 32px rgba(61, 90, 62, 0.12);
+      border: 2px solid #ede5dc;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 430px;
+      position: relative;
+      transition: all .3s cubic-bezier(0.25, 0.8, 0.25, 1);
+    }
+
+    .haccp-progress-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+
+    .haccp-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #e0d6cf;
+      transition: .2s;
+    }
+
+    .haccp-dot.active {
+      background: var(--pri);
+      transform: scale(1.3);
+    }
+
+    .haccp-dot.passed {
+      background: #81c784;
+    }
+
+    .haccp-step-badge {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sub);
+      background: #f5f0ea;
+      padding: 3px 10px;
+      border-radius: 12px;
+      margin-bottom: 12px;
+    }
+
+    .haccp-icon {
+      font-size: 68px;
+      line-height: 1;
+      margin: 10px 0;
+      animation: popBounce .6s ease;
+    }
+
+    @keyframes popBounce {
+      0% {
+        transform: scale(0.5);
+        opacity: 0;
+      }
+
+      70% {
+        transform: scale(1.15);
+      }
+
+      100% {
+        transform: scale(1);
+        opacity: 1;
+      }
+    }
+
+    .haccp-q-title {
+      font-size: 22px;
+      font-weight: 800;
+      color: #2e442f;
+      margin-bottom: 8px;
+      line-height: 1.35;
+    }
+
+    .haccp-q-desc {
+      font-size: 15px;
+      color: #5c5046;
+      line-height: 1.6;
+      margin-bottom: 24px;
+      max-width: 480px;
+    }
+
+    .haccp-btn-row {
+      display: flex;
+      gap: 14px;
+      width: 100%;
+      max-width: 500px;
+      margin-top: auto;
+    }
+
+    .haccp-btn-yes {
+      flex: 1.4;
+      padding: 18px 20px;
+      background: #2e7d32;
+      color: #fff;
+      border: none;
+      border-radius: 18px;
+      font-size: 19px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(46, 125, 50, 0.35);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      touch-action: manipulation;
+      transition: all .15s ease;
+    }
+
+    .haccp-btn-yes:active {
+      transform: scale(0.97);
+      box-shadow: 0 2px 6px rgba(46, 125, 50, 0.2);
+    }
+
+    .haccp-btn-no {
+      flex: 1;
+      padding: 18px 16px;
+      background: #f7f3ee;
+      color: #795548;
+      border: 2px solid #d7ccc8;
+      border-radius: 18px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      touch-action: manipulation;
+      transition: all .15s ease;
+    }
+
+    .haccp-btn-no:active {
+      transform: scale(0.97);
+      background: #ede0d4;
+    }
+
+    /* 利用者選択グリッド */
+    .haccp-user-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+      gap: 12px;
+      width: 100%;
+      max-height: 280px;
+      overflow-y: auto;
+      padding: 8px 4px;
+      margin-bottom: 12px;
+    }
+
+    .haccp-user-btn {
+      background: #f9f8f5;
+      border: 2px solid var(--bdr);
+      border-radius: 14px;
+      padding: 14px 8px;
+      text-align: center;
+      font-size: 15px;
+      font-weight: 700;
+      color: #333;
+      cursor: pointer;
+      transition: .2s;
+    }
+
+    .haccp-user-btn:hover,
+    .haccp-user-btn:active {
+      border-color: var(--pri);
+      background: #e8f5e9;
+      color: var(--pri);
+      transform: translateY(-2px);
+    }
+
+    .haccp-user-btn.selected {
+      border-color: var(--pri);
+      background: var(--pri);
+      color: #fff;
+    }
+
+    .haccp-filter-pill {
+      padding: 6px 14px;
+      border: 1.5px solid var(--bdr);
+      background: #fff;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--sub);
+      cursor: pointer;
+      transition: all .15s ease;
+    }
+
+    .haccp-filter-pill.active {
+      background: var(--pri);
+      border-color: var(--pri);
+      color: #fff;
+    }
+
+    .haccp-staff-btn {
+      background: #efebe9 !important;
+      border-color: #bcaaa4 !important;
+      color: #4e342e !important;
+    }
+
+    .haccp-staff-btn:hover,
+    .haccp-staff-btn:active {
+      border-color: #6d4c41 !important;
+      background: #d7ccc8 !important;
+      color: #3e2723 !important;
+      transform: translateY(-2px);
+    }
+
+    /* 焙煎・出荷カードウィザード スタイル */
+    .roast-stage-tabs {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .roast-stage-btn {
+      padding: 7px 14px;
+      border: 1.5px solid var(--bdr);
+      background: #fff;
+      border-radius: 20px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sub);
+      cursor: pointer;
+      transition: all .15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .roast-stage-btn.active {
+      background: #6f4e37;
+      border-color: #6f4e37;
+      color: #fff;
+      box-shadow: 0 2px 6px rgba(111, 78, 55, 0.25);
+    }
+
+    .roast-stage-btn.passed {
+      border-color: #8d6e63;
+      color: #6f4e37;
+      background: #efebe9;
+    }
+
+    .roast-pill-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 6px 0 12px;
+    }
+
+    .roast-pill-btn {
+      padding: 8px 12px;
+      border: 1.5px solid var(--bdr);
+      background: #fbf9f6;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #4e342e;
+      cursor: pointer;
+      transition: all .15s ease;
+    }
+
+    .roast-pill-btn:hover,
+    .roast-pill-btn:active {
+      background: #efebe9;
+      border-color: #8d6e63;
+    }
+
+    .roast-pill-btn.selected {
+      background: #6f4e37;
+      border-color: #6f4e37;
+      color: #fff;
+    }
+
+    .roast-yield-badge {
+      background: linear-gradient(135deg, #efebe9, #d7ccc8);
+      border: 2px solid #8d6e63;
+      border-radius: 16px;
+      padding: 10px 18px;
+      font-size: 18px;
+      font-weight: 900;
+      color: #3e2723;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    }
+
+    /* ☕ HACCP モーダルカード オーバーレイ スタイル */
+    .haccp-modal-overlay {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      background: rgba(20, 32, 24, 0.74);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      z-index: 99999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+      opacity: 0;
+      transition: opacity .25s ease;
+    }
+
+    .haccp-modal-overlay.active {
+      display: flex;
+      opacity: 1;
+    }
+
+    .haccp-modal-card {
+      background: #ffffff;
+      border-radius: 28px;
+      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.45), 0 0 0 1.5px rgba(255, 255, 255, 0.7);
+      width: 640px;
+      max-width: 95vw;
+      max-height: 90vh;
+      max-height: 90dvh;
+      overflow-y: auto;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 34px 22px 28px;
+      text-align: center;
+      transform: scale(0.92) translateY(14px);
+      transition: transform .25s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .haccp-modal-overlay.active .haccp-modal-card {
+      transform: scale(1) translateY(0);
+    }
+
+    .haccp-modal-close-btn {
+      position: absolute;
+      top: 14px;
+      right: 16px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #f0eae4;
+      border: none;
+      font-size: 20px;
+      font-weight: 700;
+      color: #6d4c41;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all .15s ease;
+      z-index: 30;
+      touch-action: manipulation;
+    }
+
+    .haccp-modal-close-btn:hover,
+    .haccp-modal-close-btn:active {
+      background: #d7ccc8;
+      color: #3e2723;
+      transform: scale(1.1);
+    }
+
+    .haccp-dash-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12) !important;
+    }
+    .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    @media (max-width: 760px) {
+      .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid3 { grid-template-columns: 1fr; }
+    }
+    #form-area .card { padding: 14px 16px; margin-bottom: 12px; }
+    #form-area .card-title { margin-bottom: 10px; }
+    #form-area .field { margin-bottom: 10px; }
+    #form-area .field label { font-size: 11.5px; margin-bottom: 4px; }
+    #form-area .field input,
+    #form-area .field select { padding: 7px 10px; font-size: 13.5px; border-radius: 8px; }
+    #form-area .field textarea { padding: 8px 10px; font-size: 13.5px; border-radius: 8px; }
+    #form-area .tb-chk-pill {
+      display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 10px;
+      background: #f8f6f2; border: 1.5px solid var(--bdr); border-radius: 8px;
+      font-size: 12.5px; font-weight: 700; color: var(--pri); cursor: pointer; user-select: none;
+    }
+    #form-area .tb-chk-pill input { width: 16px; height: 16px; accent-color: var(--pri); cursor: pointer; margin: 0; }
+    #form-area .tb-chk-pill.absent-kasan { color: #c62828; border-color: #f3c6c6; background: #fff7f7; }
+    #form-area .tb-chk-pill.absent-kasan input { accent-color: #c62828; }
+  </style>
+  <link rel="stylesheet" href="porte-login-unified.css">
+  <script src="porte-auth.js"></script>
+  <!-- HITOTSUGI_UNIFIED_HEADER_START -->
+  <script src="hitotsugi-unified-header.js"></script>
+  <script>
+    HitotsugiUnifiedHeader.init({
+      appId: 'tablet',
+      headerSelector: 'header',
+      title: '📝 ひとつぎ日報入力',
+      noSubbar: true,
+      noGap: true,
+      moveSelectors: ['#hd-staff'],
+      logoutTriggerSelector: '#hd-staff',
+      onLogout: function () {
+        clearPorteSession();
+        ME = null;
+        showTbCardView();
+        hide('pg-main');
+        el('pg-login').style.display = 'flex';
+      }
+    });
+  </script>
+  <!-- HITOTSUGI_UNIFIED_HEADER_END -->
+</head>
+
+<body>
+
+  <div id="pg-loading">
+    <div class="spin"></div>読み込み中...
+  </div>
+
+  <!-- ログイン -->
+  <div id="pg-login">
+    <div class="login-box">
+      <div class="login-logo">
+        <img src="kuma.png" onerror="this.style.display='none'">
+        <h1>📝 日報入力</h1>
+      </div>
+
+      <!-- スタッフカード選択画面 -->
+      <div id="tb-card-view">
+        <div style="font-size:12px;color:var(--sub);text-align:center;margin-bottom:14px;">スタッフを選択してください</div>
+        <div id="tb-staff-card-grid"
+          style="display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:10px;max-height:48vh;overflow-y:auto;padding:4px">
+          読み込み中...
+        </div>
+        <div style="margin-top:16px;text-align:center">
+          <a href="javascript:void(0)" onclick="showTbTradLogin()"
+            style="font-size:12px;color:var(--pri);text-decoration:underline;font-weight:600">🔑 従来のID・パスワードで入力</a>
+        </div>
+        <label style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-size:12px;font-weight:600;color:var(--sub);cursor:pointer;">
+          <input type="checkbox" id="chk-keep-login" onchange="try{localStorage.setItem('porte_keep_login',this.checked?'1':'0')}catch(e){}" style="width:16px;height:16px;accent-color:var(--pri);cursor:pointer;">
+          <span>📱 ログイン状態を保持する（個人スマホ用）</span>
+        </label>
+      </div>
+
+      <!-- 4桁PINテンキー画面 -->
+      <div id="tb-pin-view" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <button onclick="showTbCardView()"
+            style="background:none;border:1px solid var(--bdr);border-radius:8px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;color:var(--pri)">←
+            戻る</button>
+          <div style="font-size:11px;color:var(--sub)">暗証番号認証</div>
+        </div>
+        <div style="text-align:center;margin-bottom:12px">
+          <div id="tb-pin-avatar"
+            style="width:48px;height:48px;border-radius:50%;background:var(--pri);color:#fff;font-size:18px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 4px">
+            ?</div>
+          <div id="tb-pin-name" style="font-size:16px;font-weight:800;color:var(--txt)">-</div>
+          <div id="tb-pin-role" style="font-size:11px;color:var(--sub);margin-top:1px">-</div>
+        </div>
+        <div id="tb-pin-err"
+          style="text-align:center;margin-bottom:10px;color:#c62828;font-size:12px;font-weight:700;display:none;"></div>
+        <div style="font-size:11px;color:var(--sub);text-align:center;margin-bottom:6px">4桁の暗証番号（PIN）を入力</div>
+        <div id="tb-pin-dots" style="display:flex;justify-content:center;gap:14px;margin-bottom:16px">
+          <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span><span
+            class="pin-dot"></span>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+          <button onclick="pressTbPinKey('1')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">1</button>
+          <button onclick="pressTbPinKey('2')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">2</button>
+          <button onclick="pressTbPinKey('3')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">3</button>
+          <button onclick="pressTbPinKey('4')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">4</button>
+          <button onclick="pressTbPinKey('5')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">5</button>
+          <button onclick="pressTbPinKey('6')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">6</button>
+          <button onclick="pressTbPinKey('7')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">7</button>
+          <button onclick="pressTbPinKey('8')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">8</button>
+          <button onclick="pressTbPinKey('9')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">9</button>
+          <button onclick="clearTbPinKey()"
+            style="padding:12px 0;font-size:14px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#f5f0ea;color:var(--pri);cursor:pointer">C</button>
+          <button onclick="pressTbPinKey('0')"
+            style="padding:12px 0;font-size:20px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;color:var(--txt);cursor:pointer">0</button>
+          <button onclick="backspaceTbPinKey()"
+            style="padding:12px 0;font-size:14px;font-weight:700;border:1.5px solid var(--bdr);border-radius:10px;background:#f5f0ea;color:var(--pri);cursor:pointer">⌫</button>
+        </div>
+      </div>
+
+      <!-- 従来ログイン画面 -->
+      <div id="tb-trad-view" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+          <button onclick="showTbCardView()"
+            style="background:none;border:1px solid var(--bdr);border-radius:8px;padding:4px 10px;font-size:12px;font-weight:600;cursor:pointer;color:var(--pri)">←
+            スタッフ選択へ</button>
+        </div>
+        <div class="f"><label>スタッフID</label><input type="text" id="inp-id" autocomplete="username"
+            placeholder="ログインIDを入力"></div>
+        <div class="f"><label>パスワード</label><input type="password" id="inp-pw" autocomplete="current-password"
+            placeholder="パスワードを入力"></div>
+        <button id="btn-login">ログイン</button>
+        <div id="login-err"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- メイン -->
+  <div id="pg-main">
+    <header>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <div class="hd-title" id="tb-main-title">ひとつぎ日報入力</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="hd-staff" id="hd-staff"></div>
+        <button id="btn-logout">ログアウト</button>
+      </div>
+    </header>
+
+    <div id="layout">
+      <!-- サイドバー -->
+      <div id="sidebar">
+        <div id="sidebar-header">
+          <div class="date-row">
+            <span style="font-size:11px;font-weight:700;color:var(--sub)">日付</span>
+            <input type="date" id="sel-date">
+          </div>
+          <input type="text" id="search-box" class="search-box" placeholder="🔍 名前で検索...">
+        </div>
+        <div id="user-list"></div>
+      </div>
+
+      <!-- コンテンツ -->
+      <div id="content-area">
+        <!-- 未選択状態 -->
+        <div id="pg-empty" style="text-align:center;padding:80px 20px;color:var(--sub)">
+          <div style="font-size:48px;margin-bottom:16px">👈</div>
+          <div style="font-size:16px;font-weight:700">左の利用者リストから選んでください</div>
+          <div style="font-size:13px;margin-top:8px">日付を選んでから利用者をタップします</div>
+        </div>
+
+        <!-- 非表示の互換用select（既存ロジック用） -->
+        <select id="sel-user" style="display:none"></select>
+        <button id="btn-load" style="display:none"></button>
+
+        <!-- 入力フォーム -->
+        <div id="form-area" style="display:none"></div>
+
+        <!-- 完了メッセージ -->
+        <div id="pg-done">
+          <span class="done-ico">✅</span>
+          <div style="font-size:20px;font-weight:700;color:var(--pri)" id="done-msg"></div>
+          <div style="font-size:14px;color:var(--sub);margin-top:8px">データが保存されました</div>
+          <button id="btn-next">次の利用者を入力する</button>
+        </div>
+      </div><!-- /content-area -->
+    </div><!-- /layout -->
+
+    <!-- ☕ 珈琲HACCP画面 -->
+    <div id="layout-haccp">
+      <!-- HACCP サブナビゲーション -->
+      <div class="haccp-sub-nav">
+        <button type="button" class="haccp-sub-btn" id="btn-sub-wizard" onclick="openHaccpWizardModal()">🧼
+          衛生チェック（モーダルカード）</button>
+        <button type="button" class="haccp-sub-btn" id="btn-sub-roast" onclick="openHaccpRoastModalTablet()">☕
+          焙煎・出荷ロット（モーダルカード）</button>
+        <button type="button" class="haccp-sub-btn active" id="btn-sub-list" onclick="closeHaccpModal()">📋
+          本日の記録一覧</button>
+      </div>
+
+      <!-- トップダッシュボード：2大アクションカード -->
+      <div style="max-width:760px;margin:0 auto 20px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-bottom:20px;">
+          <!-- カード1: 日常衛生チェック -->
+          <div class="haccp-dash-card" onclick="openHaccpWizardModal()"
+            style="background:#fff;border:2.5px solid #a5d6a7;border-radius:20px;padding:22px;cursor:pointer;box-shadow:0 6px 20px rgba(46,125,50,0.1);transition:all .2s ease;text-align:center;">
+            <div style="font-size:46px;margin-bottom:8px">🧼</div>
+            <div style="font-size:18px;font-weight:800;color:#2e7d32;margin-bottom:4px">日常衛生チェック</div>
+            <div style="font-size:12.5px;color:#555;line-height:1.5;margin-bottom:14px">体調・手洗い・作業台の清潔確認など<br>6項目の質問カード
+            </div>
+            <button type="button" class="bp"
+              style="width:100%;padding:12px;font-size:15px;font-weight:700;border-radius:12px;background:#2e7d32;border-color:#2e7d32">▶
+              衛生チェックカードを開く</button>
+          </div>
+
+          <!-- カード2: 焙煎・出荷ロット -->
+          <div class="haccp-dash-card" onclick="openHaccpRoastModalTablet()"
+            style="background:#fff;border:2.5px solid #d7ccc8;border-radius:20px;padding:22px;cursor:pointer;box-shadow:0 6px 20px rgba(111,78,55,0.1);transition:all .2s ease;text-align:center;">
+            <div style="font-size:46px;margin-bottom:8px">☕</div>
+            <div style="font-size:18px;font-weight:800;color:#4e342e;margin-bottom:4px">生豆受入・焙煎・包装出荷</div>
+            <div style="font-size:12.5px;color:#555;line-height:1.5;margin-bottom:14px">生豆受入・焙煎歩留り(%)・包装出荷<br>4工程のロットカード
+            </div>
+            <button type="button" class="bp"
+              style="width:100%;padding:12px;font-size:15px;font-weight:700;border-radius:12px;background:#6f4e37;border-color:#6f4e37">▶
+              ロット記録カードを開く</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 本日の衛生記録＆ロット一覧 -->
+      <div id="haccp-sec-list" style="max-width:760px;margin:0 auto 40px;">
+        <div id="haccp-list-container"></div>
+      </div>
+
+      <!-- ☕ HACCP モーダルカード オーバーレイ -->
+      <div id="haccp-modal-overlay" class="haccp-modal-overlay">
+        <div class="haccp-modal-card" id="haccp-modal-card" onclick="event.stopPropagation()">
+          <button type="button" class="haccp-modal-close-btn" onclick="closeHaccpModal()" title="閉じる">✕</button>
+          <div id="haccp-modal-body" style="width:100%"></div>
+        </div>
+      </div>
+    </div><!-- /layout-haccp -->
+  </div><!-- /pg-main -->
+  <script>
+    'use strict';
+    var ME = null;
+    var USERS = [], WORK_TYPES = [], TEMPLATES = [], SETTINGS = {};
+    var CURRENT_STATUS = '出席';
+    var SAVED_DATES = {};
+    var ATTENDANCE_CACHE = {};
+    var TEMP_CACHE = {};
+
+    // ─── ユーティリティ ─────────────────────
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function today() {
+      var d = new Date();
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+    function fmtDateJP(s) {
+      if (!s) return '';
+      var p = s.split('-');
+      var dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(s).getDay()];
+      return p[0] + '年' + parseInt(p[1]) + '月' + parseInt(p[2]) + '日（' + dow + '）';
+    }
+    function formatJpDateWithDow(val) {
+      if (!val) return '----年--月--日(-)';
+      var parts = String(val).split('-');
+      if (parts.length !== 3) return val;
+      var y = parseInt(parts[0], 10);
+      var m = parseInt(parts[1], 10);
+      var d = parseInt(parts[2], 10);
+      if (!y || !m || !d) return val;
+      var dt = new Date(y, m - 1, d);
+      var dows = ['日', '月', '火', '水', '木', '金', '土'];
+      return y + '年' + pad(m) + '月' + pad(d) + '日(' + dows[dt.getDay()] + ')';
+    }
+    function initJapaneseDateInputs() {
+      var protoDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      document.querySelectorAll('input[type="date"]').forEach(function (inp) {
+        if (inp.classList.contains('jp-date-enhanced')) return;
+        inp.classList.add('jp-date-enhanced');
+
+        var wrap = document.createElement('div');
+        wrap.className = 'jp-date-wrap';
+        inp.parentNode.insertBefore(wrap, inp);
+        wrap.appendChild(inp);
+
+        var overlay = document.createElement('span');
+        overlay.className = 'jp-date-overlay';
+        wrap.appendChild(overlay);
+
+        var syncOverlay = function () {
+          var curVal = protoDesc ? protoDesc.get.call(inp) : inp.getAttribute('value');
+          overlay.textContent = formatJpDateWithDow(curVal);
+        };
+
+        if (protoDesc && protoDesc.get && protoDesc.set) {
+          Object.defineProperty(inp, 'value', {
+            configurable: true,
+            enumerable: true,
+            get: function () {
+              return protoDesc.get.call(this);
+            },
+            set: function (v) {
+              protoDesc.set.call(this, v);
+              syncOverlay();
+            }
+          });
+        }
+
+        inp.addEventListener('input', syncOverlay);
+        inp.addEventListener('change', syncOverlay);
+        inp.addEventListener('click', function () {
+          if (this.showPicker) {
+            try { this.showPicker(); } catch (e) { }
+          }
+        });
+        syncOverlay();
+      });
+    }
+    initJapaneseDateInputs();
+    function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function el(id) { return document.getElementById(id); }
+    function show(id) { var e = el(id); if (e) e.style.display = 'block'; }
+    function hide(id) { var e = el(id); if (e) e.style.display = 'none'; }
+    function cleanNotesText(str) {
+      if (!str) return '';
+      return String(str).replace(/\s*<\s*[!I]\s*--\s*(?:ADJ|AD\s*J|AUTH)\s*:[\s\S]*?--\s*>\s*/g, '').trim();
+    }
+
+    // スタッフ名から短縮名（苗字）を取得
+    function getShortStaffName(name) {
+      if (!name) return '';
+      name = String(name).trim();
+      if (name.indexOf(' ') >= 0 || name.indexOf('　') >= 0) {
+        return name.split(/[\s　]+/)[0];
+      }
+      if (name.length === 4) {
+        return name.slice(0, 2);
+      }
+      return name.length > 3 ? name.slice(0, 2) : name;
+    }
+
+    // テキストから <!--AUTH:...--> メタデータを抽出
+    function extractAuthorMeta(text) {
+      if (!text || typeof text !== 'string') return { text: '', created: '', updated: '' };
+      var m = text.match(/<!--\s*AUTH\s*:([\s\S]*?)-->/);
+      var clean = cleanNotesText(text);
+      if (!m) return { text: clean, created: '', updated: '' };
+      try {
+        var obj = JSON.parse(m[1]);
+        return { text: clean, created: obj.created || '', updated: obj.updated || '' };
+      } catch (e) {
+        return { text: clean, created: '', updated: '' };
+      }
+    }
+
+    // 変更を検知してメタデータ付きテキストを生成
+    function buildAuthorText(newRawText, originalMeta, currentStaffName) {
+      var cleanNew = cleanNotesText(newRawText || '');
+      if (!cleanNew) return '';
+
+      var shortName = getShortStaffName(currentStaffName);
+      var created = originalMeta ? originalMeta.created : '';
+      var updated = originalMeta ? originalMeta.updated : '';
+      var cleanOrig = originalMeta ? originalMeta.text : '';
+
+      // 文章が1文字も変わっていない場合は既存のメタデータをそのまま維持
+      if (cleanNew === cleanOrig && created) {
+        var metaObj = { created: created };
+        if (updated && updated !== created) metaObj.updated = updated;
+        return cleanNew + ' <!--AUTH:' + JSON.stringify(metaObj) + '-->';
+      }
+
+      // 文章が変更された場合
+      if (!shortName) {
+        return cleanNew + (created ? ' <!--AUTH:' + JSON.stringify({ created: created, updated: updated }) + '-->' : '');
+      }
+
+      if (!created) {
+        created = shortName;
+        updated = '';
+      } else if (shortName !== created) {
+        updated = shortName;
+      } else {
+        updated = '';
+      }
+
+      var metaObj = { created: created };
+      if (updated && updated !== created) metaObj.updated = updated;
+      return cleanNew + ' <!--AUTH:' + JSON.stringify(metaObj) + '-->';
+    }
+
+    // バッジHTMLの描画（[ 友田 ] または [ 友田 ] → [ 太中 ]）
+    function renderAuthorBadgeHTML(authorMeta) {
+      if (!authorMeta || !authorMeta.created) return '';
+      var h = '<div class="author-badge-wrap">';
+      h += '<span class="author-badge">' + esc(authorMeta.created) + '</span>';
+      if (authorMeta.updated && authorMeta.updated !== authorMeta.created) {
+        h += '<span class="author-arrow">→</span>';
+        h += '<span class="author-badge">' + esc(authorMeta.updated) + '</span>';
+      }
+      h += '</div>';
+      return h;
+    }
+
+    function calcWorkTime() {
+      var sInput = el('f-start'), eInput = el('f-end'), bInput = el('f-break');
+      if (!sInput || !eInput) return 0;
+      var s = sInput.value, e = eInput.value, b = parseInt(bInput ? bInput.value : '60') || 0;
+      if (!s || !e) return 0;
+      var sp = s.split(':'), ep = e.split(':');
+      var mins = parseInt(ep[0]) * 60 + parseInt(ep[1]) - parseInt(sp[0]) * 60 - parseInt(sp[1]) - b;
+      return Math.max(0, Math.round(mins / 60 * 100) / 100);
+    }
+
+    function updateWorkTimeBadge() {
+      var h = calcWorkTime();
+      var b = el('work-time-badge');
+      if (b) b.textContent = '実働: ' + h + '時間';
+    }
+
+    // ─── ログイン ─────────────────────────
+    var TB_STAFF_LIST = [];
+    var _selectedTbStaff = null;
+    var _tbPinInput = '';
+
+    async function loadTbStaffCards() {
+      try {
+        var staffList = await gas('getStaff');
+        TB_STAFF_LIST = staffList || [];
+        renderTbStaffCards();
+      } catch (e) {
+        var grid = el('tb-staff-card-grid');
+        if (grid) grid.innerHTML = '<div style="color:#c62828;text-align:center;padding:10px">取得エラー: ' + esc(e.message || e) + '</div>';
+      }
+    }
+
+    function isStaffActive(s, targetDate) {
+      if (!s) return false;
+      var lid = String(s.loginId || '').toLowerCase();
+      var name = String(s.name || '').toLowerCase();
+      if (lid === 'administrator' || name === 'administrator') return false;
+
+      var st = String(s.status || s.userStatus || '').trim();
+      if (['無効', '非表示', '削除'].indexOf(st) >= 0) return false;
+      if (s.isArchived === true || s.active === false) return false;
+
+      var td = typeof today === 'function' ? today() : new Date().toISOString().slice(0, 10);
+      var d = targetDate || td;
+      d = String(d).slice(0, 10);
+
+      // 年月指定の場合（YYYY-MM）
+      if (d.length === 7) {
+        var ymStart = d + '-01', ymEnd = d + '-31';
+        if (s.startDate && s.startDate > ymEnd) return false;
+        if (s.endDate && s.endDate < ymStart) return false;
+        if (['退職', '退職済', '離職', '利用終了', '退所'].indexOf(st) >= 0 || s.isRetired === true) {
+          if (!s.endDate && d >= td.slice(0, 7)) return false;
+        }
+        return true;
+      }
+
+      // 日付指定または現在判定（YYYY-MM-DD: 入職日から退職日の間）
+      if (s.startDate && s.startDate > d) return false;
+      if (s.endDate && s.endDate < d) return false;
+      if (['退職', '退職済', '離職', '利用終了', '退所'].indexOf(st) >= 0 || s.isRetired === true) {
+        if (!s.endDate || s.endDate <= d) return false;
+      }
+      return true;
+    }
+
+    function renderTbStaffCards() {
+      var grid = el('tb-staff-card-grid');
+      if (!grid) return;
+      var activeStaff = TB_STAFF_LIST.filter(function (s) {
+        return isStaffActive(s);
+      });
+      if (activeStaff.length === 0) {
+        grid.innerHTML = '<div style="text-align:center;color:var(--sub);padding:16px">対象のスタッフが見つかりません</div>';
+        return;
+      }
+      grid.innerHTML = activeStaff.map(function (s) {
+        var initial = esc(s.name ? s.name.charAt(0) : '?');
+        var role = esc(s.role || 'スタッフ');
+        return '<div class="tb-staff-card" onclick="selectTbStaff(\'' + s.id + '\')">' +
+          '<div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">' + initial + '</div>' +
+          '<div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.name) + '</div>' +
+          '<div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">' + role + '</div>' +
+          '</div>';
+      }).join('');
+    }
+
+    function showTbCardView() {
+      _selectedTbStaff = null;
+      _tbPinInput = '';
+      hide('tb-pin-view');
+      hide('tb-trad-view');
+      show('tb-card-view');
+    }
+
+    function showTbTradLogin() {
+      _selectedTbStaff = null;
+      _tbPinInput = '';
+      hide('tb-card-view');
+      hide('tb-pin-view');
+      show('tb-trad-view');
+    }
+
+    function selectTbStaff(staffId) {
+      var staff = TB_STAFF_LIST.find(function (s) { return String(s.id) === String(staffId); });
+      if (!staff) return;
+      _selectedTbStaff = staff;
+      _tbPinInput = '';
+
+      el('tb-pin-avatar').textContent = staff.name ? staff.name.charAt(0) : '?';
+      el('tb-pin-name').textContent = staff.name || '';
+      el('tb-pin-role').textContent = staff.role || 'スタッフ';
+      el('tb-pin-err').style.display = 'none';
+      el('tb-pin-err').textContent = '';
+
+      updateTbPinDots();
+      hide('tb-card-view');
+      hide('tb-trad-view');
+      show('tb-pin-view');
+    }
+
+    function updateTbPinDots() {
+      var dots = document.querySelectorAll('#tb-pin-dots .pin-dot');
+      var len = _tbPinInput.length;
+      dots.forEach(function (dot, idx) {
+        if (idx < len) {
+          dot.style.background = 'var(--pri)';
+          dot.style.borderColor = 'var(--pri)';
+        } else {
+          dot.style.background = '#fff';
+          dot.style.borderColor = '#ccc';
+        }
+      });
+    }
+
+    function pressTbPinKey(num) {
+      var errEl = el('tb-pin-err');
+      if (errEl) errEl.style.display = 'none';
+      if (_tbPinInput.length >= 4) return;
+      _tbPinInput += num;
+      updateTbPinDots();
+      if (_tbPinInput.length === 4) {
+        setTimeout(verifyTbPinInput, 150);
+      }
+    }
+
+    function backspaceTbPinKey() {
+      if (_tbPinInput.length > 0) {
+        _tbPinInput = _tbPinInput.slice(0, -1);
+        updateTbPinDots();
+      }
+    }
+
+    function clearTbPinKey() {
+      _tbPinInput = '';
+      updateTbPinDots();
+    }
+
+    async function verifyTbPinInput() {
+      if (!_selectedTbStaff || _tbPinInput.length !== 4) return;
+      var s = _selectedTbStaff;
+      var enteredPin = _tbPinInput;
+      var targetPw = String(s.password || '').trim();
+      var targetId = String(s.loginId || '').trim();
+      var errEl = el('tb-pin-err');
+
+      if (targetPw === enteredPin || targetId === enteredPin) {
+        if (!isStaffActive(s)) {
+          if (errEl) {
+            errEl.style.display = 'block';
+            errEl.textContent = '現在利用期間外のスタッフです（入職日前または退職後）';
+          }
+          _tbPinInput = '';
+          updateTbPinDots();
+          return;
+        }
+        ME = s;
+        savePorteSession(ME);
+        await boot();
+      } else {
+        if (errEl) {
+          errEl.style.display = 'block';
+          errEl.textContent = '暗証番号（PIN）が違います';
+        }
+        _tbPinInput = '';
+        updateTbPinDots();
+      }
+    }
+
+    el('btn-login').onclick = async function () {
+      var id = el('inp-id').value.trim(), pw = el('inp-pw').value;
+      var err = el('login-err'), btn = this;
+      err.textContent = '';
+      if (!id || !pw) { err.textContent = 'IDとパスワードを入力してください'; return; }
+      btn.disabled = true; btn.textContent = '確認中...';
+      try {
+        var staffList = await gas('getStaff');
+        var found = null;
+        if (staffList && Array.isArray(staffList)) {
+          for (var i = 0; i < staffList.length; i++) {
+            if (String(staffList[i].loginId || '').trim() === id && String(staffList[i].password || '').trim() === pw) {
+              found = staffList[i]; break;
+            }
+          }
+        }
+        if (!found) { err.textContent = 'IDまたはパスワードが違います'; return; }
+        if (!isStaffActive(found)) {
+          err.textContent = 'このアカウントは現在利用期間外です（入職日前または退職後）';
+          return;
+        }
+        ME = found;
+        savePorteSession(ME);
+        await boot();
+      } catch (e) { err.textContent = 'エラー: ' + (e.message || String(e)); }
+      finally { btn.disabled = false; btn.textContent = 'ログイン'; }
+    };
+    el('inp-pw').onkeydown = function (e) { if (e.key === 'Enter') el('btn-login').onclick(); };
+
+    function savePorteSession(staffObj) {
+      if (!staffObj) return;
+      var keepEl = el('chk-keep-login');
+      var keep = keepEl ? keepEl.checked : (localStorage.getItem('porte_keep_login') === '1');
+      try { localStorage.setItem('porte_keep_login', keep ? '1' : '0'); } catch (e) { }
+      var payload = JSON.stringify(staffObj);
+      try { sessionStorage.setItem('porte_session', payload); sessionStorage.setItem('tb_me', payload); } catch (e) { }
+      try { if (keep) localStorage.setItem('porte_session', payload); else localStorage.removeItem('porte_session'); } catch (e) { }
+    }
+    function loadPorteSession() {
+      try {
+        var s = sessionStorage.getItem('porte_session') || localStorage.getItem('porte_session') || sessionStorage.getItem('tb_me');
+        return s ? JSON.parse(s) : null;
+      } catch (e) { return null; }
+    }
+    function clearPorteSession() {
+      try { sessionStorage.removeItem('porte_session'); sessionStorage.removeItem('tb_me'); sessionStorage.removeItem('mp'); sessionStorage.removeItem('porte_training_admin_auth'); } catch (e) { }
+      try { localStorage.removeItem('porte_session'); } catch (e) { }
+    }
+    (function () { var c = el('chk-keep-login'); if (c) try { c.checked = (localStorage.getItem('porte_keep_login') === '1'); } catch (e) { } })();
+
+    el('btn-logout').onclick = function () {
+      clearPorteSession();
+      ME = null;
+      showTbCardView();
+      hide('pg-main'); el('pg-login').style.display = 'flex';
+    };
+
+    loadTbStaffCards();
+
+    // 共通セッション復元（勤怠・タブレット・研修共通）
+    (async function () {
+      try {
+        var sess = loadPorteSession();
+        if (sess && (sess.id || sess.name)) {
+          ME = sess;
+          savePorteSession(ME);
+          await boot();
+        }
+      } catch (e) { clearPorteSession(); }
+    })();
+
+    // ─── 起動 ────────────────────────────
+    async function boot() {
+      el('pg-login').style.display = 'none';
+      hide('pg-main'); show('pg-loading');
+      try {
+        var results = await Promise.all([
+          gas('getUsers'),
+          gas('getWorkTypes'),
+          gas('getTemplates'),
+          gas('getSettings')
+        ]);
+        USERS = results[0] || [];
+        WORK_TYPES = results[1] || [];
+        TEMPLATES = results[2] || [];
+        SETTINGS = results[3] || {};
+
+        // UI構築
+        document.body.classList.remove('mobile-view-form');
+        document.body.classList.add('mobile-view-list');
+        el('hd-staff').textContent = '👤 ' + (ME.name || '');
+        buildUserSelect();
+        buildWorkTypeSelect();
+        buildTemplateSelect();
+        initJapaneseDateInputs();
+        el('sel-date').value = today();
+        el('sel-date').max = today();
+
+        // サイドバー構築
+        await fetchAttendanceForDate(el('sel-date').value);
+        await renderUserList();
+        el('sel-date').onchange = async function () {
+          delete ATTENDANCE_CACHE[this.value];
+          delete TEMP_CACHE[this.value];
+          await fetchAttendanceForDate(this.value);
+          await renderUserList();
+        };
+        el('search-box').oninput = function () { renderUserList(); };
+
+        show('pg-main');
+        hide('pg-loading');
+
+        try {
+          var _tqp = new URLSearchParams(window.location.search);
+          if (_tqp.get('view') === 'haccp' || _tqp.get('tab') === 'haccp') {
+            switchTabletView('haccp');
+          }
+        } catch (err) { }
+      } catch (e) {
+        hide('pg-loading');
+        el('pg-login').style.display = 'flex';
+        alert('読み込みエラー: ' + (e.message || String(e)));
+      }
+    }
+
+    // ─── タブレット日跨ぎ自動同期 ───
+    window._lastTabletDate = today();
+    function checkTabletDateRollover() {
+      var cur = today();
+      if (window._lastTabletDate !== cur) {
+        window._lastTabletDate = cur;
+        var sel = el('sel-date');
+        if (sel) {
+          sel.max = cur;
+          if (sel.value < cur) {
+            sel.value = cur;
+            delete ATTENDANCE_CACHE[cur];
+            delete TEMP_CACHE[cur];
+            fetchAttendanceForDate(cur).then(renderUserList);
+          }
+        }
+      }
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') checkTabletDateRollover();
+    });
+    window.addEventListener('focus', checkTabletDateRollover);
+    setInterval(checkTabletDateRollover, 30000);
+
+    // ─── HACCPゲスト・現場ダイレクト起動 ───
+    async function bootHaccpGuest() {
+      el('pg-login').style.display = 'none';
+      hide('pg-main'); show('pg-loading');
+      try {
+        var results = await Promise.all([
+          gas('getUsers'),
+          gas('getStaff'),
+          gas('getSettings')
+        ]);
+        USERS = results[0] || [];
+        TB_STAFF_LIST = results[1] || [];
+        SETTINGS = results[2] || {};
+
+        ME = { id: 'guest', name: '珈琲HACCP現場', role: '作業記録' };
+
+        var hd = el('hd-staff');
+        if (hd) hd.textContent = '☕ 珈琲HACCP';
+        var sel = el('sel-date');
+        if (sel) { sel.value = today(); sel.max = today(); }
+
+        show('pg-main');
+        hide('pg-loading');
+        switchTabletView('haccp');
+      } catch (e) {
+        hide('pg-loading');
+        el('pg-login').style.display = 'flex';
+        alert('HACCP読み込みエラー: ' + (e.message || String(e)));
+      }
+    }
+
+    // セッション復元 または HACCP直通起動
+    (async function () {
+      try {
+        var _qp = new URLSearchParams(window.location.search);
+        if (_qp.get('view') === 'haccp' || _qp.get('tab') === 'haccp') {
+          window.location.replace('haccp.html');
+          return;
+        }
+
+        var s = sessionStorage.getItem('tb_me');
+        if (s) {
+          ME = JSON.parse(s);
+          await boot();
+        }
+      } catch (e) { try { sessionStorage.removeItem('tb_me'); } catch (e2) { } }
+    })();
+
+    // ─── UI構築 ──────────────────────────
+    function buildUserSelect() {
+      var sel = el('sel-user');
+      if (!sel) return;
+      sel.innerHTML = '<option value="">-- 利用者を選択 --</option>';
+      USERS.forEach(function (u) {
+        var opt = document.createElement('option');
+        opt.value = u.id;
+        opt.textContent = u.name + (u.kana ? ' (' + u.kana + ')' : '');
+        sel.appendChild(opt);
+      });
+    }
+
+    async function fetchAttendanceForDate(date) {
+      if (!date) return;
+      try {
+        var results = await Promise.all([
+          gas('getAttendanceByDate', date),
+          gas('getDailyByDate', date),
+          gas('getTempByDate', date)
+        ]);
+        var attList = results[0] || [];
+        var repList = results[1] || [];
+        var tempList = results[2] || [];
+        var map = {};
+        if (attList && Array.isArray(attList)) {
+          attList.forEach(function (a) {
+            if (a && a.userId) map[String(a.userId).trim()] = Object.assign({}, a);
+          });
+        }
+        if (repList && Array.isArray(repList)) {
+          repList.forEach(function (r) {
+            if (r && r.userId) {
+              var uKey = String(r.userId).trim();
+              if (!map[uKey]) map[uKey] = { userId: r.userId, date: date, status: '出席' };
+              map[uKey].content = r.content || r.notes || '';
+            }
+          });
+        }
+        ATTENDANCE_CACHE[date] = map;
+
+        var tempMap = {};
+        if (tempList && Array.isArray(tempList)) {
+          tempList.forEach(function (t) {
+            if (t && t.userId) tempMap[String(t.userId).trim()] = t;
+          });
+        }
+        TEMP_CACHE[date] = tempMap;
+      } catch (e) {
+        console.error('fetchAttendanceForDate error:', e);
+        ATTENDANCE_CACHE[date] = {};
+        TEMP_CACHE[date] = {};
+      }
+    }
+
+    function isTempUser(user, date) {
+      if (!date) return false;
+      var uKey = String(user.id || '').trim();
+      var tempMap = TEMP_CACHE[date] || {};
+      if (tempMap[uKey]) return true;
+
+      var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(user, date) : user;
+      var sd = (sc.scheduleDays || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      var dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(date).getDay()];
+      var isRegularScheduled = sd.indexOf(dow) >= 0;
+
+      var attMap = ATTENDANCE_CACHE[date] || {};
+      var att = attMap[uKey];
+      if (!isRegularScheduled && att && ['出席', '遅刻', '早退', '予定'].indexOf(att.status) >= 0) return true;
+      return false;
+    }
+
+    function isScheduledToday(user, date) {
+      if (!date) return false;
+      if (user.userStatus === '利用終了' && !user.endDate) return false;
+      if (user.enrollDate && user.enrollDate > date) return false;
+      if (user.endDate && user.endDate < date) return false;
+      var attMap = ATTENDANCE_CACHE[date] || {};
+      var uKey = String(user.id || '').trim();
+      var att = attMap[uKey];
+      if (att && (att.status === '調整休' || att.status === '欠席' || att.status === '体調不良' || att.status === '通院')) {
+        return false;
+      }
+      // 臨時利用登録があるか
+      if (isTempUser(user, date)) return true;
+
+      // すでに出欠記録（出席・遅刻・早退・予定等）があるか
+      if (att && ['出席', '遅刻', '早退', '予定'].indexOf(att.status) >= 0) return true;
+
+      // 通常スケジュール曜日か
+      var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(user, date) : user;
+      var sd = (sc.scheduleDays || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      if (sd.length === 0) return false;
+      var dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(date).getDay()];
+      return sd.indexOf(dow) >= 0;
+    }
+
+    var _showUnscheduledTablet = false;
+
+    async function renderUserList() {
+      var kw = el('search-box').value.trim();
+      var date = el('sel-date').value;
+      var curId = el('sel-user').value;
+
+      if (date && (!ATTENDANCE_CACHE[date] || Object.keys(ATTENDANCE_CACHE[date]).length === 0)) {
+        await fetchAttendanceForDate(date);
+      }
+      var attMap = ATTENDANCE_CACHE[date] || {};
+
+      var list = USERS.filter(function (u) {
+        if (u.userStatus === '利用終了' && !u.endDate) return false;
+        if (u.enrollDate && u.enrollDate > date) return false;
+        if (u.endDate && u.endDate < date) return false;
+        if (!kw) return true;
+        return (u.name || '').indexOf(kw) >= 0 || (u.kana || '').indexOf(kw) >= 0 || (u.furigana || '').indexOf(kw) >= 0;
+      });
+
+      // 1. 本日の予定者（通常予定・臨時利用・出勤者）
+      var scheduled = list.filter(function (u) { return isScheduledToday(u, date); });
+
+      // 2. 欠席・お休みの利用者（実際に欠席等の記録がある人のみ）
+      var absents = list.filter(function (u) {
+        var att = attMap[String(u.id || '').trim()];
+        return att && ['欠席', '体調不良', '通院'].indexOf(att.status) >= 0;
+      });
+
+      // 3. その他（本日予定なし）
+      var unscheduled = list.filter(function (u) {
+        if (isScheduledToday(u, date)) return false;
+        var att = attMap[String(u.id || '').trim()];
+        if (att && ['欠席', '体調不良', '通院', '調整休'].indexOf(att.status) >= 0) return false;
+        return true;
+      });
+
+      function makeItem(u) {
+        var isActive = String(u.id) === String(curId);
+        var att = attMap[String(u.id || '').trim()];
+        var badges = [];
+
+        var cleanNotes = cleanNotesText(att ? att.notes : '');
+        var cleanContent = cleanNotesText(att ? att.content : '');
+        var isInputFilled = cleanNotes.length > 0 || cleanContent.length > 0;
+
+        if (isTempUser(u, date)) {
+          badges.push('<span class="u-badge" style="background:#fff3e0;color:#e65100;border:1px solid #ffe0b2;font-weight:700">⚡ 臨時</span>');
+        }
+
+        if (att && ['欠席', '体調不良', '通院'].indexOf(att.status) >= 0) {
+          badges.push('<span class="u-badge" style="color:#c62828;font-weight:700">❌ ' + esc(att.status) + '</span>');
+        } else if (att && att.status === '調整休') {
+          badges.push('<span class="u-badge saved" style="background:#757575;color:#fff">☕ 調整休</span>');
+        } else if (isInputFilled) {
+          badges.push('<span class="u-badge saved">✅ 入力済</span>');
+        }
+        return '<div class="user-item' + (isActive ? ' active' : '') +
+          '" data-uid="' + u.id + '" onclick="selectUser(this.getAttribute(\'data-uid\'))">'
+          + '<span class="u-name">' + esc(u.name) + '</span>'
+          + badges.join(' ')
+          + '</div>';
+      }
+
+      var html = '';
+      if (scheduled.length > 0) {
+        html += '<div style="padding:6px 14px 4px;font-size:10px;font-weight:700;color:var(--pri);background:#f0f7f0;border-bottom:1px solid #d4e8d4">📅 本日の予定者 (' + scheduled.length + '名)</div>';
+        scheduled.forEach(function (u) { html += makeItem(u); });
+      }
+      if (absents.length > 0) {
+        html += '<div style="padding:6px 14px 4px;font-size:10px;font-weight:700;color:#c62828;background:#ffebee;border-bottom:1px solid #ffcdd2">❌ 欠席・お休み (' + absents.length + '名)</div>';
+        absents.forEach(function (u) { html += makeItem(u); });
+      }
+      if (unscheduled.length > 0) {
+        if (kw || _showUnscheduledTablet || (scheduled.length === 0 && absents.length === 0)) {
+          html += '<div style="padding:6px 14px 4px;font-size:10px;font-weight:700;color:#666;background:#f5f5f5;border-bottom:1px solid #ddd;display:flex;justify-content:space-between;align-items:center">'
+            + '<span>💤 本日予定なし (' + unscheduled.length + '名)</span>'
+            + (kw ? '' : '<button onclick="_showUnscheduledTablet=false;renderUserList();" style="border:none;background:transparent;color:#888;cursor:pointer;font-size:10px">閉じる▲</button>')
+            + '</div>';
+          unscheduled.forEach(function (u) { html += makeItem(u); });
+        } else {
+          html += '<div style="padding:10px 14px;text-align:center"><button onclick="_showUnscheduledTablet=true;renderUserList();" style="background:#f5f5f5;border:1px solid #ddd;border-radius:6px;padding:6px 12px;font-size:11px;color:#666;cursor:pointer">▼ 本日予定なしの利用者 (' + unscheduled.length + '名) を表示</button></div>';
+        }
+      }
+      el('user-list').innerHTML = html || '<p style="padding:16px;color:var(--sub);font-size:12px">該当者なし</p>';
+    }
+
+    function resolveWtId(v) {
+      if (!v || v === 'none' || v === 'なし' || v === '作業なし') return 'none';
+      var found = WORK_TYPES.find(function (w) { return String(w.id) === String(v) || w.name === v; });
+      return found ? found.id : v;
+    }
+
+    function showMobileUserList() {
+      document.body.classList.remove('mobile-view-form');
+      document.body.classList.add('mobile-view-list');
+      hide('form-area');
+      hide('pg-done');
+      show('pg-empty');
+      el('sel-user').value = '';
+      renderUserList();
+      window.scrollTo(0, 0);
+    }
+
+    async function selectUser(userId) {
+      el('sel-user').value = userId;
+      renderUserList();
+      var date = el('sel-date').value;
+      if (!date) { alert('日付を選択してください'); return; }
+      var user = USERS.find(function (u) { return String(u.id) === String(userId); });
+      if (!user) return;
+
+      document.body.classList.remove('mobile-view-list');
+      document.body.classList.add('mobile-view-form');
+      window.scrollTo(0, 0);
+
+      hide('pg-empty');
+      hide('pg-done');
+      show('form-area');
+      el('form-area').innerHTML = '<p style="text-align:center;padding:40px;color:var(--sub)">読み込み中...</p>';
+
+      try {
+        var attList = await gas('getAttendanceByDate', date);
+        var repList = await gas('getDailyByDate', date);
+        var att = (attList && Array.isArray(attList)) ? attList.find(function (a) { return String(a.userId) === String(userId); }) : null;
+        var rep = (repList && Array.isArray(repList)) ? repList.find(function (d) { return String(d.userId) === String(userId); }) : null;
+
+        el('form-area').innerHTML = buildFormHTML();
+
+        // イベント再設定
+        var startInput = el('f-start');
+        var endInput = el('f-end');
+        var breakInput = el('f-break');
+        if (startInput) startInput.oninput = updateWorkTimeBadge;
+        if (endInput) endInput.oninput = updateWorkTimeBadge;
+        if (breakInput) breakInput.onchange = updateWorkTimeBadge;
+
+        buildWorkTypeSelect();
+        buildTemplateSelect();
+
+        // 値をセット
+        CURRENT_STATUS = att ? att.status || '出席' : '出席';
+        document.querySelectorAll('.status-opt').forEach(function (b) {
+          b.classList.remove('on');
+          if (b.getAttribute('data-val') === CURRENT_STATUS) b.classList.add('on');
+        });
+        if (startInput) startInput.value = att ? att.startTime || '' : '';
+        if (endInput) endInput.value = att ? att.endTime || '' : '';
+        var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(user, date) : (user || {});
+        var defaultBreak = (sc && sc.breakMin !== undefined && sc.breakMin !== null && sc.breakMin !== '') ? String(sc.breakMin) : '60';
+        if (breakInput) breakInput.value = (att && att.breakMin !== undefined && att.breakMin !== null && att.breakMin !== '') ? String(att.breakMin) : defaultBreak;
+
+        // お弁当
+        var bentoVal = 'なし';
+        var rawBento = (att && att.bento) ? att.bento : (sc ? sc.bento : '');
+        if (rawBento) {
+          var bs = String(rawBento).trim();
+          if (bs === '3食' || bs === '3' || bs === '3個') bentoVal = '3食';
+          else if (bs === '2食' || bs === '2' || bs === '2個') bentoVal = '2食';
+          else if (bs === '1食' || bs === '1' || bs === '1個' || bs === 'あり' || bs === 'true') bentoVal = '1食';
+        }
+        if (el('f-bento')) el('f-bento').value = bentoVal;
+        var mealRateVal = (att && att.mealRate) ? att.mealRate : (bentoVal !== 'なし' ? '10割' : '-');
+        if (el('f-meal-rate')) el('f-meal-rate').value = mealRateVal;
+
+        // 送迎
+        var transportVal = 'なし';
+        var rawPickup = (att && att.pickup) ? att.pickup : (sc ? sc.pickup : '');
+        if (rawPickup) {
+          var pStr = String(rawPickup);
+          if (pStr === '往復' || pStr === 'あり' || (att && att.pickup && att.dropoff)) transportVal = '往復';
+          else if (pStr.indexOf('往') >= 0 || pStr.indexOf('迎') >= 0) transportVal = '往路';
+          else if (pStr.indexOf('復') >= 0 || pStr.indexOf('送') >= 0) transportVal = '復路';
+          else if (pStr === 'true' || rawPickup === true) transportVal = '往復';
+        }
+        if (el('f-transport')) el('f-transport').value = transportVal;
+        window._tbCurNotesMeta = extractAuthorMeta(att ? (att.notes || '') : '');
+        window._tbCurContentMeta = extractAuthorMeta(rep ? (rep.content || '') : '');
+
+        if (el('f-att-notes')) el('f-att-notes').value = att ? cleanNotesText(att.notes || '') : '';
+        if (el('f-notes-author')) el('f-notes-author').innerHTML = renderAuthorBadgeHTML(window._tbCurNotesMeta);
+
+        // 作業種別 AM / PM（日報テーブルにworkTypeIdPmカラムがないため、rep → att → 利用者スケジュール(sc) の順にフォールバック）
+        var rawAm = (rep && (rep.workTypeId || rep.workAM)) ||
+          (att && att.workTypeId) ||
+          (sc && sc.workTypeId) ||
+          (user && user.workTypeId) || '';
+        var rawPm = (rep && (rep.workTypeIdPm || rep.workPM)) ||
+          (att && att.workTypeIdPm) ||
+          (sc && sc.workTypeIdPm) ||
+          (user && user.workTypeIdPm) ||
+          rawAm || '';
+
+        if (el('f-work-am')) el('f-work-am').value = resolveWtId(rawAm);
+        if (el('f-work-pm')) el('f-work-pm').value = resolveWtId(rawPm);
+
+        if (el('f-content')) el('f-content').value = rep ? cleanNotesText(rep.content || '') : '';
+        if (el('f-content-author')) el('f-content-author').innerHTML = renderAuthorBadgeHTML(window._tbCurContentMeta);
+        if (el('f-condition')) el('f-condition').value = rep ? (rep.condition || rep.mood || '普通') : '普通';
+        if (el('f-offsite')) el('f-offsite').checked = !!(att && att.offsiteSupport);
+        if (el('f-absence-addition')) el('f-absence-addition').checked = !!(att && att.absenceAddition);
+        updateTabletOptionVisibility();
+
+        var labelEl = el('user-date-label');
+        if (labelEl) labelEl.textContent = esc(user.name) + ' — ' + fmtDateJP(date);
+        updateWorkTimeBadge();
+      } catch (e) {
+        el('form-area').innerHTML = '<p style="color:#c62828;padding:20px">読み込みエラー: ' + esc(e.message || String(e)) + '</p>';
+      }
+    }
+
+    function buildFormHTML() {
+      var wtOpts = '<option value="">-- 選択 --</option><option value="none">なし（作業なし・午前帰宅等）</option>';
+      WORK_TYPES.forEach(function (w) { wtOpts += '<option value="' + esc(w.id) + '">' + esc(w.name) + '</option>'; });
+      var tplOpts = '<option value="">📋 テンプレートから入力...</option>';
+      TEMPLATES.forEach(function (t) { tplOpts += '<option value="' + esc(t.content || '') + '">' + esc(t.name || '') + '</option>'; });
+      return '<button class="mobile-back-btn" onclick="showMobileUserList()">← 利用者一覧に戻る</button>'
+        + '<div id="user-date-label" style="font-size:16px;font-weight:700;color:var(--pri);margin-bottom:16px"></div>'
+        + '<div class="card"><div class="card-title" style="justify-content:space-between"><span>📝 日報・作業記録</span><span class="work-time-badge" id="work-time-badge">実働: 0.0時間</span></div>'
+        + '<div class="field"><label>状態</label><div class="status-opts">'
+        + '<button class="status-opt on" data-val="出席" onclick="setStatus(this)">出席</button>'
+        + '<button class="status-opt absent" data-val="欠席" onclick="setStatus(this)">欠席</button>'
+        + '<button class="status-opt other" data-val="体調不良" onclick="setStatus(this)">体調不良</button>'
+        + '<button class="status-opt other" data-val="早退" onclick="setStatus(this)">早退</button>'
+        + '<button class="status-opt other" data-val="遅刻" onclick="setStatus(this)">遅刻</button>'
+        + '</div></div>'
+        + '<div class="grid4">'
+        + '<div class="field"><label>出勤時間</label><input type="time" id="f-start"></div>'
+        + '<div class="field"><label>退勤時間</label><input type="time" id="f-end"></div>'
+        + '<div class="field"><label>休憩時間</label><select id="f-break"><option value="0">なし</option><option value="30">30分</option><option value="60" selected>60分（標準）</option><option value="90">90分</option></select></div>'
+        + '<div class="field"><label>送迎</label><select id="f-transport"><option value="なし">なし</option><option value="往復">往復</option><option value="往路">往路のみ</option><option value="復路">復路のみ</option></select></div>'
+        + '</div>'
+        + '<div class="grid3">'
+        + '<div class="field"><label>お弁当</label><select id="f-bento" onchange="onBentoChangeTablet()"><option value="なし">なし</option><option value="1食">1食</option><option value="2食">2食</option><option value="3食">3食</option></select></div>'
+        + '<div class="field"><label>🍚 摂食率（食べた量）</label><select id="f-meal-rate">'
+        + '<option value="10割">10割 (完食)</option>'
+        + '<option value="9割">9割</option>'
+        + '<option value="8割">8割</option>'
+        + '<option value="7割">7割</option>'
+        + '<option value="5割">5割 (半分)</option>'
+        + '<option value="3割">3割</option>'
+        + '<option value="1割">1割 (一口)</option>'
+        + '<option value="0割">0割 (未食・欠食)</option>'
+        + '<option value="-">- (弁当なし)</option>'
+        + '</select></div>'
+        + '<div class="field"><label>体調</label><select id="f-condition"><option value="普通">普通</option><option value="良好">良好</option><option value="不良">不良</option><option value="要観察">要観察</option></select></div>'
+        + '</div>'
+        + '<div class="grid3">'
+        + '<div class="field"><label>作業(AM)</label><select id="f-work-am">' + wtOpts + '</select></div>'
+        + '<div class="field"><label>作業(PM)</label><select id="f-work-pm">' + wtOpts + '</select></div>'
+        + '<div class="field"><label>支援区分</label><label class="tb-chk-pill"><input type="checkbox" id="f-offsite"><span>施設外支援（施設外就労）</span></label></div>'
+        + '</div>'
+        + '<div class="field" style="margin-bottom:0"><label>作業内容</label>'
+        + '<div style="display:flex;gap:8px;margin-bottom:6px">'
+        + '<select id="f-template" style="flex:1">' + tplOpts + '</select>'
+        + '<button onclick="applyTemplate()" style="padding:6px 14px;background:var(--bg);border:1.5px solid var(--bdr);border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap">適用</button>'
+        + '</div>'
+        + '<textarea id="f-content" placeholder="本日の作業実績や様子を記入..." style="min-height:84px"></textarea>'
+        + '<div id="f-content-author"></div>'
+        + '</div>'
+        + '</div>'
+        + '<div class="card"><div class="card-title" style="justify-content:space-between"><span>📋 欠席・連絡事項</span>'
+        + '<label id="f-absence-addition-wrap" class="tb-chk-pill absent-kasan" style="height:30px;font-size:12px;display:none"><input type="checkbox" id="f-absence-addition"><span>欠席時対応加算（算定対象）</span></label>'
+        + '</div>'
+        + '<div class="field" style="margin-bottom:0"><label>出欠備考</label><textarea id="f-att-notes" placeholder="欠席理由や連絡事項..." style="min-height:58px"></textarea>'
+        + '<div id="f-notes-author"></div></div>'
+        + '</div>'
+        + '<div class="save-bar">'
+        + '<button id="btn-cancel" onclick="cancelForm()">キャンセル</button>'
+        + '<button id="btn-save" onclick="saveForm()">💾 出欠・日報を保存</button>'
+        + '</div>';
+    }
+
+    function buildWorkTypeSelect() {
+      var opts = '<option value="">-- 選択 --</option><option value="none">なし（作業なし・午前帰宅等）</option>';
+      WORK_TYPES.forEach(function (w) {
+        opts += '<option value="' + esc(w.id) + '">' + esc(w.name) + '</option>';
+      });
+      var amEl = el('f-work-am');
+      var pmEl = el('f-work-pm');
+      if (amEl) amEl.innerHTML = opts;
+      if (pmEl) pmEl.innerHTML = opts;
+    }
+
+    function buildTemplateSelect() {
+      var sel = el('f-template');
+      if (!sel) return;
+      sel.innerHTML = '<option value="">📋 テンプレートから入力...</option>';
+      TEMPLATES.forEach(function (t) {
+        var opt = document.createElement('option');
+        opt.value = t.content || '';
+        opt.textContent = t.name || '';
+        sel.appendChild(opt);
+      });
+    }
+
+    // ─── 状態選択 ────────────────────────
+    function setStatus(btn) {
+      CURRENT_STATUS = btn.getAttribute('data-val');
+      document.querySelectorAll('.status-opt').forEach(function (b) {
+        b.classList.remove('on');
+      });
+      btn.classList.add('on');
+      if (['欠席', '体調不良', '通院'].indexOf(CURRENT_STATUS) >= 0) {
+        if (el('f-meal-rate')) el('f-meal-rate').value = '-';
+      } else if (['出席', '遅刻', '早退'].indexOf(CURRENT_STATUS) >= 0) {
+        onBentoChangeTablet();
+      }
+      updateTabletOptionVisibility();
+    }
+
+    function updateTabletOptionVisibility() {
+      var isAbsent = ['欠席', '体調不良', '通院'].indexOf(CURRENT_STATUS) >= 0;
+      var absWrap = el('f-absence-addition-wrap');
+      if (absWrap) absWrap.style.display = isAbsent ? 'inline-flex' : 'none';
+      if (isAbsent && el('f-offsite')) el('f-offsite').checked = false;
+      if (!isAbsent && el('f-absence-addition')) el('f-absence-addition').checked = false;
+    }
+
+    // ─── テンプレート適用 ──────────────────
+    function applyTemplate() {
+      var val = el('f-template').value;
+      if (!val) return;
+      var cur = el('f-content').value;
+      el('f-content').value = cur ? (cur + '\n' + val) : val;
+      el('f-template').value = '';
+    }
+
+    // ─── キャンセル ──────────────────────
+    function cancelForm() {
+      showMobileUserList();
+    }
+
+    function onBentoChangeTablet() {
+      var b = el('f-bento') ? el('f-bento').value : 'なし';
+      var mr = el('f-meal-rate');
+      if (!mr) return;
+      if (b !== 'なし') {
+        if (mr.value === '-' || !mr.value) mr.value = '10割';
+      } else {
+        mr.value = '-';
+      }
+    }
+
+    // ─── 保存 ────────────────────────────
+    async function saveForm() {
+      var userId = el('sel-user').value;
+      var date = el('sel-date').value;
+      if (!userId || !date) return;
+      var btn = el('btn-save'); btn.disabled = true; btn.textContent = '保存中...';
+
+      try {
+        var transport = el('f-transport').value;
+        var selAm = el('f-work-am').value;
+        var selPm = el('f-work-pm').value;
+        var amTypeId = selAm ? (selAm === 'none' ? 'none' : selAm) : null;
+        var pmTypeId = selPm ? (selPm === 'none' ? 'none' : selPm) : null;
+
+        var userObj = USERS.find(function (u) { return String(u.id) === String(userId); });
+
+        var curStaffName = (ME && ME.name) ? ME.name : '';
+        var rawNotes = el('f-att-notes') ? el('f-att-notes').value : '';
+        var finalNotes = buildAuthorText(rawNotes, window._tbCurNotesMeta, curStaffName);
+        var rawContent = el('f-content') ? el('f-content').value : '';
+        var finalContent = buildAuthorText(rawContent, window._tbCurContentMeta, curStaffName);
+
+        // 出欠データ
+        var attData = {
+          userId: userId,
+          date: date,
+          status: CURRENT_STATUS,
+          startTime: el('f-start').value || null,
+          endTime: el('f-end').value || null,
+          breakMin: (el('f-break') && el('f-break').value !== '') ? parseInt(el('f-break').value) : 60,
+          workTypeId: amTypeId,
+          workTypeIdPm: pmTypeId,
+          bento: el('f-bento').value,
+          mealRate: (['出席', '遅刻', '早退'].indexOf(CURRENT_STATUS) >= 0 && el('f-bento') && el('f-bento').value !== 'なし') ? (el('f-meal-rate') ? el('f-meal-rate').value : '10割') : '-',
+          bentoPaymentMethod: userObj ? (userObj.bentoPaymentMethod || '工賃払い') : '工賃払い',
+          pickup: transport,
+          offsiteSupport: (['出席', '遅刻', '早退'].indexOf(CURRENT_STATUS) >= 0 && el('f-offsite')) ? !!el('f-offsite').checked : false,
+          absenceAddition: (['欠席', '体調不良', '通院'].indexOf(CURRENT_STATUS) >= 0 && el('f-absence-addition')) ? !!el('f-absence-addition').checked : false,
+          notes: finalNotes || null
+        };
+
+        // 日報データ
+        var repData = {
+          userId: userId,
+          date: date,
+          workTypeId: amTypeId,
+          workTypeIdPm: pmTypeId,
+          content: finalContent || '',
+          condition: el('f-condition').value || '普通',
+          mood: el('f-condition').value || '普通',
+          notes: finalContent || null
+        };
+
+        await Promise.all([
+          gas('upsertAttendance', attData),
+          gas('upsertDailyReport', repData)
+        ]);
+
+        window._tbCurNotesMeta = null;
+        window._tbCurContentMeta = null;
+
+        // 完了表示
+        SAVED_DATES[userId + '_' + date] = true;
+        if (!ATTENDANCE_CACHE[date]) ATTENDANCE_CACHE[date] = {};
+        ATTENDANCE_CACHE[date][String(userId)] = Object.assign({}, attData, { content: repData.content });
+        await renderUserList();
+        var user = USERS.find(function (u) { return String(u.id) === String(userId); });
+        el('done-msg').textContent = (user ? user.name : '') + ' の日報を保存しました';
+        hide('form-area');
+        show('pg-done');
+        window.scrollTo(0, 0);
+      } catch (e) {
+        alert('保存エラー: ' + (e.message || String(e)));
+      } finally {
+        btn.disabled = false; btn.textContent = '💾 出欠・日報を保存';
+      }
+    }
+
+    // ─── 次の利用者 ──────────────────────
+    el('btn-next').onclick = function () {
+      CURRENT_STATUS = '出席';
+      showMobileUserList();
+    };
+    document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+    let _lastTouchEndTablet = 0;
+    document.addEventListener('touchend', function (e) {
+      if (e.target && e.target.closest && e.target.closest('button, input, select, textarea, a, .status-opt, .user-item, .tb-staff-card')) {
+        return;
+      }
+      let now = (new Date()).getTime();
+      if (now - _lastTouchEndTablet <= 300) {
+        e.preventDefault();
+      }
+      _lastTouchEndTablet = now;
+    }, { passive: false });
+
+    // ══════════════════════════════════════════════════════════════════
+    // ☕ 珈琲HACCP タブレットシステム（衛生チェックカード＆焙煎ロット管理）
+    // ══════════════════════════════════════════════════════════════════
+
+    // Supabase JSONストレージ ヘルパー
+    async function getHaccpJson(key, defVal) {
+      try {
+        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
+        if (!sb && window.supabase && window.supabase.createClient) {
+          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        }
+        var r = await sb.from('設定').select('value').eq('key', key).limit(1);
+        if (r.data && r.data.length > 0 && r.data[0].value) {
+          return JSON.parse(r.data[0].value);
+        }
+      } catch (e) {
+        console.warn('getHaccpJson (' + key + '):', e);
+      }
+      return defVal;
+    }
+
+    async function saveHaccpJson(key, data) {
+      try {
+        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
+        if (!sb && window.supabase && window.supabase.createClient) {
+          sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        }
+        var valStr = JSON.stringify(data);
+        var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
+        if (chk.data && chk.data.length > 0) {
+          var ur = await sb.from('設定').update({ value: valStr }).eq('key', key);
+          if (ur.error) throw ur.error;
+        } else {
+          var ir = await sb.from('設定').insert([{ key: key, value: valStr }]);
+          if (ir.error) throw ir.error;
+        }
+        return true;
+      } catch (e) {
+        console.error('saveHaccpJson (' + key + '):', e);
+        throw e;
+      }
+    }
+
+    // ─── ビュー切り替え ─────────────────────────────────────
+    var _curTabletView = 'daily';
+    function switchTabletView(view) {
+      if (view === 'daily' && (!ME || ME.id === 'guest')) {
+        hide('pg-main');
+        el('pg-login').style.display = 'flex';
+        return;
+      }
+      _curTabletView = view;
+      var btnDaily = el('tb-tab-daily');
+      var btnHaccp = el('tb-tab-haccp');
+      var lyDaily = el('layout');
+      var lyHaccp = el('layout-haccp');
+
+      if (view === 'daily') {
+        if (btnDaily) btnDaily.classList.add('active');
+        if (btnHaccp) btnHaccp.classList.remove('active');
+        if (lyDaily) lyDaily.style.display = 'flex';
+        if (lyHaccp) lyHaccp.style.display = 'none';
+      } else {
+        if (btnDaily) btnDaily.classList.remove('active');
+        if (btnHaccp) btnHaccp.classList.add('active');
+        if (lyDaily) lyDaily.style.display = 'none';
+        if (lyHaccp) lyHaccp.style.display = 'block';
+        initHaccpView();
+      }
+    }
+
+    var _curHaccpSubTab = 'list';
+    var _haccpModalMode = null; // 'wizard' | 'roast' | null
+
+    function openHaccpWizardModal() {
+      _haccpModalMode = 'wizard';
+      var ov = el('haccp-modal-overlay');
+      if (ov) ov.classList.add('active');
+      var bW = el('btn-sub-wizard');
+      var bR = el('btn-sub-roast');
+      var bL = el('btn-sub-list');
+      if (bW) bW.classList.add('active');
+      if (bR) bR.classList.remove('active');
+      if (bL) bL.classList.remove('active');
+      renderHaccpCard();
+    }
+
+    async function openHaccpRoastModalTablet(batchId) {
+      _haccpModalMode = 'roast';
+      var ov = el('haccp-modal-overlay');
+      if (ov) ov.classList.add('active');
+      var bW = el('btn-sub-wizard');
+      var bR = el('btn-sub-roast');
+      var bL = el('btn-sub-list');
+      if (bW) bW.classList.remove('active');
+      if (bR) bR.classList.add('active');
+      if (bL) bL.classList.remove('active');
+
+      if (batchId) {
+        var list = await getHaccpJson('haccp_roast_batches', []);
+        var found = list.find(function (b) { return b.id === batchId; });
+        await initRoastWizard(found);
+      } else if (!_roastWizardState) {
+        await initRoastWizard();
+      }
+      renderHaccpRoastForm();
+    }
+
+    function closeHaccpModal() {
+      _haccpModalMode = null;
+      var ov = el('haccp-modal-overlay');
+      if (ov) ov.classList.remove('active');
+      var bW = el('btn-sub-wizard');
+      var bR = el('btn-sub-roast');
+      var bL = el('btn-sub-list');
+      if (bW) bW.classList.remove('active');
+      if (bR) bR.classList.remove('active');
+      if (bL) bL.classList.add('active');
+      renderHaccpTodayList();
+    }
+
+    function onHaccpBackdropClick(e) {
+      // 誤タップ防止：モーダル外をタップしても閉じない仕様
+    }
+
+    function switchHaccpSubTab(tab) {
+      if (tab === 'wizard') {
+        openHaccpWizardModal();
+      } else if (tab === 'roast') {
+        openHaccpRoastModalTablet();
+      } else {
+        closeHaccpModal();
+      }
+    }
+
+    function initHaccpView() {
+      renderHaccpTodayList();
+      var params = new URLSearchParams(window.location.search);
+      var openParam = params.get('open');
+      var idParam = params.get('id');
+      if (openParam === 'roast') {
+        openHaccpRoastModalTablet(idParam);
+      } else if (openParam === 'wizard') {
+        openHaccpWizardModal();
+      }
+    }
+
+    // ─── 1. 衛生チェック カードウィザード ────────────────────
+    var _haccpState = {
+      step: 0,
+      workerId: '',
+      workerName: '',
+      healthCheck: '良',
+      handWash: '良',
+      tableClean: '良',
+      pestForeign: '良',
+      areaSeparation: '良',
+      fireSafety: '良',
+      afterClean: '良',
+      notes: '',
+      staffName: ''
+    };
+
+    function resetHaccpWizard() {
+      _haccpState = {
+        step: 0,
+        workerId: '',
+        workerName: '',
+        healthCheck: '良',
+        handWash: '良',
+        tableClean: '良',
+        pestForeign: '良',
+        areaSeparation: '良',
+        fireSafety: '良',
+        afterClean: '良',
+        notes: '',
+        staffName: (ME && ME.name) ? ME.name : ''
+      };
+      renderHaccpCard();
+    }
+
+    var _haccpWorkerFilter = 'all';
+    function setHaccpWorkerFilter(f) {
+      _haccpWorkerFilter = f;
+      renderHaccpCard();
+    }
+
+    function selectHaccpWorker(uid, name, roleType) {
+      _haccpState.workerId = uid;
+      _haccpState.workerName = name;
+      _haccpState.workerRole = roleType || '利用者';
+      if (roleType === 'スタッフ') {
+        _haccpState.staffName = name;
+      }
+      _haccpState.step = 1;
+      renderHaccpCard();
+    }
+
+    function answerHaccpStep(itemKey, val) {
+      _haccpState[itemKey] = val;
+      _haccpState.step++;
+      renderHaccpCard();
+    }
+
+    function prevHaccpStep() {
+      if (_haccpState.step > 0) {
+        _haccpState.step--;
+        renderHaccpCard();
+      }
+    }
+
+    // カードの質問定義 (全6問 + 作業者選択 + 完了)
+    var HACCP_QUESTIONS = [
+      null, // step 0 は作業者選択
+      {
+        key: 'healthCheck',
+        num: 1,
+        icon: '🌡️',
+        title: '体調はどうですか？',
+        desc: '熱があったり、お腹が痛いところはありませんか？<br>手や指にキズ・手荒れはありませんか？',
+        yesText: '😊 元気・キズなし（良）',
+        noText: '😣 体調が悪い・キズあり'
+      },
+      {
+        key: 'handWash',
+        num: 2,
+        icon: '🧼',
+        title: '手は洗いましたか？',
+        desc: '石けんで指の間や爪、手首まで丁寧に洗って、<br>アルコール消毒をしっかりしましたか？',
+        yesText: '🧼 洗った・消毒した（良）',
+        noText: '❌ まだ洗っていない'
+      },
+      {
+        key: 'tableClean',
+        num: 3,
+        icon: '✨',
+        title: 'テーブルと道具は拭きましたか？',
+        desc: 'コーヒー専用テーブルと使う器具を、<br>きれいにアルコール清掃しましたか？',
+        yesText: '✨ キレイに拭いた（良）',
+        noText: '❌ まだ拭いていない'
+      },
+      {
+        key: 'pestForeign',
+        num: 4,
+        icon: '🔍',
+        title: 'ゴミや虫はいませんか？',
+        desc: 'テーブルや道具、生豆のまわりに、<br>ゴミ・ホコリ・虫などの異物はありませんか？',
+        yesText: '⭕ キレイ・問題なし（良）',
+        noText: '⚠️ ゴミや虫を見つけた'
+      },
+      {
+        key: 'areaSeparation',
+        num: 5,
+        icon: '☕',
+        title: '他の荷物は片付けましたか？',
+        desc: 'コーヒー専用テーブルに、<br>関係のない別の作業の物は置かれていませんか？',
+        yesText: '⭕ きれいに分けた（良）',
+        noText: '❌ 別の物が置いてある'
+      },
+      {
+        key: 'fireSafety',
+        num: 6,
+        icon: '🔥',
+        title: '機械や火の周りは安全ですか？',
+        desc: '焙煎機やコードの周りに燃えやすい物はなく、<br>安全に作業をスタートできますか？',
+        yesText: '⭕ 安全確認よし（良）',
+        noText: '⚠️ 心配なところがある'
+      }
+    ];
+
+    function renderHaccpCard() {
+      var box = el('haccp-modal-body') || el('haccp-card-box');
+      if (!box) return;
+
+      var step = _haccpState.step;
+      var totalSteps = 6;
+      var h = '';
+
+      // ─── ステップ 0: 作業者選択 ───
+      if (step === 0) {
+        h += '<div class="haccp-step-badge">ステップ 1 / 2 ： 作業者の選択</div>';
+        h += '<div class="haccp-icon">☕</div>';
+        h += '<div class="haccp-q-title">きょう作業する人はだれですか？</div>';
+        h += '<div class="haccp-q-desc">作業する人（利用者様 または スタッフ）の名前をタップしてください。</div>';
+
+        var activeUsers = (USERS || []).filter(function (u) { return String(u.status) !== '利用終了'; });
+        var activeStaff = (TB_STAFF_LIST || []).filter(function (s) { return isStaffActive(s); });
+
+        h += '<div style="display:flex;justify-content:center;gap:8px;margin:10px 0 14px;flex-wrap:wrap">';
+        h += '  <button type="button" class="haccp-filter-pill' + (_haccpWorkerFilter === 'all' ? ' active' : '') + '" onclick="setHaccpWorkerFilter(\'all\')">すべて (' + (activeUsers.length + activeStaff.length) + ')</button>';
+        h += '  <button type="button" class="haccp-filter-pill' + (_haccpWorkerFilter === 'users' ? ' active' : '') + '" onclick="setHaccpWorkerFilter(\'users\')">👥 利用者様 (' + activeUsers.length + ')</button>';
+        h += '  <button type="button" class="haccp-filter-pill' + (_haccpWorkerFilter === 'staff' ? ' active' : '') + '" onclick="setHaccpWorkerFilter(\'staff\')">👔 スタッフ (' + activeStaff.length + ')</button>';
+        h += '</div>';
+
+        h += '<div style="max-height:46vh;overflow-y:auto;padding:4px;width:100%;max-width:560px">';
+
+        if (_haccpWorkerFilter === 'all' || _haccpWorkerFilter === 'users') {
+          if (_haccpWorkerFilter === 'all') {
+            h += '<div style="font-size:13px;font-weight:700;color:var(--pri);margin:6px 0 8px;text-align:left;display:flex;align-items:center;gap:4px"><span>👥</span><span>利用者様</span></div>';
+          }
+          h += '<div class="haccp-user-grid">';
+          activeUsers.forEach(function (u) {
+            h += '<button type="button" class="haccp-user-btn" onclick="selectHaccpWorker(\'' + esc(u.id) + '\',\'' + esc(u.name) + '\',\'利用者\')">' + esc(u.name) + '</button>';
+          });
+          h += '</div>';
+        }
+
+        if (_haccpWorkerFilter === 'all' || _haccpWorkerFilter === 'staff') {
+          if (_haccpWorkerFilter === 'all') {
+            h += '<div style="font-size:13px;font-weight:700;color:#6f4e37;margin:16px 0 8px;text-align:left;display:flex;align-items:center;gap:4px"><span>👔</span><span>スタッフ</span></div>';
+          }
+          h += '<div class="haccp-user-grid">';
+          activeStaff.forEach(function (s) {
+            h += '<button type="button" class="haccp-user-btn haccp-staff-btn" onclick="selectHaccpWorker(\'' + esc(s.id) + '\',\'' + esc(s.name) + '\',\'スタッフ\')">' + esc(s.name) + '</button>';
+          });
+          h += '</div>';
+        }
+
+        h += '</div>';
+        h += '<div style="margin-top:14px;font-size:12px;color:var(--sub)">※生豆ハンドピック・焙煎・計量・粉砕・包装など、コーヒー作業を担当する方を選びます</div>';
+        box.innerHTML = h;
+        return;
+      }
+
+      // ─── ステップ 1〜6: 質問カード ───
+      if (step >= 1 && step <= 6) {
+        var q = HACCP_QUESTIONS[step];
+
+        // プログレスバー
+        h += '<div style="display:flex;justify-content:space-between;width:100%;align-items:center;margin-bottom:6px">';
+        h += '  <button type="button" onclick="prevHaccpStep()" style="background:none;border:1px solid var(--bdr);border-radius:12px;padding:4px 10px;font-size:12px;color:var(--sub);cursor:pointer">← 前へ</button>';
+        h += '  <div class="haccp-step-badge" style="margin-bottom:0">質問 ' + step + ' / ' + totalSteps + '</div>';
+        h += '  <div style="font-size:12px;font-weight:700;color:var(--pri)">作業者: ' + esc(_haccpState.workerName) + ' <span style="font-size:10px;color:var(--sub)">(' + esc(_haccpState.workerRole || '利用者') + ')</span></div>';
+        h += '</div>';
+
+        // ドットプログレス
+        h += '<div class="haccp-progress-bar">';
+        for (var i = 1; i <= totalSteps; i++) {
+          var cls = 'haccp-dot';
+          if (i < step) cls += ' passed';
+          else if (i === step) cls += ' active';
+          h += '<span class="' + cls + '"></span>';
+        }
+        h += '</div>';
+
+        // 質問内容
+        h += '<div class="haccp-icon">' + q.icon + '</div>';
+        h += '<div class="haccp-q-title">' + q.title + '</div>';
+        h += '<div class="haccp-q-desc">' + q.desc + '</div>';
+
+        // ボタン列
+        h += '<div class="haccp-btn-row">';
+        h += '  <button type="button" class="haccp-btn-yes" onclick="answerHaccpStep(\'' + q.key + '\',\'良\')">' + q.yesText + '</button>';
+        h += '  <button type="button" class="haccp-btn-no" onclick="answerHaccpStep(\'' + q.key + '\',\'不良\')">' + q.noText + '</button>';
+        h += '</div>';
+
+        box.innerHTML = h;
+        return;
+      }
+
+      // ─── ステップ 7: 完了確認・保存カード ───
+      if (step === 7) {
+        var hasDefect = (
+          _haccpState.healthCheck === '不良' ||
+          _haccpState.handWash === '不良' ||
+          _haccpState.tableClean === '不良' ||
+          _haccpState.pestForeign === '不良' ||
+          _haccpState.areaSeparation === '不良' ||
+          _haccpState.fireSafety === '不良'
+        );
+
+        var curStaff = _haccpState.staffName || (ME && ME.name) || '';
+
+        h += '<div style="display:flex;justify-content:flex-start;width:100%;margin-bottom:4px">';
+        h += '  <button type="button" onclick="prevHaccpStep()" style="background:none;border:1px solid var(--bdr);border-radius:12px;padding:4px 10px;font-size:12px;color:var(--sub);cursor:pointer">← 戻る</button>';
+        h += '</div>';
+
+        h += '<div class="haccp-icon">' + (hasDefect ? '⚠️' : '🎉') + '</div>';
+        h += '<div class="haccp-q-title">' + (hasDefect ? 'チェック完了（要確認事項あり）' : '衛生チェック完了！') + '</div>';
+        h += '<div class="haccp-q-desc">' +
+          esc(_haccpState.workerName) + ' さん、おつかれさまでした！<br>' +
+          (hasDefect ? '<span style="color:#c62828;font-weight:700">※不良と回答した項目があります。担当職員に確認してください。</span>' : 'きょうも安全においしいコーヒーを作りましょう！') +
+          '</div>';
+
+        // サマリー表示
+        h += '<div style="width:100%;max-width:480px;background:#f9f8f5;border:1.5px solid var(--bdr);border-radius:14px;padding:12px 16px;text-align:left;font-size:13px;margin-bottom:16px">';
+        h += '  <div style="font-weight:700;margin-bottom:6px;color:var(--pri);border-bottom:1px solid #eee;padding-bottom:4px">【入力結果の確認】</div>';
+        h += '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px">';
+        h += '    <div>体調手指: <b style="color:' + (_haccpState.healthCheck === '良' ? '#2e7d32' : '#c62828') + '">' + _haccpState.healthCheck + '</b></div>';
+        h += '    <div>手洗い消毒: <b style="color:' + (_haccpState.handWash === '良' ? '#2e7d32' : '#c62828') + '">' + _haccpState.handWash + '</b></div>';
+        h += '    <div>専用台器具: <b style="color:' + (_haccpState.tableClean === '良' ? '#2e7d32' : '#c62828') + '">' + _haccpState.tableClean + '</b></div>';
+        h += '    <div>害虫異物: <b style="color:' + (_haccpState.pestForeign === '良' ? '#2e7d32' : '#c62828') + '">' + _haccpState.pestForeign + '</b></div>';
+        h += '    <div>作業区分: <b style="color:' + (_haccpState.areaSeparation === '良' ? '#2e7d32' : '#c62828') + '">' + _haccpState.areaSeparation + '</b></div>';
+        h += '    <div>設備火気: <b style="color:' + (_haccpState.fireSafety === '良' ? '#2e7d32' : '#c62828') + '">' + _haccpState.fireSafety + '</b></div>';
+        h += '  </div>';
+
+        // 特記事項
+        h += '  <div style="margin-top:10px">';
+        h += '    <label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">特記事項・異常対応メモ（任意）:</label>';
+        h += '    <input type="text" id="haccp-wizard-notes" placeholder="異常内容や対応があれば入力" value="' + esc(_haccpState.notes) + '" style="width:100%;padding:6px 8px;border:1px solid var(--bdr);border-radius:6px;font-size:13px" onchange="_haccpState.notes=this.value">';
+        h += '  </div>';
+
+        // 職員確認
+        var activeStaff = (TB_STAFF_LIST || []).filter(function (s) { return isStaffActive(s); });
+        h += '  <div style="margin-top:8px">';
+        h += '    <label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">確認職員名:</label>';
+        h += '    <select id="haccp-wizard-staff" style="width:100%;padding:8px 10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff;font-weight:700" onchange="_haccpState.staffName=this.value">';
+        activeStaff.forEach(function (s) {
+          var sel = (s.name === curStaff || (!curStaff && s.name.indexOf('友田') >= 0)) ? ' selected' : '';
+          h += '<option value="' + esc(s.name) + '"' + sel + '>' + esc(s.name) + '</option>';
+        });
+        h += '    </select>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 保存ボタン
+        h += '<div style="width:100%;max-width:480px">';
+        h += '  <button type="button" id="btn-save-haccp-wizard" onclick="submitHaccpWizard()" style="width:100%;padding:16px;background:var(--pri);color:#fff;border:none;border-radius:16px;font-size:18px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(61,90,62,0.35)">💾 衛生記録を保存する</button>';
+        h += '</div>';
+
+        box.innerHTML = h;
+        return;
+      }
+    }
+
+    async function submitHaccpWizard() {
+      var btn = el('btn-save-haccp-wizard');
+      if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+
+      try {
+        var todayStr = today();
+        var ym = todayStr.slice(0, 7);
+        var key = 'haccp_hygiene_' + ym;
+
+        var notesEl = el('haccp-wizard-notes');
+        var staffEl = el('haccp-wizard-staff');
+        if (notesEl) _haccpState.notes = notesEl.value;
+        if (staffEl) _haccpState.staffName = staffEl.value;
+
+        var record = {
+          id: 'hh_' + Date.now() + Math.random().toString(36).substr(2, 4),
+          date: todayStr,
+          workerId: _haccpState.workerId,
+          workerName: _haccpState.workerName,
+          healthCheck: _haccpState.healthCheck,
+          handWash: _haccpState.handWash,
+          tableClean: _haccpState.tableClean,
+          pestForeign: _haccpState.pestForeign,
+          areaSeparation: _haccpState.areaSeparation,
+          fireSafety: _haccpState.fireSafety,
+          afterClean: _haccpState.afterClean || '良',
+          notes: _haccpState.notes || '',
+          staffName: _haccpState.staffName || (ME && ME.name) || '友田 篤賜',
+          createdAt: new Date().toISOString()
+        };
+
+        var list = await getHaccpJson(key, []);
+        list.unshift(record);
+        await saveHaccpJson(key, list);
+
+        // 成功演出
+        var box = el('haccp-modal-body') || el('haccp-card-box');
+        if (box) {
+          box.innerHTML = '<div class="haccp-icon">✨</div>' +
+            '<div class="haccp-q-title" style="color:var(--pri)">保存しました！</div>' +
+            '<div class="haccp-q-desc">' + esc(record.workerName) + ' さんの本日の衛生記録をSupabaseに安全に保存しました。</div>' +
+            '<div style="margin-top:20px;display:flex;gap:12px;width:100%;max-width:400px;justify-content:center">' +
+            '  <button type="button" class="haccp-btn-yes" onclick="resetHaccpWizard()" style="padding:14px;font-size:16px">👤 別の人のチェックを行う</button>' +
+            '  <button type="button" class="haccp-btn-no" onclick="closeHaccpModal()" style="padding:14px;font-size:15px">✕ 閉じて一覧を見る</button>' +
+            '</div>';
+        }
+      } catch (e) {
+        alert('保存エラー: ' + (e.message || String(e)));
+        if (btn) { btn.disabled = false; btn.textContent = '💾 衛生記録を保存する'; }
+      }
+    }
+
+    // ─── 2. 焙煎・出荷ロット記録 カードウィザード ─────────────
+    var _roastWizardState = null;
+
+    async function initRoastWizard(recordToEdit) {
+      var todayStr = today();
+      if (recordToEdit) {
+        _roastWizardState = Object.assign({}, recordToEdit, { step: 0 });
+      } else {
+        var t = new Date();
+        var yy = String(t.getFullYear()).slice(2);
+        var mm = String(t.getMonth() + 1).padStart(2, '0');
+        var dd = String(t.getDate()).padStart(2, '0');
+        var prefix = yy + mm + dd;
+
+        var batches = await getHaccpJson('haccp_roast_batches', []);
+        var todays = batches.filter(function (b) { return b.lotId && String(b.lotId).startsWith(prefix); });
+        var nextSeq = todays.length + 1;
+        var nextLot = prefix + '-' + String(nextSeq).padStart(2, '0');
+
+        _roastWizardState = {
+          step: 0,
+          id: 'hr_' + Date.now() + Math.random().toString(36).substr(2, 4),
+          lotId: nextLot,
+          beanOrigin: 'エチオピア イルガチェフェ',
+          workerName: (_haccpState && _haccpState.workerName) ? _haccpState.workerName : ((ME && ME.name && ME.id !== 'guest') ? ME.name : ''),
+          // ① 生豆受入
+          recvDate: todayStr,
+          supplierLot: 'ワタル',
+          recvKg: '5.0',
+          pkgStatus: '良',
+          defectCheck: '良',
+          // ② 焙煎製造
+          roastDate: todayStr,
+          inputG: '120',
+          outputG: '100',
+          yieldPct: '83.3%',
+          coolingCheck: '良',
+          roastDefect: '無',
+          // ③ 包装出荷
+          packDate: todayStr,
+          packType: '豆',
+          packCount: '10',
+          sealCheck: '良',
+          labelCheck: '良',
+          shipDate: '',
+          shipNotes: ''
+        };
+      }
+    }
+
+    function updateRoastYieldCalc() {
+      if (!_roastWizardState) return;
+      var inp = Number(_roastWizardState.inputG) || 0;
+      var out = Number(_roastWizardState.outputG) || 0;
+      if (inp > 0 && out > 0) {
+        var pct = Math.round((out / inp) * 1000) / 10;
+        _roastWizardState.yieldPct = pct + '%';
+      } else {
+        _roastWizardState.yieldPct = '';
+      }
+    }
+
+    function goRoastStep(n) {
+      if (_roastWizardState) {
+        _roastWizardState.step = n;
+        renderHaccpRoastForm();
+      }
+    }
+
+    function jumpRoastStage(n) {
+      goRoastStep(n);
+    }
+
+    function setRoastOrigin(org) {
+      if (_roastWizardState) {
+        _roastWizardState.beanOrigin = org;
+        var inp = el('hr-w-origin');
+        if (inp) inp.value = org;
+        renderHaccpRoastForm();
+      }
+    }
+
+    function setRoastInputG(v) {
+      if (_roastWizardState) {
+        _roastWizardState.inputG = v;
+        var inEl = el('inp-roast-in');
+        if (inEl) inEl.value = v;
+        renderRoastYieldLive();
+      }
+    }
+
+    function setRoastOutputG(v) {
+      if (_roastWizardState) {
+        _roastWizardState.outputG = v;
+        var outEl = el('inp-roast-out');
+        if (outEl) outEl.value = v;
+        renderRoastYieldLive();
+      }
+    }
+
+    function setRoastPackCount(v) {
+      if (_roastWizardState) {
+        _roastWizardState.packCount = v;
+        renderHaccpRoastForm();
+      }
+    }
+
+    function renderRoastYieldLive() {
+      var inEl = el('inp-roast-in');
+      var outEl = el('inp-roast-out');
+      if (inEl && _roastWizardState && document.activeElement === inEl) _roastWizardState.inputG = inEl.value;
+      if (outEl && _roastWizardState && document.activeElement === outEl) _roastWizardState.outputG = outEl.value;
+      updateRoastYieldCalc();
+
+      var box = el('box-roast-yield');
+      if (box && _roastWizardState) {
+        if (_roastWizardState.yieldPct) {
+          box.innerHTML = '<div class="roast-yield-badge"><span>🔥 歩留り:</span> <span style="font-size:22px;color:#c07830">' + esc(_roastWizardState.yieldPct) + '</span> <span style="font-size:12px;font-weight:400;color:var(--sub)">（適正: 80〜87%）</span></div>';
+        } else {
+          box.innerHTML = '<div style="font-size:12px;color:var(--sub);margin:8px 0">※重量を入力すると歩留り（%）が自動計算されます</div>';
+        }
+      }
+    }
+
+    async function reassignRoastLotId() {
+      var t = new Date();
+      var yy = String(t.getFullYear()).slice(2);
+      var mm = String(t.getMonth() + 1).padStart(2, '0');
+      var dd = String(t.getDate()).padStart(2, '0');
+      var prefix = yy + mm + dd;
+
+      var batches = await getHaccpJson('haccp_roast_batches', []);
+      var todays = batches.filter(function (b) { return b.lotId && String(b.lotId).startsWith(prefix); });
+      var nextSeq = todays.length + 1;
+      var nextLot = prefix + '-' + String(nextSeq).padStart(2, '0');
+      if (_roastWizardState) {
+        _roastWizardState.lotId = nextLot;
+        renderHaccpRoastForm();
+      }
+    }
+
+    async function loadExistingRoastLot(id) {
+      if (!id) {
+        await initRoastWizard();
+        renderHaccpRoastForm();
+        return;
+      }
+      var list = await getHaccpJson('haccp_roast_batches', []);
+      var found = list.find(function (b) { return b.id === id; });
+      if (found) {
+        await initRoastWizard(found);
+        renderHaccpRoastForm();
+      }
+    }
+
+    async function editHaccpRoastTablet(id) {
+      openHaccpRoastModalTablet(id);
+    }
+
+    async function submitHaccpRoast() {
+      var btn = el('btn-save-roast-wizard');
+      if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+      try {
+        updateRoastYieldCalc();
+        var record = Object.assign({}, _roastWizardState, {
+          recvKg: Number(_roastWizardState.recvKg) || 0,
+          inputG: Number(_roastWizardState.inputG) || 0,
+          outputG: Number(_roastWizardState.outputG) || 0,
+          packCount: Number(_roastWizardState.packCount) || 0,
+          updatedAt: new Date().toISOString()
+        });
+        delete record.step;
+
+        var list = await getHaccpJson('haccp_roast_batches', []);
+        var idx = list.findIndex(function (b) { return b.id === record.id || b.lotId === record.lotId; });
+        if (idx >= 0) {
+          list[idx] = Object.assign({}, list[idx], record);
+        } else {
+          list.unshift(record);
+        }
+        await saveHaccpJson('haccp_roast_batches', list);
+
+        _roastWizardState.step = 5;
+        renderHaccpRoastForm();
+      } catch (e) {
+        alert('保存エラー: ' + (e.message || String(e)));
+        if (btn) { btn.disabled = false; btn.textContent = '💾 ロット台帳を保存する'; }
+      }
+    }
+
+    async function renderHaccpRoastForm() {
+      var c = el('haccp-modal-body') || el('haccp-roast-container');
+      if (!c) return;
+
+      if (!_roastWizardState) {
+        await initRoastWizard();
+      }
+
+      var step = _roastWizardState.step;
+      var h = '';
+
+      // ステージ切り替えナビゲーション（タブ）
+      h += '<div class="roast-stage-tabs">';
+      var stages = [
+        { num: 0, icon: '☕', label: 'ロット・銘柄' },
+        { num: 1, icon: '📦', label: '①生豆受入' },
+        { num: 2, icon: '🔥', label: '②焙煎製造' },
+        { num: 3, icon: '🎁', label: '③包装出荷' },
+        { num: 4, icon: '📋', label: 'まとめ確認' }
+      ];
+      stages.forEach(function (st) {
+        var cls = 'roast-stage-btn';
+        if (st.num === step) cls += ' active';
+        else if (st.num < step) cls += ' passed';
+        h += '<button type="button" class="' + cls + '" onclick="jumpRoastStage(' + st.num + ')"><span>' + st.icon + '</span><span>' + st.label + '</span></button>';
+      });
+      h += '</div>';
+
+      h += '<div style="display:flex;flex-direction:column;align-items:center;width:100%;min-height:420px;justify-content:space-between">';
+
+      // ─── Step 0: ロット・銘柄 ───
+      if (step === 0) {
+        h += '<div class="haccp-step-badge">ステップ 1 / 4 ： ロット＆銘柄の選択</div>';
+        h += '<div class="haccp-icon">☕</div>';
+        h += '<div class="haccp-q-title">どの珈琲を焙煎・管理しますか？</div>';
+        h += '<div class="haccp-q-desc">製造ロットIDと生豆の銘柄・品種を選択してください。</div>';
+
+        // 既存ロットからの再開選択
+        h += '<div style="width:100%;max-width:500px;margin-bottom:14px;background:#fcfbf9;border:1px solid #e0d6cf;border-radius:12px;padding:8px 12px;display:flex;align-items:center;gap:8px;font-size:12px">';
+        h += '  <span style="font-weight:700;color:var(--sub);white-space:nowrap">既存ロットの続き:</span>';
+        h += '  <select id="sel-existing-lot" onchange="loadExistingRoastLot(this.value)" style="flex:1;padding:6px;border:1px solid #ccc;border-radius:6px;font-size:13px;background:#fff">';
+        h += '    <option value="">＋ 新規ロットを作成する</option>';
+        var allBatches = await getHaccpJson('haccp_roast_batches', []);
+        allBatches.slice(0, 15).forEach(function (b) {
+          var isCur = (_roastWizardState && b.lotId === _roastWizardState.lotId);
+          h += '  <option value="' + esc(b.id) + '"' + (isCur ? ' selected' : '') + '>' + esc(b.lotId) + ' : ' + esc(b.beanOrigin) + ' (' + (b.packCount ? b.packCount + '袋' : '未包装') + ')</option>';
+        });
+        h += '  </select>';
+        h += '</div>';
+
+        // ロットID入力＆自動採番
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--sub);margin-bottom:4px">製造ロットID（YYMMDD-連番）:</label>';
+        h += '  <div style="display:flex;gap:8px">';
+        h += '    <input type="text" value="' + esc(_roastWizardState.lotId) + '" oninput="_roastWizardState.lotId=this.value" style="flex:1;padding:12px;border:2px solid var(--bdr);border-radius:12px;font-size:18px;font-weight:800;background:#fff;color:#2e442f">';
+        h += '    <button type="button" class="bg" onclick="reassignRoastLotId()" style="padding:10px 14px;border-radius:12px;font-size:13px;font-weight:700;white-space:nowrap">🔄 再採番</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 産地・銘柄クイックピル
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--sub);margin-bottom:6px">産地・銘柄・品種（タップで選択）:</label>';
+        h += '  <div class="roast-pill-group">';
+        var origins = ['エチオピア イルガチェフェ', 'ブラジル ショコラ', 'コロンビア スプレモ', 'グアテマラ SHB', 'マンデリン G1', 'ひとつぎブレンド'];
+        origins.forEach(function (org) {
+          var isSel = (_roastWizardState.beanOrigin === org);
+          h += '<button type="button" class="roast-pill-btn' + (isSel ? ' selected' : '') + '" onclick="setRoastOrigin(\'' + esc(org) + '\')">' + esc(org) + '</button>';
+        });
+        h += '  </div>';
+        h += '  <input type="text" id="hr-w-origin" value="' + esc(_roastWizardState.beanOrigin) + '" placeholder="その他の銘柄・品種を入力" oninput="_roastWizardState.beanOrigin=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:10px;font-size:15px;background:#fff">';
+        h += '</div>';
+
+        // 担当者
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:20px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--sub);margin-bottom:4px">作業担当者名:</label>';
+        h += '  <input type="text" value="' + esc(_roastWizardState.workerName) + '" placeholder="担当者名（利用者またはスタッフ）" oninput="_roastWizardState.workerName=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:10px;font-size:14px;background:#fff">';
+        h += '</div>';
+
+        // 次へボタン
+        h += '<div class="haccp-btn-row">';
+        h += '  <button type="button" class="haccp-btn-yes" style="background:#6f4e37" onclick="goRoastStep(1)">次へ：① 生豆受入チェック ➔</button>';
+        h += '</div>';
+      }
+
+      // ─── Step 1: ① 生豆受入記録 ───
+      else if (step === 1) {
+        h += '<div class="haccp-step-badge">ステップ 2 / 4 ： ① 生豆受入記録</div>';
+        h += '<div class="haccp-icon">📦</div>';
+        h += '<div class="haccp-q-title">生豆の受入チェック</div>';
+        h += '<div class="haccp-q-desc">銘柄: <b>' + esc(_roastWizardState.beanOrigin) + '</b>（ロット: ' + esc(_roastWizardState.lotId) + '）</div>';
+
+        h += '<div style="width:100%;max-width:500px;text-align:left;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">';
+        h += '  <div><label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">受入日:</label><input type="date" value="' + esc(_roastWizardState.recvDate) + '" onchange="_roastWizardState.recvDate=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff"></div>';
+        h += '  <div><label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">受入量 (kg):</label><input type="number" step="0.1" value="' + esc(_roastWizardState.recvKg) + '" placeholder="例: 5.0" oninput="_roastWizardState.recvKg=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:16px;font-weight:700;background:#fff"></div>';
+        h += '</div>';
+
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">仕入先名 / 生豆袋ロット:</label>';
+        h += '  <input type="text" value="' + esc(_roastWizardState.supplierLot) + '" placeholder="例: ワタル / No.123" oninput="_roastWizardState.supplierLot=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff">';
+        h += '</div>';
+
+        // 包装・保管状態
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:6px">1. 包装・保管状態（袋の破れ・汚れなし）:</label>';
+        h += '  <div style="display:flex;gap:10px">';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.pkgStatus === '良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center" onclick="_roastWizardState.pkgStatus=\'良\';renderHaccpRoastForm()">✨ 清潔・密封よし（良）</button>';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.pkgStatus === '不良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center;color:#c62828" onclick="_roastWizardState.pkgStatus=\'不良\';renderHaccpRoastForm()">⚠️ 破れ・汚れあり（不良）</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // カビ・虫・異物判定
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:20px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:6px">2. カビ・虫・異物確認（生豆の外観）:</label>';
+        h += '  <div style="display:flex;gap:10px">';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.defectCheck === '良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center" onclick="_roastWizardState.defectCheck=\'良\';renderHaccpRoastForm()">⭕ キレイ・異物なし（良）</button>';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.defectCheck === '不良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center;color:#c62828" onclick="_roastWizardState.defectCheck=\'不良\';renderHaccpRoastForm()">⚠️ 要ピッキング（不良）</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 前後ボタン
+        h += '<div class="haccp-btn-row">';
+        h += '  <button type="button" class="haccp-btn-no" style="flex:0.6;font-size:15px" onclick="goRoastStep(0)">← 戻る</button>';
+        h += '  <button type="button" class="haccp-btn-yes" style="background:#6f4e37" onclick="goRoastStep(2)">次へ：② 焙煎製造 ➔</button>';
+        h += '</div>';
+        h += '<div style="margin-top:12px"><button type="button" onclick="submitHaccpRoast()" style="background:none;border:none;color:var(--pri);font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline">💾 受入までで台帳に保存する</button></div>';
+      }
+
+      // ─── Step 2: ② 焙煎製造記録 ───
+      else if (step === 2) {
+        updateRoastYieldCalc();
+        h += '<div class="haccp-step-badge">ステップ 3 / 4 ： ② 焙煎製造記録</div>';
+        h += '<div class="haccp-icon">🔥</div>';
+        h += '<div class="haccp-q-title">焙煎と歩留り（重さ）の記録</div>';
+        h += '<div class="haccp-q-desc">投入量と焙煎後の重量を入れると、歩留り（%）が自動計算されます！</div>';
+
+        // 焙煎日
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:12px">';
+        h += '  <label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">焙煎日:</label>';
+        h += '  <input type="date" value="' + esc(_roastWizardState.roastDate) + '" onchange="_roastWizardState.roastDate=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff">';
+        h += '</div>';
+
+        // 投入量 (g) & 焙煎後重量 (g)
+        h += '<div style="width:100%;max-width:500px;text-align:left;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px">';
+        h += '  <div>';
+        h += '    <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:3px">生豆投入量 (g):</label>';
+        h += '    <input type="number" id="inp-roast-in" value="' + esc(_roastWizardState.inputG) + '" placeholder="例: 1000" oninput="_roastWizardState.inputG=this.value;renderRoastYieldLive();" style="width:100%;padding:12px;border:2px solid var(--bdr);border-radius:10px;font-size:18px;font-weight:800;background:#fff">';
+        h += '    <div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap">';
+        h += '      <button type="button" class="bg" onclick="setRoastInputG(\'120\')" style="font-size:10px;padding:2px 6px">120g</button>';
+        h += '      <button type="button" class="bg" onclick="setRoastInputG(\'240\')" style="font-size:10px;padding:2px 6px">240g</button>';
+        h += '      <button type="button" class="bg" onclick="setRoastInputG(\'500\')" style="font-size:10px;padding:2px 6px">500g</button>';
+        h += '      <button type="button" class="bg" onclick="setRoastInputG(\'1000\')" style="font-size:10px;padding:2px 6px">1000g</button>';
+        h += '    </div>';
+        h += '  </div>';
+        h += '  <div>';
+        h += '    <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:3px">焙煎後重量 (g):</label>';
+        h += '    <input type="number" id="inp-roast-out" value="' + esc(_roastWizardState.outputG) + '" placeholder="例: 100" oninput="_roastWizardState.outputG=this.value;renderRoastYieldLive();" style="width:100%;padding:12px;border:2px solid var(--bdr);border-radius:10px;font-size:18px;font-weight:800;background:#fff">';
+        h += '    <div style="display:flex;gap:4px;margin-top:4px;flex-wrap:wrap">';
+        h += '      <button type="button" class="bg" onclick="setRoastOutputG(\'100\')" style="font-size:10px;padding:2px 6px">100g</button>';
+        h += '      <button type="button" class="bg" onclick="setRoastOutputG(\'200\')" style="font-size:10px;padding:2px 6px">200g</button>';
+        h += '      <button type="button" class="bg" onclick="setRoastOutputG(\'420\')" style="font-size:10px;padding:2px 6px">420g</button>';
+        h += '      <button type="button" class="bg" onclick="setRoastOutputG(\'840\')" style="font-size:10px;padding:2px 6px">840g</button>';
+        h += '    </div>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 歩留り表示バッジ
+        h += '<div id="box-roast-yield">';
+        if (_roastWizardState.yieldPct) {
+          h += '<div class="roast-yield-badge"><span>🔥 歩留り:</span> <span style="font-size:22px;color:#c07830">' + esc(_roastWizardState.yieldPct) + '</span> <span style="font-size:12px;font-weight:400;color:var(--sub)">（適正: 80〜87%）</span></div>';
+        } else {
+          h += '<div style="font-size:12px;color:var(--sub);margin:8px 0">※重量を入力すると歩留り（%）が自動計算されます</div>';
+        }
+        h += '</div>';
+
+        // 冷却確認
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:6px">1. 冷却確認（速やかな冷却・香気確認）:</label>';
+        h += '  <div style="display:flex;gap:10px">';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.coolingCheck === '良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center" onclick="_roastWizardState.coolingCheck=\'良\';renderHaccpRoastForm()">⭕ 適正冷却・香り良し（良）</button>';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.coolingCheck === '不良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center;color:#c62828" onclick="_roastWizardState.coolingCheck=\'不良\';renderHaccpRoastForm()">⚠️ 冷却不足・色ムラ（不良）</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 焙煎異常
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:20px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:6px">2. 焙煎異常の有無（焦げ・未煎等の有無）:</label>';
+        h += '  <div style="display:flex;gap:10px">';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.roastDefect === '無' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center" onclick="_roastWizardState.roastDefect=\'無\';renderHaccpRoastForm()">⭕ 異常なし・正常完了（無）</button>';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.roastDefect === '有' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center;color:#c62828" onclick="_roastWizardState.roastDefect=\'有\';renderHaccpRoastForm()">⚠️ 焦げ・未煎あり（有）</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 前後ボタン
+        h += '<div class="haccp-btn-row">';
+        h += '  <button type="button" class="haccp-btn-no" style="flex:0.6;font-size:15px" onclick="goRoastStep(1)">← 戻る</button>';
+        h += '  <button type="button" class="haccp-btn-yes" style="background:#6f4e37" onclick="goRoastStep(3)">次へ：③ 包装・出荷 ➔</button>';
+        h += '</div>';
+        h += '<div style="margin-top:12px"><button type="button" onclick="submitHaccpRoast()" style="background:none;border:none;color:var(--pri);font-size:12px;font-weight:700;cursor:pointer;text-decoration:underline">💾 焙煎までで台帳に保存する</button></div>';
+      }
+
+      // ─── Step 3: ③ 包装・出荷記録 ───
+      else if (step === 3) {
+        h += '<div class="haccp-step-badge">ステップ 4 / 4 ： ③ 包装・出荷記録</div>';
+        h += '<div class="haccp-icon">🎁</div>';
+        h += '<div class="haccp-q-title">袋詰め・包装・出荷の記録</div>';
+        h += '<div class="haccp-q-desc">包装形態や袋数、シーラーの密封をチェックしてください。</div>';
+
+        // 包装日
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:12px">';
+        h += '  <label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">包装日:</label>';
+        h += '  <input type="date" value="' + esc(_roastWizardState.packDate) + '" onchange="_roastWizardState.packDate=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff">';
+        h += '</div>';
+
+        // 形態（大きなボタン）
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:6px">1. 包装形態:</label>';
+        h += '  <div style="display:flex;gap:8px">';
+        var pTypes = [
+          { id: '豆', label: '🫘 豆 (ホール)' },
+          { id: '粉', label: '☕ 粉 (中挽き)' },
+          { id: 'ドリップバッグ', label: '📦 ドリップバッグ' }
+        ];
+        pTypes.forEach(function (pt) {
+          var isSel = (_roastWizardState.packType === pt.id);
+          h += '<button type="button" class="roast-pill-btn' + (isSel ? ' selected' : '') + '" style="flex:1;padding:12px 6px;font-size:14px;text-align:center" onclick="_roastWizardState.packType=\'' + pt.id + '\';renderHaccpRoastForm()">' + pt.label + '</button>';
+        });
+        h += '  </div>';
+        h += '</div>';
+
+        // 個数・袋数
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:4px">2. 個数・袋数 (パック):</label>';
+        h += '  <input type="number" value="' + esc(_roastWizardState.packCount) + '" placeholder="例: 10" oninput="_roastWizardState.packCount=this.value" style="width:100%;padding:12px;border:2px solid var(--bdr);border-radius:10px;font-size:18px;font-weight:800;background:#fff">';
+        h += '  <div style="display:flex;gap:6px;margin-top:4px">';
+        h += '    <button type="button" class="bg" onclick="setRoastPackCount(\'5\')" style="font-size:11px;padding:3px 8px">5袋</button>';
+        h += '    <button type="button" class="bg" onclick="setRoastPackCount(\'10\')" style="font-size:11px;padding:3px 8px">10袋</button>';
+        h += '    <button type="button" class="bg" onclick="setRoastPackCount(\'20\')" style="font-size:11px;padding:3px 8px">20袋</button>';
+        h += '    <button type="button" class="bg" onclick="setRoastPackCount(\'30\')" style="font-size:11px;padding:3px 8px">30袋</button>';
+        h += '    <button type="button" class="bg" onclick="setRoastPackCount(\'50\')" style="font-size:11px;padding:3px 8px">50袋</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 密閉度確認
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:6px">3. 密閉度確認（シーラー完全密封・漏れなし）:</label>';
+        h += '  <div style="display:flex;gap:10px">';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.sealCheck === '良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center" onclick="_roastWizardState.sealCheck=\'良\';renderHaccpRoastForm()">⭕ 完全密封よし（良）</button>';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.sealCheck === '不良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center;color:#c62828" onclick="_roastWizardState.sealCheck=\'不良\';renderHaccpRoastForm()">⚠️ シール不良（不良）</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // ラベル・賞味期限
+        h += '<div style="width:100%;max-width:500px;text-align:left;margin-bottom:14px">';
+        h += '  <label style="display:block;font-size:12px;font-weight:700;color:var(--pri);margin-bottom:6px">4. ラベル・賞味期限表示（適正印字・貼り付け）:</label>';
+        h += '  <div style="display:flex;gap:10px">';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.labelCheck === '良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center" onclick="_roastWizardState.labelCheck=\'良\';renderHaccpRoastForm()">⭕ 表示適正（良）</button>';
+        h += '    <button type="button" class="roast-pill-btn' + (_roastWizardState.labelCheck === '不良' ? ' selected' : '') + '" style="flex:1;padding:12px;font-size:15px;text-align:center;color:#c62828" onclick="_roastWizardState.labelCheck=\'不良\';renderHaccpRoastForm()">⚠️ 印字不備（不良）</button>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 出荷日・出荷先
+        h += '<div style="width:100%;max-width:500px;text-align:left;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:20px">';
+        h += '  <div><label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">保管・出荷日:</label><input type="date" value="' + esc(_roastWizardState.shipDate) + '" onchange="_roastWizardState.shipDate=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff"></div>';
+        h += '  <div><label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">出荷確認・備考:</label><input type="text" value="' + esc(_roastWizardState.shipNotes) + '" placeholder="例: 店頭販売" oninput="_roastWizardState.shipNotes=this.value" style="width:100%;padding:10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff"></div>';
+        h += '</div>';
+
+        // 前後ボタン
+        h += '<div class="haccp-btn-row">';
+        h += '  <button type="button" class="haccp-btn-no" style="flex:0.6;font-size:15px" onclick="goRoastStep(2)">← 戻る</button>';
+        h += '  <button type="button" class="haccp-btn-yes" style="background:#6f4e37" onclick="goRoastStep(4)">まとめ確認へ ➔</button>';
+        h += '</div>';
+      }
+
+      // ─── Step 4: まとめ確認 ＆ 保存 ───
+      else if (step === 4) {
+        updateRoastYieldCalc();
+        h += '<div class="haccp-step-badge">完了確認 ： ロット台帳の保存</div>';
+        h += '<div class="haccp-icon">📋</div>';
+        h += '<div class="haccp-q-title">ロット記録のまとめ確認</div>';
+        h += '<div class="haccp-q-desc">入力した内容を確認して、保存ボタンを押してください。</div>';
+
+        // サマリー表
+        h += '<div style="width:100%;max-width:520px;background:#faf8f5;border:1.5px solid #d7ccc8;border-radius:14px;padding:14px 16px;text-align:left;font-size:13px;margin-bottom:18px">';
+        h += '  <div style="font-weight:800;color:#4e342e;font-size:15px;margin-bottom:8px;border-bottom:1.5px solid #e0d6cf;padding-bottom:6px;display:flex;justify-content:space-between">';
+        h += '    <span>☕ ' + esc(_roastWizardState.lotId) + '</span>';
+        h += '    <span style="font-size:13px;color:var(--pri)">' + esc(_roastWizardState.beanOrigin) + '</span>';
+        h += '  </div>';
+
+        // ① 生豆受入サマリー
+        h += '  <div style="margin-bottom:8px">';
+        h += '    <div style="font-weight:700;color:var(--pri);font-size:12px;margin-bottom:2px">① 生豆受入記録</div>';
+        h += '    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;color:#444">';
+        h += '      <div>受入日: <b>' + (_roastWizardState.recvDate || '-') + '</b></div>';
+        h += '      <div>受入量: <b>' + (_roastWizardState.recvKg ? _roastWizardState.recvKg + ' kg' : '-') + '</b></div>';
+        h += '      <div>仕入先: <b>' + (_roastWizardState.supplierLot || '-') + '</b></div>';
+        h += '      <div>状態・異物: <b>' + _roastWizardState.pkgStatus + ' / ' + _roastWizardState.defectCheck + '</b></div>';
+        h += '    </div>';
+        h += '  </div>';
+
+        // ② 焙煎製造サマリー
+        h += '  <div style="margin-bottom:8px;border-top:1px dashed #e0d6cf;padding-top:6px">';
+        h += '    <div style="font-weight:700;color:var(--pri);font-size:12px;margin-bottom:2px">② 焙煎製造記録</div>';
+        h += '    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;color:#444">';
+        h += '      <div>焙煎日: <b>' + (_roastWizardState.roastDate || '-') + '</b></div>';
+        h += '      <div>歩留り: <b style="color:#c07830;font-size:13px">' + (_roastWizardState.yieldPct || '-') + '</b></div>';
+        h += '      <div>生豆投入: <b>' + (_roastWizardState.inputG ? _roastWizardState.inputG + ' g' : '-') + '</b></div>';
+        h += '      <div>焙煎後: <b>' + (_roastWizardState.outputG ? _roastWizardState.outputG + ' g' : '-') + '</b></div>';
+        h += '      <div>冷却・異常: <b>' + _roastWizardState.coolingCheck + ' / ' + _roastWizardState.roastDefect + '</b></div>';
+        h += '    </div>';
+        h += '  </div>';
+
+        // ③ 包装出荷サマリー
+        h += '  <div style="border-top:1px dashed #e0d6cf;padding-top:6px">';
+        h += '    <div style="font-weight:700;color:var(--pri);font-size:12px;margin-bottom:2px">③ 包装・出荷記録</div>';
+        h += '    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;color:#444">';
+        h += '      <div>包装日: <b>' + (_roastWizardState.packDate || '-') + '</b></div>';
+        h += '      <div>形態・個数: <b>' + _roastWizardState.packType + ' / ' + (_roastWizardState.packCount ? _roastWizardState.packCount + '袋' : '-') + '</b></div>';
+        h += '      <div>密封・ラベル: <b>' + _roastWizardState.sealCheck + ' / ' + _roastWizardState.labelCheck + '</b></div>';
+        h += '      <div>出荷日・先: <b>' + (_roastWizardState.shipDate || '-') + ' ' + (_roastWizardState.shipNotes || '') + '</b></div>';
+        h += '    </div>';
+        h += '  </div>';
+        h += '</div>';
+
+        // 特大保存ボタン
+        h += '<div style="width:100%;max-width:520px">';
+        h += '  <button type="button" id="btn-save-roast-wizard" onclick="submitHaccpRoast()" style="width:100%;padding:16px;background:#6f4e37;color:#fff;border:none;border-radius:16px;font-size:18px;font-weight:800;cursor:pointer;box-shadow:0 4px 16px rgba(111,78,55,0.35);margin-bottom:10px">💾 ロット台帳を保存する</button>';
+        h += '  <button type="button" class="bg" style="width:100%;padding:10px;font-size:14px" onclick="goRoastStep(3)">← 修正する</button>';
+        h += '</div>';
+      }
+
+      // ─── Step 5: 保存完了画面 ───
+      else if (step === 5) {
+        h += '<div class="haccp-icon">🎉</div>';
+        h += '<div class="haccp-q-title">ロット台帳に保存しました！</div>';
+        h += '<div class="haccp-q-desc">';
+        h += '  製造ロット <b>' + esc(_roastWizardState.lotId) + '</b>（' + esc(_roastWizardState.beanOrigin) + '）の記録が完了しました。<br>';
+        h += '  PC管理画面の台帳にもリアルタイムで反映されています。';
+        h += '</div>';
+
+        h += '<div style="display:flex;gap:12px;justify-content:center;margin-top:20px;flex-wrap:wrap">';
+        h += '  <button type="button" class="bp" onclick="initRoastWizard();renderHaccpRoastForm()" style="padding:14px 24px;font-size:16px;background:#6f4e37;border-color:#6f4e37;border-radius:14px">＋ 続けて新しいロットを記録</button>';
+        h += '  <button type="button" class="bg" onclick="closeHaccpModal()" style="padding:14px 24px;font-size:16px;border-radius:14px">✕ 閉じて本日の記録一覧を見る</button>';
+        h += '</div>';
+      }
+
+      h += '</div>';
+
+      c.innerHTML = h;
+      initJapaneseDateInputs();
+    }
+
+    // ─── 3. 本日の衛生記録一覧 ──────────────────────────────
+    async function renderHaccpTodayList() {
+      var c = el('haccp-list-container');
+      if (!c) return;
+      c.innerHTML = '<div style="text-align:center;padding:30px;color:var(--sub)">読み込み中...</div>';
+
+      var todayStr = today();
+      var ym = todayStr.slice(0, 7);
+      var dailyList = await getHaccpJson('haccp_hygiene_' + ym, []);
+      var todays = dailyList.filter(function (x) { return x.date === todayStr; });
+
+      var roastList = await getHaccpJson('haccp_roast_batches', []);
+      var todaysRoast = roastList.filter(function (x) { return x.roastDate === todayStr || x.recvDate === todayStr; });
+
+      var h = '';
+
+      // 本日の衛生チェック
+      h += '<div class="card" style="padding:20px;margin-bottom:16px">';
+      h += '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">';
+      h += '    <h3 style="font-size:16px;font-weight:700;color:var(--pri)">🧼 本日の衛生チェック記録（' + todayStr + '）</h3>';
+      h += '    <button type="button" class="bp" onclick="resetHaccpWizard();openHaccpWizardModal()" style="font-size:12px;padding:6px 14px">＋ 新しくチェックする</button>';
+      h += '  </div>';
+
+      if (todays.length === 0) {
+        h += '<div style="text-align:center;padding:30px;color:var(--sub);background:#fbf9f6;border-radius:10px">本日の衛生チェック記録はまだありません。</div>';
+      } else {
+        h += '<div style="display:flex;flex-direction:column;gap:10px">';
+        todays.forEach(function (r) {
+          h += '<div style="border:1.5px solid var(--bdr);border-radius:12px;padding:12px 16px;background:#fff;display:flex;justify-content:space-between;align-items:center">';
+          h += '  <div>';
+          h += '    <div style="display:flex;align-items:center;gap:8px">';
+          h += '      <span style="font-size:16px;font-weight:800;color:var(--pri)">' + esc(r.workerName) + '</span>';
+          h += '      <span style="font-size:11px;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;font-weight:700">全項目 OK</span>';
+          h += '    </div>';
+          h += '    <div style="font-size:12px;color:var(--sub);margin-top:4px">';
+          h += '      確認職員: <b>' + esc(r.staffName) + '</b>' + (r.notes ? ' / 備考: ' + esc(r.notes) : '');
+          h += '    </div>';
+          h += '  </div>';
+          h += '  <button type="button" onclick="deleteHaccpRecord(\'' + r.id + '\',\'' + r.date + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;padding:6px">✕ 削除</button>';
+          h += '</div>';
+        });
+        h += '</div>';
+      }
+      h += '</div>';
+
+      // 本日の焙煎ロット
+      h += '<div class="card" style="padding:20px;">';
+      h += '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">';
+      h += '    <h3 style="font-size:16px;font-weight:700;color:var(--pri)">☕ 本日の焙煎・出荷ロット（' + todayStr + '）</h3>';
+      h += '    <button type="button" class="bp" onclick="initRoastWizard();openHaccpRoastModalTablet()" style="font-size:12px;padding:6px 14px;background:#6f4e37;border-color:#6f4e37">＋ ロット追加</button>';
+      h += '  </div>';
+
+      if (todaysRoast.length === 0) {
+        h += '<div style="text-align:center;padding:30px;color:var(--sub);background:#fbf9f6;border-radius:10px">本日の焙煎・出荷ロット記録はありません。</div>';
+      } else {
+        h += '<div style="display:flex;flex-direction:column;gap:10px">';
+        todaysRoast.forEach(function (b) {
+          h += '<div style="border:1.5px solid var(--bdr);border-radius:12px;padding:12px 16px;background:#fff;display:flex;justify-content:space-between;align-items:center">';
+          h += '  <div>';
+          h += '    <div style="display:flex;align-items:center;gap:8px">';
+          h += '      <span style="font-size:15px;font-weight:800;color:var(--pri)">ロット: ' + esc(b.lotId) + '</span>';
+          h += '      <span style="font-size:13px;font-weight:700">' + esc(b.beanOrigin) + '</span>';
+          h += '    </div>';
+          h += '    <div style="font-size:12px;color:var(--sub);margin-top:4px">';
+          h += '      投入: ' + (b.inputG || 0) + 'g → 焙煎後: ' + (b.outputG || 0) + 'g（歩留: <b>' + (b.yieldPct || '-') + '</b>） / 包装: ' + (b.packType || '-') + ' ' + (b.packCount || 0) + '個';
+          h += '    </div>';
+          h += '  </div>';
+          h += '  <div style="display:flex;gap:6px;align-items:center">';
+          h += '    <button type="button" onclick="openHaccpRoastModalTablet(\'' + b.id + '\')" style="background:#efebe9;border:1px solid #8d6e63;color:#4e342e;cursor:pointer;font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px">✏️ 編集/続き</button>';
+          h += '    <button type="button" onclick="deleteHaccpRoastBatch(\'' + b.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;padding:6px">✕ 削除</button>';
+          h += '  </div>';
+          h += '</div>';
+        });
+        h += '</div>';
+      }
+      h += '</div>';
+
+      c.innerHTML = h;
+      initJapaneseDateInputs();
+    }
+
+    async function deleteHaccpRecord(id, date) {
+      if (!confirm('この衛生記録を削除してもよろしいですか？')) return;
+      try {
+        var ym = date.slice(0, 7);
+        var key = 'haccp_hygiene_' + ym;
+        var list = await getHaccpJson(key, []);
+        list = list.filter(function (x) { return x.id !== id; });
+        await saveHaccpJson(key, list);
+        renderHaccpTodayList();
+      } catch (e) {
+        alert('削除エラー: ' + (e.message || String(e)));
+      }
+    }
+
+    async function deleteHaccpRoastBatch(id) {
+      if (!confirm('このロット台帳記録を削除してもよろしいですか？')) return;
+      try {
+        var key = 'haccp_roast_batches';
+        var list = await getHaccpJson(key, []);
+        list = list.filter(function (x) { return x.id !== id; });
+        await saveHaccpJson(key, list);
+        renderHaccpTodayList();
+      } catch (e) {
+        alert('削除エラー: ' + (e.message || String(e)));
+      }
+    }
+  </script>
+</body>
+
+</html>

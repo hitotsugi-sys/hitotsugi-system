@@ -1,0 +1,3924 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>📊 売上管理システム</title>
+  <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
+  <link rel="apple-touch-icon" href="favicon-kuma.jpg">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+  <style>
+    * {
+      touch-action: manipulation;
+    }
+
+    body {
+      background-color: #f1f5f9;
+      font-family: sans-serif;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      touch-action: manipulation;
+    }
+
+    .tab-active {
+      border-bottom: 3px solid #3b82f6;
+      color: #3b82f6;
+      font-weight: bold;
+    }
+
+    .card {
+      background: white;
+      border-radius: 12px;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+    }
+
+    .loading-overlay {
+      background: rgba(255, 255, 255, 0.8);
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .regi-container .denom-label {
+      font-size: 0.95rem;
+      font-weight: 800;
+      color: #334155;
+      min-width: 70px;
+      text-align: right;
+      letter-spacing: -0.02em;
+    }
+
+    .regi-container .input-box {
+      border: 2px solid #cbd5e1;
+      border-radius: 8px;
+      text-align: center;
+      font-family: monospace;
+      font-size: 1.1rem;
+      font-weight: 800;
+      width: 80px;
+      height: 44px;
+      padding: 0 4px;
+      background: #fff;
+      color: #0f172a;
+      outline: none;
+      transition: border-color 0.15s;
+      touch-action: manipulation;
+    }
+
+    .regi-container .input-box:focus {
+      border-color: #3b82f6;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    }
+
+    .regi-container .step-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      font-weight: 900;
+      cursor: pointer;
+      border: none;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    .regi-container .step-btn:active {
+      transform: scale(0.92);
+    }
+
+    .regi-container .step-btn-minus {
+      color: #dc2626;
+      background: #fee2e2;
+    }
+
+    .regi-container .step-btn-minus:hover {
+      background: #fca5a5;
+    }
+
+    .regi-container .step-btn-plus {
+      color: #2563eb;
+      background: #dbeafe;
+    }
+
+    .regi-container .step-btn-plus:hover {
+      background: #bfdbfe;
+    }
+
+    /* レジ締め金種コンテナ（PC用ベース設定：左列=10,000〜100、右列=50〜1の完全2列配置） */
+    #denom-container {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-auto-flow: column;
+      grid-template-rows: repeat(5, auto);
+      gap: 8px 24px;
+    }
+
+    /* レジ締め・明細管理 タブレット・レスポンシブ最適化 (1200px以下) */
+    @media (max-width: 1200px) {
+      #content-regi {
+        flex-direction: column !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        padding: 12px 12px 90px 12px !important;
+        gap: 16px !important;
+        height: 100% !important;
+        max-height: 100% !important;
+      }
+
+      #content-regi>div {
+        width: 100% !important;
+        flex: none !important;
+      }
+    }
+
+    @media (max-width: 1024px) {
+      nav {
+        overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch;
+        white-space: nowrap !important;
+        display: flex !important;
+        justify-content: flex-start !important;
+        scrollbar-width: none;
+      }
+
+      nav::-webkit-scrollbar {
+        display: none;
+      }
+
+      nav button {
+        flex: 0 0 auto !important;
+        padding: 12px 18px !important;
+        font-size: 14px !important;
+        white-space: nowrap !important;
+      }
+
+      #denom-container {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        grid-auto-flow: column !important;
+        grid-template-rows: repeat(5, auto) !important;
+        max-height: none !important;
+        overflow-y: visible !important;
+        gap: 8px 16px !important;
+      }
+
+      #content-detail {
+        padding: 10px !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        height: 100% !important;
+        max-height: 100% !important;
+      }
+
+      .summary-detail-table {
+        table-layout: auto !important;
+        min-width: 920px;
+      }
+
+      .pettycash-table,
+      .savings-table {
+        table-layout: auto !important;
+        min-width: 760px;
+      }
+
+      .creditcard-table {
+        table-layout: auto !important;
+        min-width: 960px;
+      }
+
+      #content-savings>.no-print,
+      #content-pettycash>.no-print,
+      #content-creditcard>.no-print {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+      }
+
+      #content-savings,
+      #content-pettycash,
+      #content-creditcard {
+        height: 100% !important;
+        max-height: 100% !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+      }
+    }
+
+    @media (max-width: 768px) {
+      #denom-container {
+        grid-template-columns: 1fr !important;
+        grid-auto-flow: row !important;
+        grid-template-rows: none !important;
+        gap: 6px !important;
+      }
+    }
+
+    /* スマホ表示最適化（640px以下：1列並び・文字あふれ防止・タッチ操作性維持） */
+    @media (max-width: 640px) {
+      header {
+        padding: 8px 12px !important;
+      }
+
+      header h1 {
+        font-size: 1rem !important;
+      }
+
+      #denom-container {
+        grid-template-columns: 1fr !important;
+        grid-auto-flow: row !important;
+        grid-template-rows: none !important;
+        gap: 6px !important;
+      }
+
+      #content-regi {
+        padding: 8px 8px 90px 8px !important;
+        gap: 12px !important;
+      }
+
+      .denom-row {
+        padding: 6px 8px !important;
+      }
+
+      .regi-container .denom-label {
+        font-size: 0.88rem !important;
+        min-width: 58px !important;
+        white-space: nowrap !important;
+        flex-shrink: 0 !important;
+      }
+
+      .denom-controls {
+        gap: 4px !important;
+      }
+
+      .roll-select {
+        width: 48px !important;
+        height: 36px !important;
+        font-size: 11px !important;
+        padding: 0 2px !important;
+        flex-shrink: 0 !important;
+      }
+
+      .roll-spacer {
+        width: 48px !important;
+        height: 36px !important;
+        flex-shrink: 0 !important;
+      }
+
+      .regi-container .step-btn {
+        width: 36px !important;
+        height: 36px !important;
+        font-size: 1.2rem !important;
+        border-radius: 8px !important;
+        flex-shrink: 0 !important;
+      }
+
+      .regi-container .input-box {
+        width: 56px !important;
+        height: 36px !important;
+        font-size: 1rem !important;
+        padding: 0 2px !important;
+        border-radius: 6px !important;
+        flex-shrink: 0 !important;
+      }
+
+      .top-back-btn {
+        padding: 8px 16px !important;
+        font-size: 12px !important;
+        bottom: 12px !important;
+        right: 12px !important;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2) !important;
+      }
+    }
+
+    /* 極小画面（380px以下） */
+    @media (max-width: 380px) {
+      .regi-container .denom-label {
+        font-size: 0.82rem !important;
+        min-width: 52px !important;
+      }
+
+      .roll-select,
+      .roll-spacer {
+        width: 42px !important;
+      }
+
+      .regi-container .step-btn {
+        width: 32px !important;
+        height: 32px !important;
+        font-size: 1.1rem !important;
+      }
+
+      .regi-container .input-box {
+        width: 48px !important;
+        height: 32px !important;
+        font-size: 0.95rem !important;
+      }
+    }
+
+    #notification {
+      display: none;
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      z-index: 1000;
+      min-width: 250px;
+    }
+
+    details summary::-webkit-details-marker {
+      display: none;
+    }
+
+    /* 明細テーブル */
+
+    /* 印刷用スタイル */
+    .no-print {}
+
+    .print-only {
+      display: none !important;
+    }
+
+    @media print {
+      body {
+        background: white !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+
+      header,
+      nav,
+      .no-print,
+      .loading-overlay,
+      #content-summary,
+      #content-regi,
+      #content-detail,
+      #content-config,
+      #content-pettycash,
+      .edit-modal-overlay,
+      #savings-add-modal {
+        display: none !important;
+      }
+
+      main {
+        overflow: visible !important;
+        height: auto !important;
+      }
+
+      #content-savings {
+        display: flex !important;
+        overflow: visible !important;
+        height: auto !important;
+        padding: 0 !important;
+      }
+
+      #content-savings>div:last-child {
+        overflow: visible !important;
+        height: auto !important;
+        box-shadow: none !important;
+        border: none !important;
+      }
+
+      .print-only {
+        display: block !important;
+      }
+
+      .detail-table {
+        font-size: 8pt;
+      }
+
+      .detail-table th {
+        background: #333 !important;
+        color: white !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        padding: 3px 6px;
+        font-size: 7pt;
+      }
+
+      .detail-table td {
+        padding: 2px 6px;
+        border-bottom: 1px solid #ccc;
+        font-size: 8pt;
+        line-height: 1.3;
+      }
+
+      .detail-table tr.carryover-row td {
+        background: #e8f4f8 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        border-top: 1.5px solid #666;
+        border-bottom: 1.5px solid #666;
+      }
+
+      .detail-table tr.withdrawal-row td {
+        background: #fff0f0 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      @page {
+        size: A4 portrait;
+        margin: 8mm 10mm;
+      }
+    }
+
+    .detail-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      table-layout: auto;
+    }
+
+    .detail-table th {
+      background: #1e293b;
+      color: white;
+      padding: 10px 12px;
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    .detail-table th.text-right {
+      text-align: center !important;
+    }
+
+    .detail-table td.text-right {
+      text-align: right !important;
+    }
+
+    .detail-table th,
+    .detail-table td {
+      border-right: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    .detail-table th {
+      border-right: 1px solid rgba(255, 255, 255, 0.15);
+    }
+
+    .detail-table th:last-child,
+    .detail-table td:last-child {
+      border-right: none;
+    }
+
+    .detail-table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      white-space: nowrap;
+      color: #334155;
+      min-width: 60px;
+    }
+
+    .detail-table th:nth-child(7),
+    .detail-table td:nth-child(7) {
+      min-width: 80px;
+    }
+
+    .detail-table th:nth-child(8),
+    .detail-table td:nth-child(8),
+    .detail-table th:nth-child(9),
+    .detail-table td:nth-child(9) {
+      min-width: 75px;
+    }
+
+    .detail-table tr:hover td {
+      background: #f8fafc;
+    }
+
+    .detail-table tr.free-row td {
+      background: #fff7ed;
+    }
+
+    .detail-table tr.disc-row td {
+      background: #fefce8;
+    }
+
+    .detail-table tr.void-row td {
+      background: #f8fafc;
+      color: #94a3b8;
+      text-decoration: line-through;
+      opacity: 0.6;
+    }
+
+    .detail-table tr.carryover-row td {
+      background: #f0f9ff;
+      font-weight: 700;
+      color: #0369a1;
+      border-top: 2px solid #7dd3fc;
+      border-bottom: 2px solid #7dd3fc;
+    }
+
+    .detail-table tr.deposit-row td {}
+
+    .detail-table tr.withdrawal-row td {
+      background: #fef2f2;
+    }
+
+    /* 小口現金テーブル：列の重なりを防ぐため auto レイアウト＋最小幅を確保 */
+    .pettycash-table {
+      table-layout: auto;
+      min-width: 760px;
+    }
+
+    .pettycash-table th:nth-child(1),
+    .pettycash-table td:nth-child(1) {
+      width: 150px;
+      min-width: 145px;
+      white-space: nowrap;
+    }
+
+    .pettycash-table th:nth-child(2),
+    .pettycash-table td:nth-child(2) {
+      width: 75px;
+      min-width: 70px;
+      white-space: nowrap;
+    }
+
+    .pettycash-table th:nth-child(3),
+    .pettycash-table td:nth-child(3) {
+      width: 120px;
+      min-width: 105px;
+      white-space: nowrap;
+    }
+
+    .pettycash-table th:nth-child(4),
+    .pettycash-table td:nth-child(4) {
+      min-width: 180px;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .pettycash-table th:nth-child(5),
+    .pettycash-table td:nth-child(5),
+    .pettycash-table th:nth-child(6),
+    .pettycash-table td:nth-child(6),
+    .pettycash-table th:nth-child(7),
+    .pettycash-table td:nth-child(7) {
+      width: 115px;
+      min-width: 100px;
+      white-space: nowrap;
+    }
+
+    /* ガソリンカードテーブル：列幅と最小幅を専用定義して日付被りを完全防止 */
+    .creditcard-table {
+      table-layout: auto;
+      min-width: 960px;
+    }
+
+    .creditcard-table th:nth-child(1),
+    .creditcard-table td:nth-child(1) {
+      width: 52px;
+      min-width: 52px;
+      white-space: nowrap;
+    }
+
+    .creditcard-table th:nth-child(2),
+    .creditcard-table td:nth-child(2) {
+      width: 150px;
+      min-width: 145px;
+      white-space: nowrap;
+    }
+
+    .creditcard-table th:nth-child(3),
+    .creditcard-table td:nth-child(3) {
+      width: 120px;
+      min-width: 115px;
+      white-space: nowrap;
+    }
+
+    .creditcard-table th:nth-child(4),
+    .creditcard-table td:nth-child(4) {
+      width: 100px;
+      min-width: 95px;
+      white-space: nowrap;
+    }
+
+    .creditcard-table th:nth-child(5),
+    .creditcard-table td:nth-child(5) {
+      min-width: 150px;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .creditcard-table th:nth-child(6),
+    .creditcard-table td:nth-child(6) {
+      width: 90px;
+      min-width: 85px;
+      white-space: nowrap;
+    }
+
+    .creditcard-table th:nth-child(7),
+    .creditcard-table td:nth-child(7) {
+      width: 115px;
+      min-width: 105px;
+      white-space: nowrap;
+    }
+
+    .creditcard-table th:nth-child(8),
+    .creditcard-table td:nth-child(8) {
+      min-width: 160px;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .creditcard-table th:nth-child(9),
+    .creditcard-table td:nth-child(9) {
+      width: 115px;
+      min-width: 105px;
+      white-space: nowrap;
+    }
+
+    /* 明細管理テーブル：列の重なりを防ぐため auto レイアウト＋最小幅を確保 */
+    .summary-detail-table {
+      table-layout: auto;
+      min-width: 920px;
+    }
+
+    .summary-detail-table th:nth-child(1),
+    .summary-detail-table td:nth-child(1) {
+      min-width: 110px;
+      white-space: nowrap;
+    }
+
+    .summary-detail-table th:nth-child(2),
+    .summary-detail-table td:nth-child(2) {
+      min-width: 140px;
+      white-space: nowrap;
+    }
+
+    .summary-detail-table th:nth-child(3),
+    .summary-detail-table td:nth-child(3) {
+      min-width: 70px;
+      white-space: nowrap;
+    }
+
+    .summary-detail-table th:nth-child(4),
+    .summary-detail-table td:nth-child(4) {
+      min-width: 160px;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .summary-detail-table th:nth-child(5),
+    .summary-detail-table td:nth-child(5),
+    .summary-detail-table th:nth-child(6),
+    .summary-detail-table td:nth-child(6),
+    .summary-detail-table th:nth-child(7),
+    .summary-detail-table td:nth-child(7),
+    .summary-detail-table th:nth-child(8),
+    .summary-detail-table td:nth-child(8),
+    .summary-detail-table th:nth-child(9),
+    .summary-detail-table td:nth-child(9),
+    .summary-detail-table th:nth-child(10),
+    .summary-detail-table td:nth-child(10) {
+      white-space: nowrap;
+    }
+
+    .summary-detail-table th:nth-child(11),
+    .summary-detail-table td:nth-child(11) {
+      min-width: 110px;
+      white-space: nowrap;
+    }
+
+    /* 積立金管理テーブル：列の重なりを防ぐため auto レイアウト＋最小幅を確保 */
+    .savings-table {
+      table-layout: auto;
+      min-width: 760px;
+    }
+
+    .savings-table th:nth-child(1),
+    .savings-table td:nth-child(1) {
+      width: 150px;
+      min-width: 145px;
+      white-space: nowrap;
+    }
+
+    .savings-table th:nth-child(2),
+    .savings-table td:nth-child(2) {
+      min-width: 130px;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .savings-table th:nth-child(3),
+    .savings-table td:nth-child(3) {
+      min-width: 180px;
+      white-space: normal;
+      word-break: break-word;
+    }
+
+    .savings-table th:nth-child(4),
+    .savings-table td:nth-child(4),
+    .savings-table th:nth-child(5),
+    .savings-table td:nth-child(5),
+    .savings-table th:nth-child(6),
+    .savings-table td:nth-child(6) {
+      width: 130px;
+      min-width: 115px;
+      white-space: nowrap;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+
+    .badge-normal {
+      background: #dbeafe;
+      color: #1e40af;
+    }
+
+    .badge-free {
+      background: #fed7aa;
+      color: #9a3412;
+    }
+
+    .badge-disc {
+      background: #fef08a;
+      color: #854d0e;
+    }
+
+    .badge-void {
+      background: #f1f5f9;
+      color: #94a3b8;
+    }
+
+    /* 操作ボタン */
+    .btn-edit {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1d4ed8;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .btn-void {
+      background: #fff1f2;
+      border: 1px solid #fecdd3;
+      color: #be123c;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      margin-left: 4px;
+    }
+
+    .btn-edit:hover {
+      background: #dbeafe;
+    }
+
+    .btn-void:hover {
+      background: #ffe4e6;
+    }
+
+    /* 編集モーダル */
+    .edit-modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    .edit-modal-overlay.show {
+      display: flex;
+    }
+
+    .edit-modal {
+      background: white;
+      border-radius: 16px;
+      padding: 24px;
+      width: 90vw;
+      max-width: 500px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.2);
+      margin: auto;
+      max-height: calc(100vh - 32px);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .edit-modal h3 {
+      font-size: 1rem;
+      font-weight: 800;
+      color: #1e293b;
+      margin-bottom: 16px;
+    }
+
+    .edit-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      margin-bottom: 12px;
+      min-width: 0;
+    }
+
+    .edit-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #64748b;
+    }
+
+    .edit-input {
+      width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+      border: 2px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.9rem;
+      color: #1e293b;
+      outline: none;
+    }
+
+    .edit-input:focus {
+      border-color: #3b82f6;
+    }
+
+    .edit-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .btn-save-edit {
+      flex: 1;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 12px;
+      font-weight: 800;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+
+    .btn-cancel-edit {
+      background: #f1f5f9;
+      color: #64748b;
+      border: none;
+      border-radius: 10px;
+      padding: 12px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+
+    /* 日付ピッカー */
+    #detail-date-input {
+      border: 2px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #334155;
+      outline: none;
+      cursor: pointer;
+      background: white;
+    }
+
+    #detail-date-input:focus {
+      border-color: #3b82f6;
+    }
+
+    /* Windows・iPad Safari どちらでも文字が重ならず曜日付きで正しく表示するカスタム日付ラッパー */
+    .jp-date-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #ffffff;
+      border: 2px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 6px 12px;
+      color: #334155;
+      font-size: 0.9rem;
+      font-weight: 700;
+      line-height: 1.4;
+      cursor: pointer;
+      max-width: 100%;
+      box-sizing: border-box;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .jp-date-wrap:focus-within {
+      border-color: #3b82f6 !important;
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    }
+
+    .jp-date-wrap.w-full {
+      display: flex;
+      width: 100%;
+    }
+
+    .jp-date-wrap.jp-date-wrap--regi {
+      border: 2px solid #93c5fd;
+      border-radius: 0.75rem;
+      padding: 0.375rem 0.75rem;
+      font-size: 1rem;
+      font-weight: 700;
+      color: #334155;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+    }
+
+    @media (min-width: 768px) {
+      .jp-date-wrap.jp-date-wrap--regi {
+        font-size: 1.125rem;
+      }
+    }
+
+    .jp-date-wrap.jp-date-wrap--detail {
+      border: 2px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: #334155;
+    }
+
+    .jp-date-overlay {
+      white-space: nowrap;
+      user-select: none;
+      pointer-events: none;
+      flex: 1 1 auto;
+      min-width: 0;
+      text-align: left;
+    }
+
+    .jp-date-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: #64748b;
+      pointer-events: none;
+    }
+
+    input[type="date"].jp-date-enhanced {
+      position: absolute !important;
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      min-width: 0 !important;
+      margin: 0 !important;
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      opacity: 0 !important;
+      cursor: pointer !important;
+      z-index: 2;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    /* 集計バー */
+    .summary-bar {
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+      background: white;
+      border-radius: 10px;
+      padding: 10px 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+    }
+
+    .summary-item {
+      text-align: center;
+    }
+
+    .summary-item .label {
+      font-size: 0.68rem;
+      color: #94a3b8;
+      font-weight: 700;
+    }
+
+    .summary-item .value {
+      font-size: 1.1rem;
+      font-weight: 800;
+      color: #1e293b;
+    }
+
+    .summary-item .value.green {
+      color: #16a34a;
+    }
+
+    .summary-item .value.red {
+      color: #dc2626;
+    }
+
+    .top-back-btn {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 9999;
+      background: #f49576;
+      color: white;
+      border: none;
+      padding: 14px 24px;
+      border-radius: 50px;
+      font-weight: bold;
+      font-size: 14px;
+      text-decoration: none;
+      font-family: sans-serif;
+      box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+      opacity: 0.85;
+      transition: 0.3s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .top-back-btn:hover {
+      opacity: 1;
+      transform: scale(1.05);
+    }
+  </style>
+  <!-- HITOTSUGI_UNIFIED_HEADER_START -->
+  <script src="https://tomoda-dot.github.io/Porte/hitotsugi-unified-header.js"></script>
+  <script>
+    HitotsugiUnifiedHeader.init({
+      appId: 'admin',
+      headerSelector: 'header',
+      title: '📊 売上管理システム',
+      noSubbar: true,
+      moveSelectors: ['#header-refresh-btn']
+    });
+  </script>
+  <!-- HITOTSUGI_UNIFIED_HEADER_END -->
+</head>
+
+<body>
+
+
+  <div id="notification" class="p-4 rounded-lg shadow-xl font-bold text-white transition-all duration-300"></div>
+
+  <header class="bg-slate-800 text-white p-4 shadow-md flex justify-between items-center shrink-0">
+    <div class="flex items-center gap-3">
+      <span class="material-icons text-blue-400">analytics</span>
+      <h1 class="text-xl font-bold tracking-tight">売上管理システム</h1>
+    </div>
+    <div class="flex items-center gap-4 text-sm font-medium">
+      <span id="clock" class="font-mono bg-slate-700 px-3 py-1 rounded"></span>
+      <button id="header-refresh-btn" type="button" onclick="refreshCurrentTab()"
+        class="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-lg text-sm font-bold flex items-center gap-1.5 transition shadow cursor-pointer"
+        style="white-space:nowrap;">
+        <span class="material-icons" style="font-size:18px;">refresh</span>
+        <span>更新</span>
+      </button>
+    </div>
+  </header>
+
+  <nav class="bg-white flex border-b sticky z-40">
+    <button onclick="switchTab('summary')" id="tab-summary" class="flex-1 py-3 text-sm tab-active">📊 日計表</button>
+    <button onclick="switchTab('regi')" id="tab-regi" class="flex-1 py-3 text-sm text-gray-500">🧮 レジ締め入力</button>
+    <button onclick="switchTab('detail')" id="tab-detail" class="flex-1 py-3 text-sm text-gray-500">📋 明細管理</button>
+    <button onclick="switchTab('savings')" id="tab-savings" class="flex-1 py-3 text-sm text-gray-500">💰 積立金管理</button>
+    <button onclick="switchTab('pettycash')" id="tab-pettycash" class="flex-1 py-3 text-sm text-gray-500">💴
+      小口現金</button>
+    <button onclick="switchTab('creditcard')" id="tab-creditcard" class="flex-1 py-3 text-sm text-gray-500">💳
+      ガソリンカード</button>
+    <button onclick="switchTab('config')" id="tab-config" class="flex-1 py-3 text-sm text-gray-500">⚙️ 設定</button>
+  </nav>
+
+  <main class="flex-1 overflow-hidden relative">
+    <div id="loading" class="loading-overlay">
+      <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+    </div>
+
+    <!-- 日計表 -->
+    <section id="content-summary" class="p-4 max-w-4xl mx-auto overflow-y-auto h-full">
+      <div class="flex items-center gap-3 mb-4">
+        <select id="month-selector"
+          class="border-2 border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none"
+          onchange="filterDataByMonth()"></select>
+        <span class="text-sm text-slate-400 font-medium" id="summary-count"></span>
+      </div>
+      <div id="summary-cards" class="grid gap-4"></div>
+    </section>
+
+    <!-- レジ締め入力 -->
+    <section id="content-regi" class="hidden h-full flex p-3 gap-3 overflow-y-auto bg-slate-100 regi-container">
+      <div class="flex-[2] flex flex-col gap-3">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col">
+          <div class="flex flex-wrap justify-between items-center gap-2 mb-3 pb-2 border-b border-slate-100">
+            <div class="flex items-center gap-2">
+              <input type="date" id="target-date-input"
+                class="text-base md:text-lg font-bold text-slate-700 border-2 border-blue-300 rounded-xl px-3 py-1.5 outline-none shadow-sm focus:border-blue-500"
+                onchange="onDateChange()" />
+              <h2 id="target-date-display" class="text-lg font-bold text-slate-700 italic hidden"></h2>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <button onclick="clearRegiCounts()"
+                class="bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 px-3 py-1.5 rounded-xl text-xs md:text-sm font-bold transition flex items-center gap-1 active:scale-95">🧹
+                クリア</button>
+              <button onclick="applyRegiDefaults(true)"
+                class="bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 px-3 py-1.5 rounded-xl text-xs md:text-sm font-bold transition flex items-center gap-1 active:scale-95">📥
+                初期値</button>
+              <select id="in-location"
+                class="bg-blue-50 border-2 border-blue-200 text-blue-700 font-bold px-3 py-1.5 rounded-xl text-xs md:text-sm outline-none cursor-pointer">
+                <option value="事業所" selected>事業所</option>
+                <option value="外販">外販</option>
+              </select>
+            </div>
+          </div>
+          <div id="denom-container" class="overflow-y-auto pr-1"></div>
+          <div class="pt-3 mt-1 border-t border-slate-100 flex justify-between items-end">
+            <div class="text-slate-400 font-bold text-xs tracking-widest uppercase">レジ内現金 合計</div>
+            <div id="total-actual" class="text-3xl font-black text-slate-800 font-mono tracking-tighter">¥0</div>
+          </div>
+          <div class="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-3">
+            <div class="bg-emerald-50 rounded-xl p-3 border border-emerald-100 flex flex-col items-start">
+              <span class="text-[10px] text-emerald-600 font-bold uppercase tracking-wider mb-0.5">現在の積立金（工賃原資）</span>
+              <span id="closing-savings-balance" class="text-lg font-black text-emerald-800 font-mono">¥0</span>
+            </div>
+            <div class="bg-sky-50 rounded-xl p-3 border border-sky-100 flex flex-col items-start">
+              <span class="text-[10px] text-sky-600 font-bold uppercase tracking-wider mb-0.5">現在の小口現金</span>
+              <span id="closing-pettycash-balance" class="text-lg font-black text-sky-800 font-mono">¥0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="w-full lg:w-[440px] xl:w-[480px] flex-shrink-0 flex flex-col gap-3">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
+          <h3 class="text-center text-xs font-bold text-slate-400 tracking-[0.2em] uppercase mb-3">レジ締め照合結果</h3>
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between items-center border-b border-slate-50 pb-1">
+              <span class="text-slate-500 font-medium">固定準備金</span>
+              <div class="flex items-center gap-1">
+                <span class="text-slate-400 text-sm">¥</span>
+                <input type="number" id="in-fixed"
+                  class="font-bold font-mono text-right border-2 border-slate-200 rounded-lg px-2 py-1 w-28 outline-none focus:border-blue-300"
+                  value="33300" oninput="onFixedChange()">
+              </div>
+            </div>
+            <div class="flex justify-between items-center border-b border-slate-50 pb-1">
+              <select id="reconcile-type" onchange="onReconcileTypeChange()"
+                class="bg-blue-50 border-2 border-blue-200 text-blue-700 font-bold px-2 py-1 rounded-lg text-xs md:text-sm outline-none cursor-pointer">
+                <option value="sales" selected>本日の売上合計</option>
+                <option value="savings">積立金</option>
+                <option value="pettycash">小口現金</option>
+              </select>
+              <span id="disp-sales" class="font-bold font-mono text-blue-600">¥0</span>
+            </div>
+            <div class="py-2 flex justify-between items-center">
+              <span class="font-bold text-slate-700">過不足金</span>
+              <span id="total-diff" class="text-2xl font-black font-mono">¥0</span>
+            </div>
+            <div class="text-left">
+              <label class="text-xs font-bold text-slate-400 mb-1 block uppercase">備考</label>
+              <textarea id="in-memo"
+                class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-2 text-sm focus:border-blue-300 outline-none transition"
+                rows="2" placeholder="備考を入力"></textarea>
+            </div>
+            <button onclick="executeSave()" id="save-btn"
+              class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-bold text-sm shadow flex items-center justify-center gap-2 transition-all active:scale-[0.98]">
+              <span class="material-icons text-sm">cloud_done</span> 保存して確定
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 明細管理 -->
+    <section id="content-detail" class="hidden h-full flex flex-col p-4 gap-3 overflow-hidden">
+
+      <!-- 操作バー -->
+      <div class="flex items-center gap-3 flex-shrink-0" style="flex-wrap:wrap;">
+        <label class="text-sm font-bold text-slate-600">📅 日付：</label>
+        <input type="date" id="detail-date-input" onchange="loadDetailData()">
+        <button onclick="loadDetailData()"
+          class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">search</span> 表示
+        </button>
+        <input type="text" id="detail-search" placeholder="商品名・金額で検索..." oninput="filterDetailTable()"
+          style="border:1px solid #cbd5e1;border-radius:8px;padding:7px 12px;font-size:0.85rem;min-width:180px;">
+        <span id="detail-status" class="text-sm text-slate-400 font-medium"></span>
+      </div>
+
+      <!-- 集計バー -->
+      <div class="summary-bar flex-shrink-0" id="detail-summary-bar" style="display:none;">
+        <div class="summary-item">
+          <div class="label">会計件数</div>
+          <div class="value" id="d-count">0</div>
+        </div>
+        <div class="summary-item">
+          <div class="label">売上合計</div>
+          <div class="value green" id="d-total">¥0</div>
+        </div>
+        <div class="summary-item">
+          <div class="label">割引合計</div>
+          <div class="value red" id="d-discount">¥0</div>
+        </div>
+        <div class="summary-item">
+          <div class="label">割引後売上</div>
+          <div class="value" style="color:#0369a1;" id="d-net">¥0</div>
+        </div>
+        <div class="summary-item">
+          <div class="label">無料（当たり）</div>
+          <div class="value" id="d-free">0件</div>
+        </div>
+        <div class="summary-item">
+          <div class="label">明細行数</div>
+          <div class="value" id="d-rows">0</div>
+        </div>
+      </div>
+
+      <!-- テーブル -->
+      <div class="flex-1 overflow-auto bg-white rounded-xl shadow-sm border border-slate-200 min-h-0">
+        <table class="detail-table summary-detail-table">
+          <thead>
+            <tr>
+              <th>注文ID</th>
+              <th>日時</th>
+              <th>種別</th>
+              <th>商品名</th>
+              <th>単価</th>
+              <th>個数</th>
+              <th>小計</th>
+              <th>預り金</th>
+              <th>おつり</th>
+              <th>状態</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="detail-tbody">
+            <tr>
+              <td colspan="10" class="text-center text-slate-400 py-12">日付を選択して「表示」を押してください</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- クレジットカード管理（ガソリン等・レシート提出） -->
+    <section id="content-creditcard" class="hidden h-full flex flex-col p-4 gap-3 overflow-hidden">
+      <!-- 操作バー -->
+      <div class="flex flex-wrap items-center gap-3 flex-shrink-0 no-print">
+        <select id="creditcard-month-selector"
+          class="border-2 border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none"
+          onchange="filterCreditCardByMonth()"></select>
+        <button onclick="openCreditCardModal()"
+          class="bg-sky-600 hover:bg-sky-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">receipt</span> レシートを記録
+        </button>
+        <button onclick="printCreditCardReport()"
+          class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">print</span> 提出用印刷
+        </button>
+        <button onclick="exportCreditCardCSV()"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">file_download</span> CSV
+        </button>
+        <span id="creditcard-status" class="text-sm text-slate-400 font-medium"></span>
+        <div class="ml-auto flex items-center gap-5">
+          <div class="text-right">
+            <div class="text-xs text-slate-400 font-bold">給油量合計</div>
+            <div class="text-xl font-black font-mono text-amber-600" id="creditcard-total-fuel">0.0 L</div>
+          </div>
+          <div class="text-right">
+            <div class="text-xs text-slate-400 font-bold">当月レシート合計（提出分）</div>
+            <div class="text-2xl font-black font-mono text-blue-600" id="creditcard-total-amount">¥0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- テーブル -->
+      <div class="flex-1 overflow-auto bg-white rounded-xl shadow-sm border border-slate-200 min-h-0">
+        <table class="detail-table creditcard-table" id="creditcard-table">
+          <thead>
+            <tr>
+              <th style="width: 52px;" class="text-center">No.</th>
+              <th style="width: 150px;">利用日</th>
+              <th style="width: 120px;" class="text-center">状況</th>
+              <th style="width: 100px;">車両</th>
+              <th style="min-width: 150px;">給油所・支払先</th>
+              <th style="width: 90px;" class="text-right">給油量</th>
+              <th style="width: 115px;">内訳</th>
+              <th style="min-width: 160px;">内容・メモ（摘要）</th>
+              <th style="width: 115px;" class="text-right">金額（税込）</th>
+            </tr>
+          </thead>
+          <tbody id="creditcard-tbody">
+            <tr>
+              <td colspan="9" class="text-center text-slate-400 py-12">「更新」を押してデータを読み込んでください</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 積立金管理 -->
+    <section id="content-savings" class="hidden h-full flex flex-col p-4 gap-3 overflow-hidden">
+
+      <!-- 操作バー -->
+      <div class="flex flex-wrap items-center gap-3 flex-shrink-0 no-print">
+        <select id="savings-month-selector"
+          class="border-2 border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none"
+          onchange="filterSavingsByMonth()"></select>
+        <button onclick="openSavingsAddModal('deposit')"
+          class="bg-sky-600 hover:bg-sky-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">add</span> 入金を追加
+        </button>
+        <button onclick="openSavingsAddModal('withdrawal')"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">remove</span> 出金を追加
+        </button>
+        <button onclick="printSavings()"
+          class="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">print</span> 印刷
+        </button>
+        <span id="savings-status" class="text-sm text-slate-400 font-medium"></span>
+        <div class="ml-auto flex items-center gap-4">
+          <div class="text-right">
+            <div class="text-xs text-slate-400 font-bold">現在の残高（工賃原資）</div>
+            <div class="text-2xl font-black text-emerald-600" id="savings-balance-total">¥0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 印刷用ヘッダー（画面では非表示） -->
+      <div id="print-header" class="print-only" style="display:none;">
+        <h2 style="font-size:1rem;font-weight:800;margin-bottom:2px;">💰 積立金管理表</h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span id="print-month" style="font-size:0.8rem;color:#555;"></span>
+          <span id="print-balance" style="font-size:0.85rem;font-weight:800;color:#16a34a;"></span>
+        </div>
+      </div>
+
+      <!-- テーブル -->
+      <div class="flex-1 overflow-auto bg-white rounded-xl shadow-sm border border-slate-200 min-h-0">
+        <table class="detail-table savings-table">
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>取引先</th>
+              <th>内容</th>
+              <th class="text-right">入金額（積立）</th>
+              <th class="text-right">出金額（使用）</th>
+              <th class="text-right">残高（工賃原資）</th>
+            </tr>
+          </thead>
+          <tbody id="savings-tbody">
+            <tr>
+              <td colspan="6" class="text-center text-slate-400 py-12">「更新」を押してデータを読み込んでください</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 小口現金 -->
+    <section id="content-pettycash" class="hidden h-full flex flex-col p-4 gap-3 overflow-hidden">
+
+      <!-- 操作バー -->
+      <div class="flex flex-wrap items-center gap-3 flex-shrink-0 no-print">
+        <select id="pettycash-month-selector"
+          class="border-2 border-slate-200 rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none"
+          onchange="filterPettyCashByMonth()"></select>
+        <button onclick="openPettyCashModal('入金')"
+          class="bg-sky-600 hover:bg-sky-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">add</span> 入金を追加
+        </button>
+        <button onclick="openPettyCashModal('出金')"
+          class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">remove</span> 出金を追加
+        </button>
+        <button onclick="printPettyCash()"
+          class="bg-slate-600 hover:bg-slate-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
+          <span class="material-icons text-sm">print</span> 印刷
+        </button>
+        <span id="pettycash-status" class="text-sm text-slate-400 font-medium"></span>
+        <div class="ml-auto flex items-center gap-4">
+          <div class="text-right">
+            <div class="text-xs text-slate-400 font-bold">現在の残高（小口現金）</div>
+            <div class="text-2xl font-black text-emerald-600" id="pettycash-balance-total">¥0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- テーブル -->
+      <div class="flex-1 overflow-auto bg-white rounded-xl shadow-sm border border-slate-200 min-h-0">
+        <table class="detail-table pettycash-table">
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>種別</th>
+              <th>内訳</th>
+              <th>内容（摘要）</th>
+              <th class="text-right">入金額</th>
+              <th class="text-right">出金額</th>
+              <th class="text-right">残高</th>
+            </tr>
+          </thead>
+          <tbody id="pettycash-tbody">
+            <tr>
+              <td colspan="8" class="text-center text-slate-400 py-12">「更新」を押してデータを読み込んでください</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="content-config" class="hidden h-full overflow-y-auto p-4 max-w-4xl mx-auto">
+
+      <!-- データアーカイブ -->
+      <div class="card p-5 mb-4">
+        <h3 class="font-bold text-slate-700 text-base mb-2">📦 データアーカイブ</h3>
+        <p class="text-xs text-slate-500 mb-4">指定した年のデータをCSVでダウンロードします。ダウンロード後にDBから削除することもできます。</p>
+        <div class="flex items-center gap-3 mb-4">
+          <div>
+            <label class="text-xs font-bold text-slate-500 block mb-1">対象年</label>
+            <select id="archive-year"
+              class="border-2 border-slate-200 rounded-lg px-3 py-2 text-sm font-bold outline-none"></select>
+          </div>
+          <div class="flex flex-col gap-2 mt-4">
+            <button onclick="archiveDownload()"
+              class="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded-lg text-sm font-bold transition flex items-center gap-2">
+              <span class="material-icons text-sm">download</span> CSVをダウンロード
+            </button>
+            <button onclick="archiveDelete()"
+              class="bg-red-500 hover:bg-red-400 text-white px-5 py-2 rounded-lg text-sm font-bold transition flex items-center gap-2">
+              <span class="material-icons text-sm">delete</span> DBから削除（要注意）
+            </button>
+          </div>
+        </div>
+        <div id="archive-status" class="text-sm text-slate-500"></div>
+        <div class="bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 mt-2">
+          <div class="text-xs font-bold text-amber-700">⚠ 削除前に必ずCSVをダウンロードしてください。削除後の復元はできません。</div>
+          <div class="text-xs text-amber-600 mt-1">対象：日計表（daily_summary）・積立金（savings）・明細管理（order_items）・小口現金（petty_cash）
+          </div>
+        </div>
+      </div>
+
+      <!-- レジ締め初期値設定 -->
+      <div class="card p-5">
+        <h3 class="font-bold text-slate-700 text-base mb-4">🧮 レジ締め初期値</h3>
+        <div class="mb-4">
+          <!-- 合計保管額設定 -->
+          <div class="flex items-center gap-3 mb-3 bg-slate-50 rounded-lg px-4 py-3 border-2 border-slate-200">
+            <span class="text-sm font-bold text-slate-600 w-32">合計保管額</span>
+            <span class="text-xs text-slate-400">（レジ準備金＋金庫）</span>
+            <input type="number" id="cfg-total-cash"
+              class="border-2 border-slate-300 rounded-lg px-3 py-1 text-sm font-mono w-32 text-right outline-none focus:border-blue-300 ml-auto"
+              value="50000" min="0" oninput="calcCfgFixed()">
+            <span class="text-sm text-slate-500">円</span>
+          </div>
+          <!-- 固定準備金・金庫表示 -->
+          <div class="flex items-center gap-3 mb-3 bg-blue-50 rounded-lg px-4 py-3 border-2 border-blue-200">
+            <span class="text-sm font-bold text-blue-700 w-32">固定準備金</span>
+            <span class="text-2xl font-black font-mono text-blue-700" id="cfg-fixed-cash-display">¥33,300</span>
+            <input type="hidden" id="cfg-fixed-cash" value="33300">
+            <div class="ml-auto text-right">
+              <div class="text-xs text-slate-500">金庫保管額</div>
+              <div class="text-lg font-black font-mono text-slate-600" id="cfg-safe-cash-display">¥16,700</div>
+            </div>
+          </div>
+          <div class="text-xs font-bold text-slate-400 mb-2">金種の標準枚数（変更すると固定準備金・金庫保管額が自動計算されます）</div>
+          <div class="grid grid-cols-3 gap-2">
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">10,000円</span>
+              <input type="number" id="cfg-d-10000"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="0" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">5,000円</span>
+              <input type="number" id="cfg-d-5000"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="2" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">1,000円</span>
+              <input type="number" id="cfg-d-1000"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="10" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">500円</span>
+              <input type="number" id="cfg-d-500"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="20" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">100円</span>
+              <input type="number" id="cfg-d-100"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="20" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">50円</span>
+              <input type="number" id="cfg-d-50"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="20" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">10円</span>
+              <input type="number" id="cfg-d-10"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="20" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">5円</span>
+              <input type="number" id="cfg-d-5"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="20" min="0" oninput="calcCfgFixed()">
+            </div>
+            <div class="flex items-center gap-2 bg-slate-50 rounded-lg px-3 py-2">
+              <span class="text-xs font-bold text-slate-500 w-16 text-right">1円</span>
+              <input type="number" id="cfg-d-1"
+                class="border-2 border-slate-200 rounded-lg px-2 py-1 text-sm font-mono w-16 text-right outline-none focus:border-blue-300"
+                value="0" min="0" oninput="calcCfgFixed()">
+            </div>
+          </div>
+        </div>
+        <button onclick="cfgSaveRegiDefaults()"
+          class="w-full bg-slate-700 hover:bg-slate-600 text-white py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2">
+          💾 レジ締め初期値を保存
+        </button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- 小口現金 編集モーダル -->
+  <div id="pettycash-edit-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 overflow-y-auto z-[1000]" style="z-index: 1000;">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md mx-auto my-auto shadow-2xl flex flex-col max-h-[calc(100vh-32px)]">
+      <h3 class="font-bold text-lg mb-4 shrink-0 text-slate-800" id="pettycash-edit-title">✏️ 編集</h3>
+      <input type="hidden" id="pettycash-edit-id">
+      <input type="hidden" id="pettycash-edit-type">
+      <div class="space-y-3 overflow-y-auto flex-1 pr-1">
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">日付</label>
+          <input type="date" id="pettycash-edit-date"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">金額（円）</label>
+          <input type="number" id="pettycash-edit-amount" min="0"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+        </div>
+        <div id="pettycash-edit-category-wrap">
+          <label class="text-xs font-bold text-slate-500 block mb-1">内訳</label>
+          <select id="pettycash-edit-category"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+            <option value="消耗品費">消耗品費</option>
+            <option value="旅費交通費">旅費交通費</option>
+            <option value="通信費">通信費</option>
+            <option value="水道光熱費">水道光熱費</option>
+            <option value="新聞図書費">新聞図書費</option>
+            <option value="雑費">雑費</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">内容（摘要）</label>
+          <textarea id="pettycash-edit-memo" rows="2"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none resize-none"></textarea>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5 shrink-0">
+        <button onclick="deletePettyCashRowById()"
+          class="bg-red-500 hover:bg-red-400 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition">削除</button>
+        <button onclick="closePettyCashEditModal()"
+          class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 rounded-lg text-sm font-bold transition">キャンセル</button>
+        <button onclick="savePettyCashEdit()"
+          class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg text-sm font-bold transition">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 小口現金 入出金モーダル -->
+  <div id="pettycash-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 overflow-y-auto z-[1000]" style="z-index: 1000;">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md mx-auto my-auto shadow-2xl flex flex-col max-h-[calc(100vh-32px)]">
+      <h3 class="font-bold text-lg mb-4 shrink-0 text-slate-800" id="pettycash-modal-title">入金を追加</h3>
+      <div class="space-y-3 overflow-y-auto flex-1 pr-1">
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">日付</label>
+          <input type="date" id="pettycash-date"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">金額（円）</label>
+          <input type="number" id="pettycash-amount" min="0"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none" placeholder="0">
+        </div>
+        <div id="pettycash-category-wrap">
+          <label class="text-xs font-bold text-slate-500 block mb-1">内訳</label>
+          <select id="pettycash-category"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+            <option value="消耗品費">消耗品費</option>
+            <option value="旅費交通費">旅費交通費</option>
+            <option value="通信費">通信費</option>
+            <option value="水道光熱費">水道光熱費</option>
+            <option value="新聞図書費">新聞図書費</option>
+            <option value="雑費">雑費</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">内容（摘要）</label>
+          <input type="text" id="pettycash-memo"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none"
+            placeholder="例：コピー用紙購入、タクシー代など">
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">支払先</label>
+          <div class="flex gap-2">
+            <select id="pettycash-supplier-select"
+              class="flex-1 border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none"
+              onchange="onPettyCashSupplierSelect()">
+              <option value="">-- 選択 --</option>
+              <option>やまや（ダイソー）</option>
+              <option>スギ薬局</option>
+              <option>コーナン</option>
+              <option>セブンイレブン</option>
+              <option>業務スーパー</option>
+              <option>Amazon</option>
+              <option>サンディ</option>
+              <option>ダイソー</option>
+              <option>京屋</option>
+              <option>ライフ</option>
+              <option>成城石井</option>
+              <option>その他（直接入力）</option>
+            </select>
+          </div>
+          <input type="text" id="pettycash-supplier"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none mt-1"
+            placeholder="支払先を入力">
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">備考（任意）</label>
+          <textarea id="pettycash-note" rows="2"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none resize-none"
+            placeholder="その他メモ"></textarea>
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5 shrink-0">
+        <button onclick="closePettyCashModal()"
+          class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 rounded-lg text-sm font-bold transition">キャンセル</button>
+        <button onclick="savePettyCashRow()"
+          class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg text-sm font-bold transition">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- クレジットカード レシート登録・編集モーダル -->
+  <div id="creditcard-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 overflow-y-auto z-[1000]" style="z-index: 1000;">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md mx-auto my-auto shadow-2xl flex flex-col max-h-[calc(100vh-32px)]" onclick="event.stopPropagation()">
+      <h3 class="font-bold text-lg mb-4 text-slate-800 flex items-center gap-2 shrink-0" id="creditcard-modal-title">
+        <span class="material-icons text-blue-600">receipt</span>
+        <span>レシートを記録</span>
+      </h3>
+      <input type="hidden" id="creditcard-edit-id">
+
+      <div class="space-y-3 text-sm overflow-y-auto flex-1 pr-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-bold text-slate-500 block mb-1">給油・利用日</label>
+            <input type="date" id="creditcard-date"
+              class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none font-mono">
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-500 block mb-1">レシート状況</label>
+            <select id="creditcard-status-select"
+              class="w-full border-2 border-slate-200 rounded-lg px-2 py-2 text-xs font-bold outline-none">
+              <option value="🧾 保管済">🧾 保管済（手元）</option>
+              <option value="📤 事務提出済">📤 事務方へ提出済</option>
+              <option value="⚠️ レシート未着">⚠️ レシート未着</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">レシート金額（税込）<span
+              class="text-red-500">*</span></label>
+          <div class="relative">
+            <span class="absolute left-3 top-2 text-slate-400 font-bold font-mono">¥</span>
+            <input type="number" id="creditcard-amount" min="1" placeholder="4700"
+              class="w-full border-2 border-slate-200 rounded-lg pl-7 pr-3 py-2 text-base font-bold font-mono outline-none">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="text-xs font-bold text-slate-500 block mb-1">対象車両</label>
+            <select id="creditcard-vehicle"
+              class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none font-medium">
+              <option value="N-BOX">N-BOX (軽自動車)</option>
+              <option value="事業所一般">事業所一般</option>
+              <option value="なし">なし</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs font-bold text-slate-500 block mb-1">給油量（L）<span
+                class="text-slate-400 font-normal">※任意</span></label>
+            <input type="number" step="0.01" id="creditcard-fuel-qty" placeholder="例: 28.5"
+              class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none font-mono">
+          </div>
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">給油所・支払先</label>
+          <div class="flex gap-2 mb-1">
+            <select id="creditcard-supplier-select"
+              class="flex-1 border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none"
+              onchange="onCreditCardSupplierSelect()">
+              <option value="">-- 定番先から選択 --</option>
+              <option value="エネオス（ENEOS）">エネオス（ENEOS）</option>
+              <option value="出光・アポロステーション">出光・アポロステーション</option>
+              <option value="コスモ石油">コスモ石油</option>
+              <option value="キグナス石油">キグナス石油</option>
+              <option value="ETC（阪神高速等）">ETC（阪神高速等）</option>
+              <option value="Amazon">Amazon</option>
+              <option value="その他">その他（直接入力）</option>
+            </select>
+          </div>
+          <input type="text" id="creditcard-supplier"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none"
+            placeholder="支払先を入力（例：エネオス 豊中SS）">
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">内訳（科目）</label>
+          <select id="creditcard-category"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+            <option value="旅費交通費">旅費交通費（ガソリン代・高速代等）</option>
+            <option value="車両費">車両費（洗車・オイル・点検等）</option>
+            <option value="消耗品費">消耗品費</option>
+            <option value="通信費">通信費・事務用品</option>
+            <option value="雑費">雑費・その他</option>
+          </select>
+        </div>
+
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">内容・メモ（摘要 / レシートNo.など）</label>
+          <input type="text" id="creditcard-memo"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none"
+            placeholder="例：レギュラー満タン、洗車など">
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 mt-5 shrink-0">
+        <button id="creditcard-btn-delete" onclick="deleteCreditCardRowById()"
+          class="bg-red-500 hover:bg-red-600 text-white px-3.5 py-2.5 rounded-lg text-sm font-bold transition hidden">削除</button>
+        <button onclick="closeCreditCardModal()"
+          class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 rounded-lg text-sm font-bold transition">キャンセル</button>
+        <button id="creditcard-btn-save" onclick="saveCreditCardRow()"
+          class="flex-1 bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-lg text-sm font-bold transition">保存</button>
+      </div>
+    </div>
+  </div>
+
+
+
+  <!-- 積立金 編集モーダル -->
+  <div id="savings-edit-modal" class="fixed inset-0 bg-black/50 hidden items-center justify-center p-4 overflow-y-auto z-[1000]" style="z-index: 1000;">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md mx-auto my-auto shadow-2xl flex flex-col max-h-[calc(100vh-32px)]">
+      <h3 class="font-bold text-lg mb-4 shrink-0 text-slate-800" id="savings-edit-title">✏️ 出金データを編集</h3>
+      <input type="hidden" id="savings-edit-id">
+      <input type="hidden" id="savings-edit-type" value="withdrawal">
+      <div class="space-y-3 overflow-y-auto flex-1 pr-1">
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">日付</label>
+          <input type="date" id="savings-edit-date"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">取引先</label>
+          <input type="text" id="savings-edit-partner"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none" placeholder="例：ジュントウ">
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1">内容</label>
+          <input type="text" id="savings-edit-content"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none" placeholder="例：駄菓子">
+        </div>
+        <div>
+          <label class="text-xs font-bold text-slate-500 block mb-1" id="savings-edit-amount-label">出金額（円）</label>
+          <input type="number" id="savings-edit-withdrawal" min="0"
+            class="w-full border-2 border-slate-200 rounded-lg px-3 py-2 text-sm outline-none">
+        </div>
+      </div>
+      <div class="flex gap-2 mt-5">
+        <button onclick="deleteSavingsRow()"
+          class="bg-red-500 hover:bg-red-400 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition">削除</button>
+        <button onclick="closeSavingsEditModal()"
+          class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 rounded-lg text-sm font-bold transition">キャンセル</button>
+        <button onclick="saveSavingsEdit()"
+          class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2.5 rounded-lg text-sm font-bold transition">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 積立金 入金・出金追加モーダル -->
+  <div class="edit-modal-overlay" id="savings-add-modal">
+    <div class="edit-modal">
+      <h3 id="savings-add-title">💸 出金（使用）を追加</h3>
+      <div class="edit-field">
+        <label class="edit-label">日付</label>
+        <input type="date" id="savings-date-input" class="edit-input">
+      </div>
+      <div class="edit-field">
+        <label class="edit-label">取引先</label>
+        <input type="text" id="savings-partner" class="edit-input" placeholder="例：○○商店">
+      </div>
+      <div class="edit-field">
+        <label class="edit-label">内容</label>
+        <input type="text" id="savings-content" class="edit-input" placeholder="例：工賃支払い">
+      </div>
+      <div class="edit-field">
+        <label class="edit-label" id="savings-amount-label">出金額（円）</label>
+        <input type="number" id="savings-withdrawal" class="edit-input" placeholder="0" min="0">
+      </div>
+      <div class="edit-actions">
+        <button class="btn-cancel-edit" onclick="closeSavingsAddModal()">キャンセル</button>
+        <button class="btn-save-edit" onclick="saveSavingsRow()">💾 追加する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 明細編集モーダル -->
+  <div class="edit-modal-overlay" id="edit-modal-overlay">
+    <div class="edit-modal">
+      <h3>✏️ 明細を編集</h3>
+      <input type="hidden" id="edit-row-number">
+      <div class="edit-field">
+        <label class="edit-label">注文ID</label>
+        <input type="text" id="edit-order-id" class="edit-input">
+      </div>
+      <div class="edit-field">
+        <label class="edit-label">日時</label>
+        <input type="text" id="edit-timestamp" class="edit-input" placeholder="2026/04/24 13:00">
+      </div>
+      <div class="edit-field">
+        <label class="edit-label">商品名</label>
+        <input type="text" id="edit-label" class="edit-input">
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;">
+        <div class="edit-field">
+          <label class="edit-label">単価（円）</label>
+          <input type="number" id="edit-price" class="edit-input">
+        </div>
+        <div class="edit-field">
+          <label class="edit-label">個数</label>
+          <input type="number" id="edit-qty" class="edit-input">
+        </div>
+        <div class="edit-field">
+          <label class="edit-label">小計（円）</label>
+          <input type="number" id="edit-subtotal" class="edit-input">
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+        <div class="edit-field">
+          <label class="edit-label">預り金（円）</label>
+          <input type="number" id="edit-deposit" class="edit-input">
+        </div>
+        <div class="edit-field">
+          <label class="edit-label">おつり（円）</label>
+          <input type="number" id="edit-change" class="edit-input">
+        </div>
+      </div>
+      <div class="edit-field">
+        <label class="edit-label">状態</label>
+        <select id="edit-status" class="edit-input">
+          <option value="有効">有効</option>
+          <option value="無効">無効</option>
+        </select>
+      </div>
+      <div class="edit-actions">
+        <button class="btn-cancel-edit" onclick="closeEditModal()">キャンセル</button>
+        <button class="btn-save-edit" onclick="saveEdit()">💾 保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DISPLAY_ORDER = [10000, 50, 5000, 10, 1000, 5, 500, 1, 100];
+    const ALL_DENOMS = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
+    let g_fixed = 33300, g_sales = 0, g_currentDate = "";
+    let g_lastUserFixed = 33300;
+    let g_savingsBalance = 0, g_pettyCashBalance = 0;
+    let g_allDetailRows = []; // 明細の全行データ（検索フィルタ用）
+    let g_allData = [];
+
+    function updateReconciliationDisplay() {
+      const typeEl = document.getElementById('reconcile-type');
+      const type = typeEl ? typeEl.value : 'sales';
+      const fixedInput = document.getElementById('in-fixed');
+      const salesDisp = document.getElementById('disp-sales');
+
+      if (type === 'savings') {
+        if (fixedInput) {
+          const currentVal = parseInt(fixedInput.value) || 0;
+          if (currentVal > 0) g_lastUserFixed = currentVal;
+          fixedInput.value = 0;
+          g_fixed = 0;
+        }
+        if (salesDisp) salesDisp.innerText = '¥' + g_savingsBalance.toLocaleString();
+      } else if (type === 'pettycash') {
+        if (fixedInput) {
+          const currentVal = parseInt(fixedInput.value) || 0;
+          if (currentVal > 0) g_lastUserFixed = currentVal;
+          fixedInput.value = 0;
+          g_fixed = 0;
+        }
+        if (salesDisp) salesDisp.innerText = '¥' + g_pettyCashBalance.toLocaleString();
+      } else {
+        // sales (本日の売上合計)
+        if (fixedInput) {
+          if ((parseInt(fixedInput.value) || 0) === 0 && g_lastUserFixed > 0) {
+            fixedInput.value = g_lastUserFixed;
+          }
+          g_fixed = parseInt(fixedInput.value) || 0;
+        }
+        if (salesDisp) salesDisp.innerText = '¥' + g_sales.toLocaleString();
+      }
+      calculate();
+    }
+
+    function onReconcileTypeChange() {
+      updateReconciliationDisplay();
+    }
+
+    // ── メニューに戻る ─────────────────────────────
+    function goMenu() {
+      var baseUrl = location.href.split('?')[0];
+      location.href = baseUrl + '?page=menu';
+    }
+
+    // ── タブ切り替え ──────────────────────────────
+    let g_currentTab = 'summary';
+
+    function refreshCurrentTab() {
+      const icon = document.querySelector('#header-refresh-btn .material-icons');
+      if (icon) {
+        icon.classList.add('animate-spin');
+        setTimeout(() => icon.classList.remove('animate-spin'), 600);
+      }
+      if (g_currentTab === 'summary' || g_currentTab === 'regi') {
+        loadData();
+      } else if (g_currentTab === 'detail') {
+        loadDetailData();
+      } else if (g_currentTab === 'savings') {
+        loadSavingsData();
+      } else if (g_currentTab === 'pettycash') {
+        loadPettyCashData();
+      } else if (g_currentTab === 'creditcard') {
+        loadCreditCardData();
+      } else if (g_currentTab === 'config') {
+        loadConfigData();
+      } else {
+        loadData();
+      }
+    }
+
+    function switchTab(tab) {
+      g_currentTab = tab;
+      ['summary', 'regi', 'detail', 'savings', 'pettycash', 'creditcard', 'config'].forEach(t => {
+        document.getElementById('content-' + t).classList.toggle('hidden', t !== tab);
+        document.getElementById('tab-' + t).className = t === tab
+          ? 'flex-1 py-3 text-sm tab-active'
+          : 'flex-1 py-3 text-sm text-gray-500';
+      });
+      if (tab === 'detail') initDetailDate();
+      if (tab === 'savings') {
+        if (!document.getElementById('savings-month-selector').options.length) initSavingsMonthSelector();
+        loadSavingsData();
+      }
+      if (tab === 'pettycash') {
+        if (!document.getElementById('pettycash-month-selector').options.length) initPettyCashMonthSelector();
+        loadPettyCashData();
+      }
+      if (tab === 'creditcard') {
+        if (!document.getElementById('creditcard-month-selector').options.length) initCreditCardMonthSelector();
+        loadCreditCardData();
+      }
+      if (tab === 'config') { loadConfigData(); initArchiveYear(); }
+    }
+
+    // ── 月選択 ───────────────────────────────────
+    function _initMonthSelect(id) {
+      const sel = document.getElementById(id);
+      if (!sel) return;
+      const now = new Date();
+      const curY = now.getFullYear(), curM = now.getMonth() + 1;
+      const start = new Date(2026, 3, 1); // 2026年4月〜
+      const end = new Date(curY, now.getMonth() + 1, 1); // 来月まで
+      sel.innerHTML = '';
+      for (let d = new Date(end); d >= start; d.setMonth(d.getMonth() - 1)) {
+        const y = d.getFullYear(), m = d.getMonth() + 1;
+        const val = `${y}-${String(m).padStart(2, '0')}`;
+        const opt = document.createElement('option');
+        opt.value = val; opt.innerText = `${y}年 ${m}月`;
+        if (y === curY && m === curM) opt.selected = true;
+        sel.appendChild(opt);
+      }
+    }
+
+    function initMonthSelector() {
+      _initMonthSelect('month-selector');
+    }
+
+    // ── 日計表 ───────────────────────────────────
+    // 今日のJST日付を返す
+    function todayJST() {
+      const d = new Date();
+      const jst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+      return jst.toISOString().split('T')[0];
+    }
+
+    // 日付変更時に売上を再取得
+    function onDateChange() {
+      const dateStr = document.getElementById('target-date-input').value;
+      if (!dateStr) return;
+      g_currentDate = dateStr;
+      loadSalesForDate(dateStr);
+    }
+
+    // 指定日付の売上をorder_itemsから取得
+    function loadSalesForDate(dateStr) {
+      document.getElementById('disp-sales').innerText = '計算中...';
+      GAS.getDetailByDate(dateStr).then(function (rows) {
+        var total = 0;
+        (rows || []).forEach(function (r) {
+          if (r[8] === '無効') return;  // status
+          if ((r[2] || '').indexOf('無料') >= 0) return;  // label
+          total += Number(r[5]) || 0;  // subtotal
+        });
+        g_sales = total;
+        updateReconciliationDisplay();
+      }).catch(function () {
+        g_sales = 0;
+        updateReconciliationDisplay();
+      });
+    }
+
+    function loadData() {
+      document.getElementById('loading').style.display = 'flex';
+
+      GAS.getSummaryData().then(function (data) {
+        g_allData = data;
+        filterDataByMonth();
+
+        // 前回の締めデータから固定準備金・場所を引き継ぎ
+        if (data && data.length > 0) {
+          const t = data[0];
+          g_fixed = Number(t['固定準備金']) || parseInt(document.getElementById('in-fixed').value) || 33300;
+          g_lastUserFixed = g_fixed;
+          if (t['販売場所']) document.getElementById('in-location').value = t['販売場所'];
+          document.getElementById('in-fixed').value = g_fixed;
+        }
+
+        // order_itemsの最新レコードの日付を取得して設定
+        const dateInput = document.getElementById('target-date-input');
+        return GAS.getLatestOrderDate().then(function (latestOrderDate) {
+          const latestDate = data.length > 0 ? data[0]['日付'] : todayJST();
+          const targetDate = latestOrderDate || latestDate;
+          if (!dateInput.value) dateInput.value = targetDate;
+          g_currentDate = dateInput.value;
+          return GAS.getDetailByDate(g_currentDate);
+        });
+      }).then(function (rows) {
+        var total = 0;
+        (rows || []).forEach(function (r) {
+          if (r[8] === '無効') return;
+          if ((r[2] || '').indexOf('無料') >= 0) return;
+          total += Number(r[5]) || 0;
+        });
+        g_sales = total;
+
+        // 積立金残高と小口現金残高を読み込み
+        GAS.getSavingsData().then(function (sRows) {
+          const lastRow = sRows && sRows.length > 0 ? sRows[sRows.length - 1] : null;
+          const bal = lastRow ? lastRow.balance : 0;
+          g_savingsBalance = bal;
+          const el = document.getElementById('closing-savings-balance');
+          if (el) el.innerText = '¥' + bal.toLocaleString();
+          updateReconciliationDisplay();
+        }).catch(function (err) {
+          console.error('Savings balance load error:', err);
+        });
+
+        GAS.getPettyCashData().then(function (pcRows) {
+          const lastRow = pcRows && pcRows.length > 0 ? pcRows[pcRows.length - 1] : null;
+          const bal = lastRow ? lastRow.balance : 0;
+          g_pettyCashBalance = bal;
+          const el = document.getElementById('closing-pettycash-balance');
+          if (el) el.innerText = '¥' + bal.toLocaleString();
+          updateReconciliationDisplay();
+        }).catch(function (err) {
+          console.error('Petty cash balance load error:', err);
+        });
+
+        updateReconciliationDisplay();
+        document.getElementById('loading').style.display = 'none';
+      }).catch(function () { document.getElementById('loading').style.display = 'none'; });
+    }
+
+    function filterDataByMonth() {
+      const sel = document.getElementById('month-selector').value;
+      renderSummary(g_allData.filter(item => item["日付"] && item["日付"].startsWith(sel)));
+    }
+
+    function formatDateWithDow(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (!m) return s;
+      const y = parseInt(m[1], 10);
+      const mo = parseInt(m[2], 10);
+      const d = parseInt(m[3], 10);
+      const dt = new Date(y, mo - 1, d);
+      const dows = ['日', '月', '火', '水', '木', '金', '土'];
+      return `${s} (${dows[dt.getDay()]})`;
+    }
+
+    function renderSummary(data) {
+      const container = document.getElementById('summary-cards');
+      if (!data || data.length === 0) {
+        container.innerHTML = `<p class="text-center text-gray-500 mt-10">データがありません</p>`;
+        return;
+      }
+      container.innerHTML = data.map(item => {
+        const diff = item["過不足"] || 0;
+        const diffColor = diff < 0 ? 'text-red-600' : (diff > 0 ? 'text-green-600' : 'text-gray-600');
+        return `
+          <div class="card p-4 border-l-4 ${diff < 0 ? 'border-red-500' : 'border-blue-500'}">
+            <div class="flex justify-between items-start mb-2 text-left">
+              <div>
+                <h3 class="font-bold text-lg text-gray-800">${formatDateWithDow(item["日付"])}</h3>
+                <p class="text-xs text-gray-500 font-mono">📍 ${item["販売場所"] || '---'}</p>
+              </div>
+              <span class="text-[10px] bg-gray-100 px-2 py-1 rounded text-gray-400">更新: ${item["最終更新時刻"] || '---'}</span>
+            </div>
+            <div class="grid grid-cols-2 gap-4 mt-3 text-left">
+              <div class="bg-blue-50 p-2 rounded">
+                <p class="text-[10px] text-blue-600 font-bold uppercase">売上合計</p>
+                <p class="text-lg font-bold text-blue-800">¥${Number(item["今日の売上合計"]).toLocaleString()}</p>
+              </div>
+              <div class="${diff < 0 ? 'bg-red-50' : 'bg-green-50'} p-2 rounded">
+                <p class="text-[10px] font-bold uppercase">過不足</p>
+                <p class="text-lg font-bold ${diffColor}">¥${Number(diff).toLocaleString()}</p>
+              </div>
+            </div>
+            <details class="mt-4 border-t pt-2">
+              <summary class="text-xs text-gray-400 cursor-pointer hover:text-gray-600">詳細を表示</summary>
+              <div class="grid grid-cols-2 gap-2 mt-2 text-sm text-gray-600 text-left">
+                <p>準備金: ¥${Number(item["固定準備金"]).toLocaleString()}</p>
+                <p>レジ内現金残高: ¥${Number(item["レジ内現金残高"]).toLocaleString()}</p>
+                <p>レジにあるべき現金: ¥${Number(item["レジにあるべき現金"]).toLocaleString()}</p>
+                <p>銀行入金額: ¥${Number(item["銀行入金額"]).toLocaleString()}</p>
+              </div>
+              ${item["備考"] ? `<p class="mt-2 p-2 bg-yellow-50 text-xs rounded border border-yellow-100 italic">📝 ${item["備考"]}</p>` : ''}
+            </details>
+          </div>`;
+      }).join('');
+    }
+
+    // ── レジ締め ─────────────────────────────────
+    function initInputs() {
+      const container = document.getElementById('denom-container');
+      container.innerHTML = ALL_DENOMS.map(v => {
+        const isCoin = v <= 500;
+        const rollSelectHtml = isCoin ? `
+          <select id="roll-${v}" class="roll-select border-2 border-slate-200 rounded-lg text-xs font-bold text-slate-600 outline-none px-1 py-1 bg-white hover:bg-slate-50 cursor-pointer w-16 h-9" onchange="calculate()">
+            <option value="0">0本</option>
+            <option value="1">1本</option>
+            <option value="2">2本</option>
+            <option value="3">3本</option>
+            <option value="4">4本</option>
+            <option value="5">5本</option>
+            <option value="6">6本</option>
+            <option value="7">7本</option>
+            <option value="8">8本</option>
+            <option value="9">9本</option>
+            <option value="10">10本</option>
+          </select>
+        ` : '<div class="roll-spacer w-16 h-9"></div>';
+
+        return `
+          <div class="denom-row flex items-center justify-between p-2 bg-slate-50 hover:bg-blue-50/50 rounded-xl border border-slate-200 transition">
+            <label class="denom-label font-bold text-slate-700 text-sm md:text-base min-w-[70px] text-right font-mono">${v.toLocaleString()}円</label>
+            <div class="denom-controls flex items-center gap-1.5 md:gap-2 ml-auto">
+              ${rollSelectHtml}
+              <button type="button" class="step-btn step-btn-minus" onpointerdown="startStepRepeat(${v}, -1, event)" onpointerup="stopStepRepeat()" onpointerleave="stopStepRepeat()" onclick="if(!window.PointerEvent) step(${v}, -1)">−</button>
+              <input type="number" id="in-${v}" class="input-box" value="0" min="0" oninput="calculate()" inputmode="numeric" pattern="[0-9]*">
+              <button type="button" class="step-btn step-btn-plus" onpointerdown="startStepRepeat(${v}, 1, event)" onpointerup="stopStepRepeat()" onpointerleave="stopStepRepeat()" onclick="if(!window.PointerEvent) step(${v}, 1)">＋</button>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    let g_stepTimer = null;
+    let g_stepInterval = null;
+
+    function startStepRepeat(v, d, e) {
+      if (e) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+      }
+      step(v, d);
+      stopStepRepeat();
+
+      g_stepTimer = setTimeout(function () {
+        g_stepInterval = setInterval(function () {
+          step(v, d);
+        }, 90);
+      }, 280);
+    }
+
+    function stopStepRepeat() {
+      if (g_stepTimer) { clearTimeout(g_stepTimer); g_stepTimer = null; }
+      if (g_stepInterval) { clearInterval(g_stepInterval); g_stepInterval = null; }
+    }
+
+    document.addEventListener('mouseup', stopStepRepeat);
+    document.addEventListener('touchend', stopStepRepeat);
+    document.addEventListener('touchcancel', stopStepRepeat);
+
+    function step(v, d) {
+      const el = document.getElementById(`in-${v}`);
+      el.value = Math.max(0, (parseInt(el.value) || 0) + d);
+      calculate();
+    }
+
+    function calculate() {
+      let sum = 0;
+      ALL_DENOMS.forEach(v => {
+        const el = document.getElementById(`in-${v}`);
+        if (el) sum += v * (parseInt(el.value) || 0);
+
+        const rollEl = document.getElementById(`roll-${v}`);
+        if (rollEl) sum += v * (parseInt(rollEl.value) || 0) * 50;
+      });
+      document.getElementById('total-actual').innerText = '¥' + sum.toLocaleString();
+
+      const typeEl = document.getElementById('reconcile-type');
+      const type = typeEl ? typeEl.value : 'sales';
+      let targetAmount = 0;
+      if (type === 'savings') {
+        targetAmount = g_savingsBalance;
+      } else if (type === 'pettycash') {
+        targetAmount = g_pettyCashBalance;
+      } else {
+        targetAmount = g_fixed + g_sales;
+      }
+
+      const diff = sum - targetAmount;
+      const dEl = document.getElementById('total-diff');
+      dEl.innerText = (diff > 0 ? '+' : '') + diff.toLocaleString();
+      dEl.style.color = diff === 0 ? "#10b981" : (diff < 0 ? "#f43f5e" : "#f59e0b");
+    }
+
+    function onFixedChange() {
+      const currentVal = parseInt(document.getElementById('in-fixed').value) || 0;
+      g_fixed = currentVal;
+      const typeEl = document.getElementById('reconcile-type');
+      if (!typeEl || typeEl.value === 'sales') {
+        g_lastUserFixed = currentVal;
+      }
+      calculate();
+    }
+
+    function executeSave() {
+      const btn = document.getElementById('save-btn');
+      btn.disabled = true;
+      const actual = parseInt(document.getElementById('total-actual').innerText.replace(/[¥,]/g, ''));
+      GAS.saveClosingData({
+        date: g_currentDate,
+        salesTotal: g_sales,
+        actualCash: actual,
+        fixedCash: parseInt(document.getElementById('in-fixed').value) || 33300,
+        location: document.getElementById('in-location').value,
+        memo: document.getElementById('in-memo').value
+      }).then(function (msg) {
+        showNotify(msg, 'success');
+        btn.disabled = false;
+        loadData();
+      }).catch(function (e) {
+        showNotify('エラー: ' + e, 'error');
+        btn.disabled = false;
+      });
+    }
+
+    // ── 明細管理 ─────────────────────────────────
+    function initDetailDate() {
+      const el = document.getElementById('detail-date-input');
+      if (!el.value) {
+        const latestDate = g_allData && g_allData.length > 0 ? g_allData[0]['日付'] : todayJST();
+        GAS.getLatestOrderDate().then(function (latestOrderDate) {
+          el.value = latestOrderDate || latestDate;
+          loadDetailData();
+        }).catch(function () {
+          el.value = latestDate;
+          loadDetailData();
+        });
+      }
+    }
+
+    function loadDetailData() {
+      const dateInput = document.getElementById('detail-date-input').value;
+      if (!dateInput) return;
+
+      // yyyy-mm-dd → yyyy/MM/dd に変換してシートの形式に合わせる
+      const parts = dateInput.split('-');
+      const searchDate = `${parts[0]}/${parts[1]}/${parts[2]}`;
+
+      document.getElementById('detail-status').textContent = '読み込み中...';
+      document.getElementById('detail-summary-bar').style.display = 'none';
+
+      GAS.getDetailByDate(searchDate).then(function (rows) {
+        renderDetailTable(rows, searchDate);
+      }).catch(function (e) {
+        document.getElementById('detail-status').textContent = 'エラー: ' + e;
+      });
+    }
+
+    function renderDetailTable(rows, date) {
+      g_allDetailRows = rows || []; // 全行を保存
+      document.getElementById('detail-search').value = ''; // 検索欄クリア
+      renderDetailRows(g_allDetailRows, date);
+    }
+
+    function filterDetailTable() {
+      const q = document.getElementById('detail-search').value.toLowerCase();
+      if (!q) {
+        renderDetailRows(g_allDetailRows);
+        return;
+      }
+      const filtered = g_allDetailRows.filter(function (r) {
+        const label = String(r[2] || '').toLowerCase();
+        const price = String(r[3] || '');
+        const subtotal = String(r[5] || '');
+        const orderId = String(r[0] || '').toLowerCase();
+        return label.includes(q) || price.includes(q) || subtotal.includes(q) || orderId.includes(q);
+      });
+      renderDetailRows(filtered);
+    }
+
+    function renderDetailRows(rows, date) {
+      const tbody = document.getElementById('detail-tbody');
+
+      if (!rows || rows.length === 0) {
+        const q = document.getElementById('detail-search').value;
+        const msg = q ? '「' + q + '」に一致するデータはありません' : (date ? date + ' のデータはありません' : 'データはありません');
+        tbody.innerHTML = `<tr><td colspan="11" class="text-center text-slate-400 py-12">${msg}</td></tr>`;
+        document.getElementById('detail-status').textContent = '0件';
+        document.getElementById('detail-summary-bar').style.display = 'none';
+        return;
+      }
+
+      // 集計（有効行のみ）
+      const orderIds = new Set();
+      let totalSales = 0, totalDisc = 0, freeCount = 0;
+
+      rows.forEach(r => {
+        if (String(r[8]) === '無効') return;
+        orderIds.add(r[0]);
+        const label = String(r[2] || '');
+        const qty = Number(r[4]) || 1;
+        const subtotal = Number(r[5]) || 0;
+        if (label.includes('割引') || label.includes('ポイント') || subtotal < 0) totalDisc += Math.abs(subtotal);
+        else if (label.includes('無料') || label.includes('当')) freeCount += qty;
+        else totalSales += subtotal;
+      });
+
+      document.getElementById('d-count').textContent = orderIds.size + '件';
+      document.getElementById('d-total').textContent = '¥' + totalSales.toLocaleString();
+      document.getElementById('d-discount').textContent = '¥' + totalDisc.toLocaleString();
+      document.getElementById('d-net').textContent = '¥' + (totalSales - totalDisc).toLocaleString();
+      document.getElementById('d-free').textContent = freeCount + '件';
+      document.getElementById('d-rows').textContent = rows.length + '行';
+      document.getElementById('detail-summary-bar').style.display = 'flex';
+      document.getElementById('detail-status').textContent = rows.length + '件';
+
+      tbody.innerHTML = rows.map(r => {
+        const label = String(r[2] || '');
+        const status = String(r[8] || '');
+        const rowNum = r[9]; // 行番号
+        const subtotal = Number(r[5]);
+        const isVoid = status === '無効';
+        const isDisc = label.includes('割引') || label.includes('ポイント') || subtotal < 0;
+        const isFree = label.includes('無料') || label.includes('当');
+
+        let rowClass = isVoid ? 'void-row' : (isDisc ? 'disc-row' : (isFree ? 'free-row' : ''));
+        let badge = isVoid
+          ? `<span class="badge badge-void">無効</span>`
+          : isDisc ? `<span class="badge badge-disc">割引</span>`
+            : isFree ? `<span class="badge badge-free">無料</span>`
+              : `<span class="badge badge-normal">通常</span>`;
+
+        const price = Number(r[3]);
+        const qty = Number(r[4]) || 1;
+        const deposit = Number(r[6]);
+        const change = Number(r[7]);
+
+        // 操作ボタン（無効行には「有効に戻す」を表示）
+        const ops = isVoid
+          ? `<button class="btn-edit" onclick='openEditModal(${JSON.stringify(r)})'>✏️ 編集</button>`
+          : `<button class="btn-edit" onclick='openEditModal(${JSON.stringify(r)})'>✏️ 編集</button>
+             <button class="btn-void" onclick="voidRow(${rowNum})">🚫 無効</button>`;
+
+        return `<tr class="${rowClass}">
+          <td class="font-mono text-xs text-slate-400">${String(r[0]).replace('ID:', '')}</td>
+          <td>${r[1] ? r[1].replace('T', ' ').replace(/\+00:00$/, '').substring(0, 16) : ''}</td>
+          <td>${badge}</td>
+          <td class="font-semibold">${label}</td>
+          <td class="text-right font-mono">${price.toLocaleString()}円</td>
+          <td class="text-center">${qty}</td>
+          <td class="text-right font-mono font-bold ${isDisc ? 'text-amber-600' : 'text-blue-600'}">${subtotal.toLocaleString()}円</td>
+          <td class="text-right font-mono text-slate-500">${deposit ? deposit.toLocaleString() + '円' : '-'}</td>
+          <td class="text-right font-mono text-slate-500">${change !== undefined && change !== '' ? change.toLocaleString() + '円' : '-'}</td>
+          <td><span class="text-xs ${isVoid ? 'text-slate-400' : 'text-slate-600'}">${status}</span></td>
+          <td>${ops}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    // ── 無効化 ────────────────────────────────────
+    function voidRow(rowNumber) {
+      if (!confirm('この行を「無効」にしますか？')) return;
+      GAS.invalidateDetailRow(rowNumber).then(function (msg) {
+        showNotify(msg, 'success');
+        loadDetailData();
+      }).catch(function (e) {
+        showNotify('エラー: ' + e, 'error');
+      });
+    }
+
+    // ── 編集モーダル ──────────────────────────────
+    function openEditModal(r) {
+      document.getElementById('edit-row-number').value = r[9];
+      document.getElementById('edit-order-id').value = r[0] || '';
+      document.getElementById('edit-timestamp').value = r[1] || '';
+      document.getElementById('edit-label').value = r[2] || '';
+      document.getElementById('edit-price').value = r[3] || 0;
+      document.getElementById('edit-qty').value = r[4] || 1;
+      document.getElementById('edit-subtotal').value = r[5] || 0;
+      document.getElementById('edit-deposit').value = r[6] || 0;
+      document.getElementById('edit-change').value = r[7] || 0;
+      document.getElementById('edit-status').value = r[8] || '有効';
+      document.getElementById('edit-modal-overlay').classList.add('show');
+    }
+    function closeEditModal() {
+      document.getElementById('edit-modal-overlay').classList.remove('show');
+    }
+    function saveEdit() {
+      const rowNumber = parseInt(document.getElementById('edit-row-number').value);
+      const values = [
+        document.getElementById('edit-order-id').value,
+        document.getElementById('edit-timestamp').value,
+        document.getElementById('edit-label').value,
+        parseFloat(document.getElementById('edit-price').value) || 0,
+        parseInt(document.getElementById('edit-qty').value) || 1,
+        parseFloat(document.getElementById('edit-subtotal').value) || 0,
+        parseFloat(document.getElementById('edit-deposit').value) || 0,
+        parseFloat(document.getElementById('edit-change').value) || 0,
+        document.getElementById('edit-status').value,
+      ];
+      GAS.updateDetailRow(rowNumber, values).then(function (msg) {
+        showNotify(msg, 'success');
+        closeEditModal();
+        loadDetailData();
+      }).catch(function (e) {
+        showNotify('エラー: ' + e, 'error');
+      });
+    }
+
+    // ── 積立金管理 ───────────────────────────────
+    // ── 積立金管理 ───────────────────────────────
+    function initSavingsMonthSelector() {
+      _initMonthSelect('savings-month-selector');
+    }
+
+    let g_allSavingsData = [];
+
+    function loadSavingsData() {
+      document.getElementById('savings-status').textContent = '読み込み中...';
+      GAS.getSavingsData().then(function (rows) {
+        g_allSavingsData = rows || [];
+        filterSavingsByMonth();
+      }).catch(function (e) {
+        document.getElementById('savings-status').textContent = 'エラー: ' + e;
+      });
+    }
+
+    function filterSavingsByMonth() {
+      const selectedMonth = document.getElementById('savings-month-selector').value;
+
+      // 全データから最新残高を取得
+      const lastRow = g_allSavingsData.length > 0
+        ? g_allSavingsData[g_allSavingsData.length - 1]
+        : null;
+      const currentBalance = lastRow ? lastRow.balance : 0;
+      document.getElementById('savings-balance-total').textContent = '¥' + currentBalance.toLocaleString();
+
+      // 選択月のデータをフィルタ
+      const monthRows = g_allSavingsData.filter(r => {
+        if (r.type === 'carryover') return r.date.startsWith(selectedMonth);
+        return r.date.startsWith(selectedMonth);
+      });
+
+      // 前月繰越を計算（選択月より前のデータの最終残高）
+      let carryover = 0;
+      g_allSavingsData.forEach(r => {
+        if (r.type === 'carryover') return;
+        if (r.date < selectedMonth + '-01') {
+          carryover = r.balance;
+        }
+      });
+
+      renderSavingsTable(monthRows, carryover, selectedMonth);
+    }
+
+    function renderSavingsTable(rows, carryover, month) {
+      const tbody = document.getElementById('savings-tbody');
+
+      if ((!rows || rows.length === 0) && carryover === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center text-slate-400 py-12">この月のデータはありません</td></tr>`;
+        document.getElementById('savings-status').textContent = '0件';
+        return;
+      }
+
+      document.getElementById('savings-status').textContent = rows.length + '件';
+
+      let html = '';
+
+      // 降順で表示（前月繰越を除く）
+      const sorted = [...rows].filter(r => r.type !== 'carryover').reverse();
+
+      html += sorted.map(r => {
+        const isDeposit = r.type === 'deposit';
+        const rowClass = isDeposit ? 'deposit-row' : 'withdrawal-row';
+        const clickable = r.id ? `onclick="openSavingsEditModal(${r.id})" style="cursor:pointer;" title="クリックで編集・削除"` : '';
+        return `<tr class="${rowClass}" ${clickable}>
+          <td class="font-mono text-sm">${formatDateWithDow(r.date)}</td>
+          <td class="text-slate-600">${r.partner || ''}</td>
+          <td class="text-slate-600">${r.content || ''}</td>
+          <td class="text-right font-mono font-bold text-blue-600">${r.deposit > 0 ? '¥' + r.deposit.toLocaleString() : ''}</td>
+          <td class="text-right font-mono font-bold ${r.withdrawal > 0 ? 'text-red-500' : ''}">${r.withdrawal > 0 ? '¥' + r.withdrawal.toLocaleString() : ''}</td>
+          <td class="text-right font-mono font-black text-emerald-600 text-base">¥${r.balance.toLocaleString()}</td>
+        </tr>`;
+      }).join('');
+
+      // 前月繰越行を末尾に表示
+      if (carryover !== 0) {
+        html += `<tr class="carryover-row">
+          <td class="font-mono text-sm">${formatDateWithDow(month + '-01')}</td>
+          <td></td>
+          <td>📋 前月繰越</td>
+          <td></td>
+          <td></td>
+          <td class="text-right font-mono font-black text-sky-700 text-base">¥${carryover.toLocaleString()}</td>
+        </tr>`;
+      }
+
+      tbody.innerHTML = html;
+    }
+
+    let g_savingsAddMode = 'withdrawal';
+
+    function openSavingsAddModal(mode) {
+      g_savingsAddMode = mode === 'deposit' ? 'deposit' : 'withdrawal';
+      const isDeposit = g_savingsAddMode === 'deposit';
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      document.getElementById('savings-add-title').textContent = isDeposit ? '💰 入金（積立）を追加' : '💸 出金（使用）を追加';
+      document.getElementById('savings-amount-label').textContent = isDeposit ? '入金額（円）' : '出金額（円）';
+      document.getElementById('savings-partner').placeholder = isDeposit ? '例：イベント・事業所など（任意）' : '例：○○商店';
+      document.getElementById('savings-content').placeholder = isDeposit ? '例：外販売上・繰越入金' : '例：工賃支払い';
+      document.getElementById('savings-date-input').value = dateStr;
+      document.getElementById('savings-partner').value = '';
+      document.getElementById('savings-content').value = '';
+      document.getElementById('savings-withdrawal').value = '';
+      document.getElementById('savings-add-modal').classList.add('show');
+    }
+
+    function closeSavingsAddModal() {
+      document.getElementById('savings-add-modal').classList.remove('show');
+    }
+
+    function printSavings() {
+      const sel = document.getElementById('savings-month-selector');
+      const monthLabel = sel.options[sel.selectedIndex].innerText;
+      // その月の最終行（最新日付）の残高を取得
+      const rows = document.querySelectorAll('#savings-tbody tr:not(.carryover-row)');
+      let lastBalance = '¥0';
+      if (rows.length > 0) {
+        // 降順表示なので最初の行が最新日付
+        const firstRow = rows[0];
+        const balanceCell = firstRow.cells[5];
+        lastBalance = balanceCell ? balanceCell.textContent.trim() : '¥0';
+      }
+      const balance = lastBalance;
+
+      // テーブルのHTMLを取得
+      var tableEl = document.querySelector('#content-savings .detail-table');
+      var tableHTML = tableEl.outerHTML;
+
+      // 別ウィンドウで印刷（元の全画面は維持される）
+      var pw = window.open('', '_blank', 'width=900,height=700');
+      pw.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+        <title>積立金管理表 印刷</title>
+        <style>
+          body { font-family: sans-serif; padding: 20px; color: #333; }
+          h2 { font-size: 1.2rem; margin-bottom: 4px; }
+          .meta { font-size: 0.9rem; color: #555; margin-bottom: 2px; }
+          .balance { font-size: 1rem; font-weight: 800; color: #16a34a; margin-bottom: 16px; }
+          table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+          th { background: #333; color: white; padding: 6px 10px; text-align: left;
+               font-size: 8pt; font-weight: 700; white-space: nowrap;
+               -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          td { padding: 4px 10px; border-bottom: 1px solid #ccc; white-space: nowrap; }
+          tr.carryover-row td { background: #e8f4f8 !important; font-weight: 700; color: #0369a1;
+               border-top: 2px solid #666; border-bottom: 2px solid #666;
+               -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          tr.withdrawal-row td { background: #fff0f0 !important;
+               -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          @page { size: A4 portrait; margin: 8mm 10mm; }
+          @media print { .no-print { display: none; } }
+        </style>
+      </head><body>
+        <h2>💰 積立金管理表</h2>
+        <p class="meta">対象月：${monthLabel}</p>
+        <p class="balance">現在の残高（工賃原資）：${balance}</p>
+        ${tableHTML}
+        <div class="no-print" style="margin-top:20px;text-align:center;">
+          <button onclick="window.print()" style="padding:10px 30px;font-size:1rem;font-weight:700;
+            background:#2563eb;color:white;border:none;border-radius:10px;cursor:pointer;">
+            🖨 印刷する
+          </button>
+          <button onclick="window.close()" style="padding:10px 30px;font-size:1rem;font-weight:700;
+            background:#e5e7eb;color:#333;border:none;border-radius:10px;cursor:pointer;margin-left:10px;">
+            閉じる
+          </button>
+        </div>
+</body></html>`);
+      pw.document.close();
+    }
+
+    function saveSavingsRow() {
+      const dateInput = document.getElementById('savings-date-input').value;
+      const partner = document.getElementById('savings-partner').value.trim();
+      const content = document.getElementById('savings-content').value.trim();
+      const amount = parseInt(document.getElementById('savings-withdrawal').value) || 0;
+      const isDeposit = g_savingsAddMode === 'deposit';
+
+      if (!dateInput) { showNotify('日付を選択してください', 'error'); return; }
+      if (amount <= 0) { showNotify(isDeposit ? '入金額を入力してください' : '出金額を入力してください', 'error'); return; }
+
+      const parts = dateInput.split('-');
+      const dateStr = `${parts[0]}/${parts[1]}/${parts[2]}`;
+      // 入金は withdrawal にマイナス値として保存（既存テーブル構造と残高計算に完全互換）
+      const withdrawalVal = isDeposit ? -amount : amount;
+
+      GAS.addSavingsRow({ date: dateStr, partner: partner, content: content, withdrawal: withdrawalVal }).then(function (msg) {
+        showNotify(msg, 'success');
+        closeSavingsAddModal();
+        loadSavingsData();
+      }).catch(function (e) {
+        showNotify('エラー: ' + e, 'error');
+      });
+    }
+    // ── 小口現金タブ ──────────────────────────────
+    function initPettyCashMonthSelector() {
+      _initMonthSelect('pettycash-month-selector');
+    }
+
+    let g_allPettyCashData = [];
+
+    function loadPettyCashData() {
+      document.getElementById('pettycash-status').textContent = '読み込み中...';
+      GAS.getPettyCashData().then(function (rows) {
+        g_allPettyCashData = rows || [];
+        filterPettyCashByMonth();
+      }).catch(function (e) {
+        document.getElementById('pettycash-status').textContent = 'エラー: ' + e;
+      });
+    }
+
+    function filterPettyCashByMonth() {
+      const selectedMonth = document.getElementById('pettycash-month-selector').value;
+
+      const lastRow = g_allPettyCashData.length > 0
+        ? g_allPettyCashData[g_allPettyCashData.length - 1]
+        : null;
+      const currentBalance = lastRow ? lastRow.balance : 0;
+      document.getElementById('pettycash-balance-total').textContent = '¥' + currentBalance.toLocaleString();
+
+      // 「前月繰越金」はコード側で自動追加するため除外（DB登録分との重複防止）
+      const monthRows = g_allPettyCashData.filter(r =>
+        r.date && r.date.startsWith(selectedMonth) &&
+        (r.type === '入金' || r.type === '出金') &&
+        !(r.type === '入金' && r.memo && r.memo.includes('前月繰越'))
+      );
+
+      let carryover = 0;
+      g_allPettyCashData.forEach(r => {
+        if (r.date < selectedMonth + '-01') carryover = r.balance;
+      });
+
+      renderPettyCashTable(monthRows, carryover, selectedMonth);
+    }
+
+    function renderPettyCashTable(rows, carryover, month) {
+      const tbody = document.getElementById('pettycash-tbody');
+
+      if ((!rows || rows.length === 0) && carryover === 0) {
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-slate-400 py-12">この月のデータはありません</td></tr>`;
+        document.getElementById('pettycash-status').textContent = '0件';
+        return;
+      }
+
+      document.getElementById('pettycash-status').textContent = rows.length + '件';
+
+      const sorted = [...rows].reverse();
+
+      let html = sorted.map(r => {
+        const isDeposit = r.type === '入金';
+        const amount = Number(r.amount) || 0;
+        return `<tr class="${isDeposit ? 'deposit-row' : 'withdrawal-row'}" onclick="openPettyCashEditModal(${r.id})" style="cursor:pointer;" title="クリックで編集・削除">
+          <td class="font-mono text-sm">${formatDateWithDow(r.date)}</td>
+          <td>${isDeposit ? '<span class="text-blue-600 font-bold">入金</span>' : '<span class="text-red-500 font-bold">出金</span>'}</td>
+          <td class="text-slate-600">${r.reason || ''}</td>
+          <td class="text-slate-500 text-sm">${r.memo || ''}</td>
+          <td class="text-right font-mono font-bold text-blue-600">${isDeposit ? '¥' + amount.toLocaleString() : ''}</td>
+          <td class="text-right font-mono font-bold ${!isDeposit ? 'text-red-500' : ''}">${!isDeposit ? '¥' + amount.toLocaleString() : ''}</td>
+          <td class="text-right font-mono font-black text-emerald-600 text-base">¥${r.balance.toLocaleString()}</td>
+        </tr>`;
+      }).join('');
+
+      if (carryover !== 0) {
+        html += `<tr class="carryover-row">
+          <td class="font-mono text-sm">${formatDateWithDow(month + '-01')}</td>
+          <td></td><td>📋 前月繰越</td><td></td><td></td><td></td>
+          <td class="text-right font-mono font-black text-sky-700 text-base">¥${carryover.toLocaleString()}</td>
+        </tr>`;
+      }
+
+      tbody.innerHTML = html;
+    }
+
+    let g_pettyCashType = '入金';
+
+    function openPettyCashModal(type) {
+      g_pettyCashType = type;
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      document.getElementById('pettycash-modal-title').textContent = (type === '入金' ? '入金を追加' : '出金を追加');
+      document.getElementById('pettycash-date').value = dateStr;
+      document.getElementById('pettycash-amount').value = '';
+      document.getElementById('pettycash-category').selectedIndex = 0;
+      document.getElementById('pettycash-memo').value = '';
+      document.getElementById('pettycash-supplier-select').value = '';
+      document.getElementById('pettycash-supplier').value = '';
+      document.getElementById('pettycash-note').value = '';
+      document.getElementById('pettycash-category-wrap').style.display = (type === '入金') ? 'none' : '';
+      document.getElementById('pettycash-modal').classList.remove('hidden');
+      document.getElementById('pettycash-modal').classList.add('flex');
+    }
+
+    function closePettyCashModal() {
+      document.getElementById('pettycash-modal').classList.add('hidden');
+      document.getElementById('pettycash-modal').classList.remove('flex');
+    }
+
+    function savePettyCashRow() {
+      const dateInput = document.getElementById('pettycash-date').value;
+      const amount = parseInt(document.getElementById('pettycash-amount').value) || 0;
+      const category = g_pettyCashType === '出金' ? document.getElementById('pettycash-category').value : '';
+      const memo = document.getElementById('pettycash-memo').value.trim();
+      const supplier = document.getElementById('pettycash-supplier').value.trim();
+      const note = document.getElementById('pettycash-note').value.trim();
+      // memo列：支払先 / 内容 / 備考 の形式で結合
+      const memoStr = [memo, supplier, note].filter(Boolean).join(' / ');
+
+      if (!dateInput) { showNotify('日付を選択してください', 'error'); return; }
+      if (amount <= 0) { showNotify('金額を入力してください', 'error'); return; }
+      if (g_pettyCashType === '出金' && !category) { showNotify('内訳を選択してください', 'error'); return; }
+
+      GAS.addPettyCashRow({ date: dateInput, type: g_pettyCashType, amount: amount, reason: category, memo: memoStr }).then(function () {
+        showNotify('保存しました', 'success');
+        closePettyCashModal();
+        loadPettyCashData();
+      }).catch(function (e) {
+        showNotify('エラー: ' + e, 'error');
+      });
+    }
+
+    function openPettyCashEditModal(id) {
+      const row = g_allPettyCashData.filter(r => r.id === id)[0];
+      if (!row) return;
+      const isDeposit = row.type === '入金';
+      document.getElementById('pettycash-edit-id').value = id;
+      document.getElementById('pettycash-edit-type').value = row.type;
+      document.getElementById('pettycash-edit-title').textContent = (isDeposit ? '✏️ 入金を編集' : '✏️ 出金を編集');
+      document.getElementById('pettycash-edit-date').value = row.date;
+      document.getElementById('pettycash-edit-amount').value = row.amount;
+      document.getElementById('pettycash-edit-memo').value = row.memo || '';
+      // 内訳（出金のみ）
+      const catWrap = document.getElementById('pettycash-edit-category-wrap');
+      catWrap.style.display = isDeposit ? 'none' : '';
+      if (!isDeposit && row.reason) {
+        document.getElementById('pettycash-edit-category').value = row.reason;
+      }
+      document.getElementById('pettycash-edit-modal').classList.remove('hidden');
+      document.getElementById('pettycash-edit-modal').classList.add('flex');
+    }
+
+    function closePettyCashEditModal() {
+      document.getElementById('pettycash-edit-modal').classList.add('hidden');
+      document.getElementById('pettycash-edit-modal').classList.remove('flex');
+    }
+
+    function savePettyCashEdit() {
+      const id = document.getElementById('pettycash-edit-id').value;
+      const type = document.getElementById('pettycash-edit-type').value;
+      const date = document.getElementById('pettycash-edit-date').value;
+      const amount = parseInt(document.getElementById('pettycash-edit-amount').value) || 0;
+      const reason = type === '出金' ? document.getElementById('pettycash-edit-category').value : '';
+      const memo = document.getElementById('pettycash-edit-memo').value.trim();
+      if (!date) { showNotify('日付を入力してください', 'error'); return; }
+      if (amount <= 0) { showNotify('金額を入力してください', 'error'); return; }
+      // PATCH
+      fetch(`${SUPABASE_URL}/rest/v1/petty_cash?id=eq.${id}`, {
+        method: 'PATCH',
+        headers: {
+          'apikey': SUPABASE_ANON,
+          'Authorization': 'Bearer ' + SUPABASE_ANON,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal'
+        },
+        body: JSON.stringify({ date, type, amount, reason, memo })
+      }).then(res => {
+        if (!res.ok) throw new Error('更新失敗');
+        showNotify('更新しました', 'success');
+        closePettyCashEditModal();
+        loadPettyCashData();
+      }).catch(e => showNotify('エラー: ' + e, 'error'));
+    }
+
+    function deletePettyCashRowById() {
+      if (!confirm('この記録を削除しますか？')) return;
+      const id = document.getElementById('pettycash-edit-id').value;
+      GAS.deletePettyCashRow(id).then(() => {
+        showNotify('削除しました', 'success');
+        closePettyCashEditModal();
+        loadPettyCashData();
+      }).catch(e => showNotify('エラー: ' + e, 'error'));
+    }
+
+    function onPettyCashSupplierSelect() {
+      const sel = document.getElementById('pettycash-supplier-select').value;
+      if (sel && sel !== 'その他（直接入力）') {
+        document.getElementById('pettycash-supplier').value = sel;
+      } else if (sel === 'その他（直接入力）') {
+        document.getElementById('pettycash-supplier').value = '';
+        document.getElementById('pettycash-supplier').focus();
+      }
+    }
+
+    function deletePettyCashRow(id) {
+      if (!confirm('この記録を削除しますか？')) return;
+      GAS.deletePettyCashRow(id).then(function () {
+        showNotify('削除しました', 'success');
+        loadPettyCashData();
+      }).catch(function (e) {
+        showNotify('エラー: ' + e, 'error');
+      });
+    }
+
+    function printPettyCash() {
+      const sel = document.getElementById('pettycash-month-selector');
+      const monthLabel = sel.options[sel.selectedIndex].innerText;
+      const selectedMonth = sel.value;
+      const CATS = ['消耗品費', '旅費交通費', '通信費', '水道光熱費', '新聞図書費', '雑費'];
+
+      // 選択月のデータ（昇順・小口現金の入金／出金のみ。ガソリンカード等とDB登録の前月繰越を除外）
+      const monthRows = g_allPettyCashData.filter(r =>
+        r.date && r.date.startsWith(selectedMonth) &&
+        (r.type === '入金' || r.type === '出金') &&
+        !(r.type === '入金' && r.memo && r.memo.includes('前月繰越'))
+      );
+
+      // 前月繰越
+      let carryover = 0;
+      g_allPettyCashData.forEach(r => {
+        if (r.date < selectedMonth + '-01') carryover = r.balance;
+      });
+
+      // 科目別合計
+      const catTotals = {}; CATS.forEach(c => catTotals[c] = 0);
+      let totalReceive = 0, totalPay = 0;
+
+      // 行HTML生成
+      let rowsHtml = '';
+      rowsHtml += `<tr class="carry-row">
+        <td>${selectedMonth.split('-')[1]}/1</td>
+        <td>前月繰越</td>
+        <td class="num">${carryover ? carryover.toLocaleString() : ''}</td>
+        <td class="num"></td>
+        ${CATS.map(() => '<td class="num"></td>').join('')}
+        <td class="num bold">${carryover.toLocaleString()}</td>
+      </tr>`;
+
+      monthRows.forEach(r => {
+        const d = new Date(r.date);
+        const md = `${d.getMonth() + 1}/${d.getDate()}`;
+        const amount = Number(r.amount) || 0;
+        const isDeposit = r.type === '入金';
+        if (isDeposit) totalReceive += amount; else totalPay += amount;
+        if (!isDeposit && r.reason && catTotals[r.reason] !== undefined) catTotals[r.reason] += amount;
+
+        rowsHtml += `<tr>
+          <td>${md}</td>
+          <td>${r.memo || (isDeposit ? '受入' : r.reason || '')}</td>
+          <td class="num">${isDeposit ? amount.toLocaleString() : ''}</td>
+          <td class="num">${!isDeposit ? amount.toLocaleString() : ''}</td>
+          ${CATS.map(c => `<td class="num">${(!isDeposit && r.reason === c) ? amount.toLocaleString() : ''}</td>`).join('')}
+          <td class="num bold">${r.balance.toLocaleString()}</td>
+        </tr>`;
+      });
+
+      // 合計行
+      rowsHtml += `<tr class="total-row">
+        <td colspan="2">合計</td>
+        <td class="num">${totalReceive.toLocaleString()}</td>
+        <td class="num">${totalPay.toLocaleString()}</td>
+        ${CATS.map(c => `<td class="num">${catTotals[c] ? catTotals[c].toLocaleString() : ''}</td>`).join('')}
+        <td class="num"></td>
+      </tr>`;
+
+      const finalBalance = monthRows.length ? monthRows[monthRows.length - 1].balance : carryover;
+
+      var pw = window.open('', '_blank', 'width=1100,height=750');
+      pw.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+        <title>小口現金出納帳 印刷</title>
+        <style>
+          body { font-family: 'Hiragino Mincho ProN', serif; padding: 20px; color: #222; }
+          h2 { font-size: 1.3rem; text-align: center; margin-bottom: 6px; letter-spacing: 0.3em; }
+          .meta { font-size: 0.85rem; color: #555; margin-bottom: 12px; text-align: right; }
+          table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+          th, td { border: 1px solid #333; padding: 4px 6px; }
+          th { background: #f0ebe0; text-align: center; font-weight: 700;
+               -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          th.group { background: #e0d8c8; }
+          td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+          td.bold { font-weight: 700; }
+          tr.carry-row td { background: #f5f0e8 !important; font-weight: 700;
+               -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          tr.total-row td { background: #eee !important; font-weight: 800; border-top: 2px solid #333;
+               -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          @page { size: A4 landscape; margin: 10mm; }
+          @media print { .no-print { display: none; } }
+        </style>
+      </head><body>
+        <h2>小 口 現 金 出 納 帳</h2>
+        <p class="meta">対象月：${monthLabel}　　現在の残高：¥${finalBalance.toLocaleString()}</p>
+        <table>
+          <thead>
+            <tr>
+              <th rowspan="2">月日</th>
+              <th rowspan="2">摘要</th>
+              <th rowspan="2">受入</th>
+              <th rowspan="2">支払</th>
+              <th colspan="6" class="group">内訳</th>
+              <th rowspan="2">残高</th>
+            </tr>
+            <tr>
+              ${CATS.map(c => `<th class="group">${c}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+          </tbody>
+        </table>
+        <div class="no-print" style="margin-top:20px;text-align:center;">
+          <button onclick="window.print()" style="padding:10px 30px;font-size:1rem;font-weight:700;
+            background:#2563eb;color:white;border:none;border-radius:10px;cursor:pointer;">
+            🖨 印刷する
+          </button>
+          <button onclick="window.close()" style="padding:10px 30px;font-size:1rem;font-weight:700;
+            background:#e5e7eb;color:#333;border:none;border-radius:10px;cursor:pointer;margin-left:10px;">
+            閉じる
+          </button>
+        </div>
+</body></html>`);
+      pw.document.close();
+    }
+
+    function openSavingsEditModal(id) {
+      const row = g_allSavingsData.filter(r => r.id === id)[0];
+      if (!row) return;
+      const isDeposit = row.type === 'deposit';
+      document.getElementById('savings-edit-id').value = id;
+      document.getElementById('savings-edit-type').value = isDeposit ? 'deposit' : 'withdrawal';
+      document.getElementById('savings-edit-title').textContent = isDeposit ? '✏️ 入金データを編集' : '✏️ 出金データを編集';
+      document.getElementById('savings-edit-amount-label').textContent = isDeposit ? '入金額（円）' : '出金額（円）';
+      document.getElementById('savings-edit-date').value = row.date;
+      document.getElementById('savings-edit-partner').value = row.partner || '';
+      document.getElementById('savings-edit-content').value = row.content || '';
+      document.getElementById('savings-edit-withdrawal').value = isDeposit ? (row.deposit || '') : (row.withdrawal || '');
+      document.getElementById('savings-edit-modal').classList.remove('hidden');
+      document.getElementById('savings-edit-modal').classList.add('flex');
+    }
+
+    function closeSavingsEditModal() {
+      document.getElementById('savings-edit-modal').classList.add('hidden');
+      document.getElementById('savings-edit-modal').classList.remove('flex');
+    }
+
+    function saveSavingsEdit() {
+      const id = document.getElementById('savings-edit-id').value;
+      const type = document.getElementById('savings-edit-type').value;
+      const isDeposit = type === 'deposit';
+      const date = document.getElementById('savings-edit-date').value;
+      const partner = document.getElementById('savings-edit-partner').value.trim();
+      const content = document.getElementById('savings-edit-content').value.trim();
+      const amount = parseInt(document.getElementById('savings-edit-withdrawal').value) || 0;
+      if (!date) { showNotify('日付を入力してください', 'error'); return; }
+      if (amount <= 0) { showNotify(isDeposit ? '入金額を入力してください' : '出金額を入力してください', 'error'); return; }
+      const withdrawal = isDeposit ? -amount : amount;
+      GAS.updateSavingsRow({ id, date, partner, content, withdrawal }).then(() => {
+        showNotify('更新しました', 'success');
+        closeSavingsEditModal();
+        loadSavingsData();
+      }).catch(e => showNotify('エラー: ' + e, 'error'));
+    }
+
+    function deleteSavingsRow() {
+      const isDeposit = document.getElementById('savings-edit-type').value === 'deposit';
+      if (!confirm(isDeposit ? 'この入金データを削除しますか？' : 'この出金データを削除しますか？')) return;
+      const id = document.getElementById('savings-edit-id').value;
+      GAS.deleteSavingsRow(id).then(() => {
+        showNotify('削除しました', 'success');
+        closeSavingsEditModal();
+        loadSavingsData();
+      }).catch(e => showNotify('エラー: ' + e, 'error'));
+    }
+
+    // ── アーカイブ ──────────────────────────────────
+    function initArchiveYear() {
+      const sel = document.getElementById('archive-year');
+      const now = new Date();
+      sel.innerHTML = '';
+      for (let y = now.getFullYear(); y >= 2024; y--) {
+        const opt = document.createElement('option');
+        opt.value = y; opt.textContent = y + '年';
+        sel.appendChild(opt);
+      }
+    }
+
+    async function fetchTableAsCSV(t) {
+      const from = t.fromVal || `${t.year}-01-01`;
+      const to = t.toVal || `${t.year}-12-31`;
+      const PAGE = 1000;
+      let allRows = [];
+      let offset = 0;
+
+      // 1000件ずつ全件取得
+      while (true) {
+        const res = await fetch(
+          `${SUPABASE_URL}/rest/v1/${t.table}?${t.dateCol}=gte.${encodeURIComponent(from)}&${t.dateCol}=lte.${encodeURIComponent(to)}&select=${t.columns}&order=${t.dateCol}.asc&limit=${PAGE}&offset=${offset}`,
+          { headers: { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON, 'Prefer': 'count=none' } }
+        );
+        if (!res.ok) throw new Error(t.table + ' 取得失敗');
+        const rows = await res.json();
+        allRows = allRows.concat(rows);
+        if (rows.length < PAGE) break;
+        offset += PAGE;
+      }
+
+      if (!allRows.length) return null;
+      const cols = t.columns.split(',');
+      const csvHeader = t.header.map(h => `"${h}"`).join(',');
+      const csvRows = allRows.map(r => cols.map(c => {
+        const v = r[c.trim()] ?? '';
+        return `"${String(v).replace(/"/g, '""')}"`;
+      }).join(','));
+      return '\uFEFF' + csvHeader + '\n' + csvRows.join('\n');
+    }
+
+    function downloadBlob(content, filename) {
+      const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function archiveDownload() {
+      const year = document.getElementById('archive-year').value;
+      const status = document.getElementById('archive-status');
+      status.textContent = '取得中...';
+
+      try {
+        const tables = [
+          {
+            table: 'daily_summary', dateCol: 'date', year,
+            columns: 'date,sales_total,diff',
+            header: ['日付', '売上合計', '過不足'],
+            filename: `日計表_${year}.csv`
+          },
+          {
+            table: 'savings', dateCol: 'date', year,
+            columns: 'date,partner,content,withdrawal',
+            header: ['日付', '取引先', '内容', '出金額'],
+            filename: `積立金_${year}.csv`
+          },
+          {
+            table: 'order_items', dateCol: 'ts', year,
+            columns: 'ts,order_code,label,price,qty,subtotal,deposit,change,status',
+            header: ['日時', '注文ID', '商品名', '単価', '個数', '小計', '預り金', 'おつり', '状態'],
+            filename: `明細管理_${year}.csv`,
+            fromVal: `${year}-01-01T00:00:00`,
+            toVal: `${year}-12-31T23:59:59`
+          },
+          {
+            table: 'petty_cash', dateCol: 'date', year,
+            columns: 'date,type,amount,reason,memo',
+            header: ['日付', '種別', '金額', '内訳', '内容'],
+            filename: `小口現金_${year}.csv`
+          }
+        ];
+
+        let count = 0;
+        for (const t of tables) {
+          status.textContent = `${t.table} を取得中...`;
+          const csv = await fetchTableAsCSV(t);
+          if (csv) {
+            downloadBlob(csv, t.filename);
+            count++;
+            await new Promise(r => setTimeout(r, 300));
+          }
+        }
+        status.textContent = `✅ ${count}ファイルをダウンロードしました（${year}年）`;
+        showNotify(`${count}ファイルをダウンロードしました`, 'success');
+      } catch (e) {
+        status.textContent = '❌ エラー: ' + e.message;
+        showNotify('エラー: ' + e.message, 'error');
+      }
+    }
+
+    async function archiveDelete() {
+      const year = document.getElementById('archive-year').value;
+      if (!confirm(`【確認1/3】\n\n${year}年のデータをDBから削除します。\n\n必ずCSVをダウンロード済みであることを確認してください。`)) return;
+      if (!confirm(`【確認2/3】\n\n小口現金・積立金は残高を繰越行として自動挿入します。\n日計表・明細管理は完全に削除されます。\n\n本当によろしいですか？`)) return;
+      if (!confirm(`【確認3/3・最終確認】\n\n${year}年のデータを完全削除します。\nこの操作は絶対に取り消せません。\n\n実行しますか？`)) return;
+
+      const status = document.getElementById('archive-status');
+      const from = `${year}-01-01`;
+      const to = `${year}-12-31`;
+      const nextYear = String(parseInt(year) + 1);
+      const carryDate = `${nextYear}-01-01`;
+
+      try {
+        // ── 小口現金の残高を計算して繰越行を挿入 ──
+        status.textContent = '小口現金の残高を計算中...';
+        const pcRes = await fetch(
+          `${SUPABASE_URL}/rest/v1/petty_cash?date=lte.${to}&select=type,amount&order=date.asc`,
+          { headers: { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON } }
+        );
+        const pcRows = await pcRes.json();
+        let pcBalance = 0;
+        pcRows.forEach(r => {
+          if (r.type === '入金') {
+            pcBalance += Number(r.amount) || 0;
+          } else if (r.type === '出金') {
+            pcBalance -= Number(r.amount) || 0;
+          }
+        });
+        if (pcBalance > 0) {
+          await fetch(`${SUPABASE_URL}/rest/v1/petty_cash`, {
+            method: 'POST',
+            headers: {
+              'apikey': SUPABASE_ANON,
+              'Authorization': 'Bearer ' + SUPABASE_ANON,
+              'Content-Type': 'application/json',
+              'Prefer': 'return=minimal'
+            },
+            body: JSON.stringify({
+              date: carryDate, type: '入金', amount: pcBalance,
+              reason: '', memo: `前年繰越（${year}年末残高）`
+            })
+          });
+        }
+
+        // ── 積立金の残高を計算して繰越行をdaily_summaryに挿入 ──
+        status.textContent = '積立金の残高を計算中...';
+        const [dailyRes, savingsRes] = await Promise.all([
+          fetch(`${SUPABASE_URL}/rest/v1/daily_summary?date=lte.${to}&select=sales_total,diff`,
+            { headers: { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON } }),
+          fetch(`${SUPABASE_URL}/rest/v1/savings?date=lte.${to}&select=withdrawal`,
+            { headers: { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON } })
+        ]);
+        const dailyRows = await dailyRes.json();
+        const savingsRows = await savingsRes.json();
+        let svBalance = 0;
+        dailyRows.forEach(r => { svBalance += (Number(r.sales_total) || 0) + (Number(r.diff) || 0); });
+        savingsRows.forEach(r => { svBalance -= Number(r.withdrawal) || 0; });
+        if (svBalance > 0) {
+          // daily_summaryに繰越行として追加（sales_total=繰越額、diff=0）
+          await fetch(`${SUPABASE_URL}/rest/v1/daily_summary`, {
+            method: 'POST',
+            headers: {
+              'apikey': SUPABASE_ANON,
+              'Authorization': 'Bearer ' + SUPABASE_ANON,
+              'Content-Type': 'application/json',
+              'Prefer': 'return=minimal'
+            },
+            body: JSON.stringify({
+              date: carryDate,
+              sales_total: svBalance,
+              diff: 0
+            })
+          });
+        }
+
+        // ── 各テーブルの対象年データを削除 ──
+        const targets = [
+          { table: 'daily_summary', col: 'date', from, to },
+          { table: 'savings', col: 'date', from, to },
+          { table: 'order_items', col: 'ts', from: `${year}-01-01T00:00:00`, to: `${year}-12-31T23:59:59` },
+          { table: 'petty_cash', col: 'date', from, to }
+        ];
+        for (const t of targets) {
+          status.textContent = `${t.table} を削除中...`;
+          const res = await fetch(
+            `${SUPABASE_URL}/rest/v1/${t.table}?${t.col}=gte.${encodeURIComponent(t.from)}&${t.col}=lte.${encodeURIComponent(t.to)}`,
+            {
+              method: 'DELETE',
+              headers: {
+                'apikey': SUPABASE_ANON,
+                'Authorization': 'Bearer ' + SUPABASE_ANON,
+                'Prefer': 'return=minimal'
+              }
+            }
+          );
+          if (!res.ok) throw new Error(t.table + ' 削除失敗');
+        }
+
+        status.innerHTML = `✅ ${year}年のデータを削除しました<br>`
+          + `・小口現金 繰越残高：¥${pcBalance.toLocaleString()}<br>`
+          + `・積立金 繰越残高：¥${svBalance.toLocaleString()}<br>`
+          + `（${carryDate}付けで繰越行を自動挿入しました）`;
+        showNotify(`${year}年のデータを削除し繰越行を挿入しました`, 'success');
+
+      } catch (e) {
+        status.textContent = '❌ エラー: ' + e.message;
+        showNotify('エラー: ' + e.message, 'error');
+      }
+    }
+
+    // ── 設定タブ ──────────────────────────────────
+    function loadConfigData() {
+      GAS.getSettings().then(function (data) {
+        if (!data) data = {};
+        if (data.regiDefaults) {
+          var d = data.regiDefaults;
+          [10000, 5000, 1000, 500, 100, 50, 10, 5, 1].forEach(function (v) {
+            if (d['d' + v] !== undefined) document.getElementById('cfg-d-' + v).value = d['d' + v];
+          });
+          if (d.totalCash !== undefined) {
+            document.getElementById('cfg-total-cash').value = d.totalCash;
+          }
+        }
+        calcCfgFixed();
+      }).catch(function () { });
+    }
+
+    function calcCfgFixed() {
+      var denoms = [10000, 5000, 1000, 500, 100, 50, 10, 5, 1];
+      var total = 0;
+      denoms.forEach(function (v) {
+        var el = document.getElementById('cfg-d-' + v);
+        total += v * (parseInt(el.value) || 0);
+      });
+      var totalCash = parseInt(document.getElementById('cfg-total-cash').value) || 50000;
+      var safeCash = totalCash - total;
+      document.getElementById('cfg-fixed-cash').value = total;
+      document.getElementById('cfg-fixed-cash-display').textContent = '¥' + total.toLocaleString();
+      var safeEl = document.getElementById('cfg-safe-cash-display');
+      if (safeEl) {
+        safeEl.textContent = '¥' + safeCash.toLocaleString();
+        safeEl.style.color = safeCash < 0 ? 'var(--red, #ef4444)' : '';
+      }
+    }
+
+    function cfgSaveRegiDefaults() {
+      const defaults = {
+        fixedCash: parseInt(document.getElementById('cfg-fixed-cash').value) || 33300,
+        totalCash: parseInt(document.getElementById('cfg-total-cash').value) || 50000
+      };
+      [10000, 5000, 1000, 500, 100, 50, 10, 5, 1].forEach(v => {
+        defaults['d' + v] = parseInt(document.getElementById('cfg-d-' + v).value) || 0;
+      });
+      GAS.saveRegiDefaults(JSON.stringify(defaults)).then(function () { showNotify('レジ締め初期値を保存しました', 'success'); }).catch(function (e) { showNotify('エラー: ' + e, 'error'); });
+    }
+
+    // 各金種の入力値を0にクリアする
+    function clearRegiCounts() {
+      [10000, 5000, 1000, 500, 100, 50, 10, 5, 1].forEach(v => {
+        const el = document.getElementById('in-' + v);
+        if (el) el.value = 0;
+        const rollEl = document.getElementById('roll-' + v);
+        if (rollEl) rollEl.value = 0;
+      });
+      calculate();
+      showNotify('枚数と棒金をクリアしました', 'success');
+    }
+
+    // レジ締め初期値を適用（ボタン押下時）
+    function applyRegiDefaults(showMsg) {
+      GAS.getSettings().then(function (data) {
+        if (data && data.regiDefaults) {
+          const d = data.regiDefaults;
+          if (d.fixedCash !== undefined) {
+            g_fixed = d.fixedCash;
+            g_lastUserFixed = d.fixedCash;
+            const typeEl = document.getElementById('reconcile-type');
+            if (typeEl && typeEl.value !== 'sales') {
+              document.getElementById('in-fixed').value = 0;
+              g_fixed = 0;
+            } else {
+              document.getElementById('in-fixed').value = d.fixedCash;
+            }
+          }
+          [10000, 5000, 1000, 500, 100, 50, 10, 5, 1].forEach(v => {
+            const el = document.getElementById('in-' + v);
+            if (el && d['d' + v] !== undefined) el.value = d['d' + v];
+            const rollEl = document.getElementById('roll-' + v);
+            if (rollEl) rollEl.value = 0;
+          });
+          calculate();
+          if (showMsg) showNotify('初期値を読み込みました', 'success');
+        } else {
+          if (showMsg) showNotify('初期値が未設定です。設定タブで保存してください', 'error');
+        }
+      }).catch(function () {
+        if (showMsg) showNotify('読み込みエラー', 'error');
+      });
+    }
+
+    function showNotify(msg, type) {
+      const n = document.getElementById('notification');
+      n.innerText = msg;
+      n.className = `p-4 rounded-lg shadow-xl font-bold text-white transition-all duration-300 ${type === 'success' ? 'bg-emerald-500' : 'bg-rose-500'}`;
+      n.style.display = 'block';
+      setTimeout(() => { n.style.display = 'none'; }, 3000);
+    }
+
+    // ── 時計 ─────────────────────────────────────
+    function updateClock() {
+      var clk = document.getElementById('clock');
+      if (clk) clk.innerText = new Date().toLocaleTimeString('ja-JP', { hour12: false });
+    }
+
+
+    // ── 日付入力ボックスの曜日付き日本語表示（Windowsの空カッコ () 対策） ──
+    function formatJpDateWithDow(val) {
+      if (!val) return '----年--月--日(-)';
+      const parts = String(val).split('-');
+      if (parts.length !== 3) return val;
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      const d = parseInt(parts[2], 10);
+      if (!y || !m || !d) return val;
+      const dt = new Date(y, m - 1, d);
+      const dows = ['日', '月', '火', '水', '木', '金', '土'];
+      const dow = dows[dt.getDay()];
+      return `${y}年${String(m).padStart(2, '0')}月${String(d).padStart(2, '0')}日(${dow})`;
+    }
+
+    function initJapaneseDateInputs() {
+      const protoDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      document.querySelectorAll('input[type="date"]').forEach(inp => {
+        if (inp.classList.contains('jp-date-enhanced')) return;
+
+        const wrap = document.createElement('div');
+        const extraClasses = [];
+        if (inp.classList.contains('w-full') || inp.classList.contains('edit-input')) {
+          extraClasses.push('w-full');
+        }
+        if (inp.id === 'target-date-input') {
+          extraClasses.push('jp-date-wrap--regi');
+        } else if (inp.id === 'detail-date-input') {
+          extraClasses.push('jp-date-wrap--detail');
+        }
+        wrap.className = 'jp-date-wrap' + (extraClasses.length ? ' ' + extraClasses.join(' ') : '');
+
+        inp.parentNode.insertBefore(wrap, inp);
+
+        const overlay = document.createElement('span');
+        overlay.className = 'jp-date-overlay';
+        wrap.appendChild(overlay);
+
+        const icon = document.createElement('span');
+        icon.className = 'jp-date-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+        wrap.appendChild(icon);
+
+        inp.classList.add('jp-date-enhanced');
+        wrap.appendChild(inp);
+
+        const syncOverlay = () => {
+          const curVal = protoDesc ? protoDesc.get.call(inp) : inp.getAttribute('value');
+          overlay.textContent = formatJpDateWithDow(curVal) || '日付を選択';
+        };
+
+        if (protoDesc && protoDesc.get && protoDesc.set) {
+          Object.defineProperty(inp, 'value', {
+            configurable: true,
+            enumerable: true,
+            get: function () {
+              return protoDesc.get.call(this);
+            },
+            set: function (v) {
+              protoDesc.set.call(this, v);
+              syncOverlay();
+            }
+          });
+        }
+
+        inp.addEventListener('input', syncOverlay);
+        inp.addEventListener('change', syncOverlay);
+        inp.addEventListener('click', function () {
+          if (this.showPicker) {
+            try { this.showPicker(); } catch (e) { }
+          }
+        });
+        syncOverlay();
+      });
+    }
+
+
+  </script>
+  <script src="supabase-config.js"></script>
+  <script src="supabase-adapter.js"></script>
+  <script>
+    document.addEventListener('dblclick', function (e) {
+      e.preventDefault();
+    }, { passive: false });
+
+    window.onload = () => {
+      initJapaneseDateInputs();
+      initMonthSelector();
+      initSavingsMonthSelector();
+      initPettyCashMonthSelector();
+      initDetailDate();
+      initInputs();
+      loadData();
+      setInterval(updateClock, 1000);
+
+      // URLパラメータ(?tab=regi)またはハッシュ(#regi)でタブが指定されていたら自動切り替え
+      try {
+        var params = new URLSearchParams(location.search);
+        var requestedTab = params.get('tab') || location.hash.replace('#', '');
+        if (requestedTab && ['summary', 'regi', 'detail', 'savings', 'pettycash', 'config'].indexOf(requestedTab) >= 0) {
+          switchTab(requestedTab);
+        }
+      } catch (e) { }
+    };
+
+    // ── クレジットカード管理タブ（レシート提出用） ───────────
+    let g_allCreditCardData = [];
+
+    function initCreditCardMonthSelector() {
+      _initMonthSelect('creditcard-month-selector');
+    }
+
+    function loadCreditCardData() {
+      document.getElementById('creditcard-status').textContent = '読み込み中...';
+      const headers = {
+        'apikey': SUPABASE_ANON,
+        'Authorization': 'Bearer ' + SUPABASE_ANON,
+        'Range-Unit': 'items',
+        'Range': '0-9999'
+      };
+      fetch(SUPABASE_URL + '/rest/v1/petty_cash?type=eq.クレジットカード&order=date.asc,id.asc', { headers })
+        .then(res => {
+          if (!res.ok) throw new Error('通信エラー (' + res.status + ')');
+          return res.json();
+        })
+        .then(rows => {
+          g_allCreditCardData = rows || [];
+          document.getElementById('creditcard-status').textContent = g_allCreditCardData.length + '件';
+          filterCreditCardByMonth();
+        })
+        .catch(e => {
+          document.getElementById('creditcard-status').textContent = 'エラー: ' + e.message;
+        });
+    }
+
+    function parseCardMemo(memoStr) {
+      memoStr = String(memoStr || '').trim();
+      let status = '🧾 保管済';
+      let vehicle = 'N-BOX';
+      let fuelQty = '';
+      let cleanMemo = memoStr;
+
+      const sMatch = cleanMemo.match(/\[状況:([^\]]+)\]/);
+      if (sMatch) {
+        status = sMatch[1];
+        cleanMemo = cleanMemo.replace(sMatch[0], '').trim();
+      }
+      const vMatch = cleanMemo.match(/\[車両:([^\]]+)\]/);
+      if (vMatch) {
+        vehicle = vMatch[1];
+        cleanMemo = cleanMemo.replace(vMatch[0], '').trim();
+      }
+      const fMatch = cleanMemo.match(/\[給油:([0-9.]+)L\]/);
+      if (fMatch) {
+        fuelQty = fMatch[1];
+        cleanMemo = cleanMemo.replace(fMatch[0], '').trim();
+      }
+      return { status, vehicle, fuelQty, cleanMemo };
+    }
+
+    function buildCardMemoString(cleanMemo, status, vehicle, fuelQty) {
+      const parts = [];
+      if (status) parts.push('[状況:' + status + ']');
+      if (vehicle && vehicle !== 'なし') parts.push('[車両:' + vehicle + ']');
+      if (fuelQty && !isNaN(Number(fuelQty)) && Number(fuelQty) > 0) parts.push('[給油:' + Number(fuelQty) + 'L]');
+      if (cleanMemo) parts.push(cleanMemo);
+      return parts.join(' ');
+    }
+
+    function filterCreditCardByMonth() {
+      const ym = document.getElementById('creditcard-month-selector').value;
+      const monthRows = g_allCreditCardData.filter(r => r.date && r.date.startsWith(ym));
+
+      document.getElementById('creditcard-status').textContent = monthRows.length + '件';
+
+      let totalAmount = 0;
+      let totalFuel = 0;
+
+      monthRows.forEach(r => {
+        totalAmount += Number(r.amount) || 0;
+        const parsed = parseCardMemo(r.memo);
+        if (parsed.fuelQty) totalFuel += Number(parsed.fuelQty) || 0;
+      });
+
+      document.getElementById('creditcard-total-amount').textContent = '¥' + totalAmount.toLocaleString();
+      document.getElementById('creditcard-total-fuel').textContent = (Math.round(totalFuel * 10) / 10).toFixed(1) + ' L';
+
+      const tbody = document.getElementById('creditcard-tbody');
+      if (monthRows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-slate-400 py-12">この月のガソリンカード・レシート記録はありません</td></tr>';
+        return;
+      }
+
+      const sorted = [...monthRows].reverse();
+
+      tbody.innerHTML = sorted.map((r, idx) => {
+        const parsed = parseCardMemo(r.memo);
+        const amount = Number(r.amount) || 0;
+        const supplier = r.supplier || '-';
+        const vehicle = parsed.vehicle || '-';
+        const fuel = parsed.fuelQty ? parsed.fuelQty + ' L' : '-';
+        const memo = parsed.cleanMemo || '-';
+
+        let statusBadge = '<span class="bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full text-xs font-bold">🧾 保管済</span>';
+        if (parsed.status.includes('提出済')) {
+          statusBadge = '<span class="bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full text-xs font-bold">📤 提出済</span>';
+        } else if (parsed.status.includes('未着')) {
+          statusBadge = '<span class="bg-amber-50 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-full text-xs font-bold">⚠️ 未着</span>';
+        }
+
+        return '<tr class="cursor-pointer hover:bg-blue-50/40 transition" onclick="openCreditCardEditModal(' + r.id + ')" title="クリックして編集">'
+          + '<td class="text-center font-mono text-xs text-slate-400">' + (sorted.length - idx) + '</td>'
+          + '<td class="font-mono text-sm font-bold text-slate-700">' + formatDateWithDow(r.date) + '</td>'
+          + '<td class="text-center">' + statusBadge + '</td>'
+          + '<td class="text-xs font-bold text-slate-600">' + (vehicle !== '-' ? '<span class="bg-slate-100 px-1.5 py-0.5 rounded">' + vehicle + '</span>' : '-') + '</td>'
+          + '<td class="font-medium text-slate-800">' + supplier + '</td>'
+          + '<td class="text-right font-mono font-bold text-amber-700">' + fuel + '</td>'
+          + '<td class="text-slate-600 text-xs font-medium">' + (r.reason || '旅費交通費') + '</td>'
+          + '<td class="text-slate-500 text-xs">' + memo + '</td>'
+          + '<td class="text-right font-mono font-black text-slate-900 text-base">¥' + amount.toLocaleString() + '</td>'
+          + '</tr>';
+      }).join('');
+    }
+
+    function openCreditCardModal() {
+      document.getElementById('creditcard-modal-title').innerHTML = '<span class="material-icons text-blue-600">receipt</span><span>レシートを記録</span>';
+      document.getElementById('creditcard-edit-id').value = '';
+
+      const now = new Date();
+      const dateStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      document.getElementById('creditcard-date').value = dateStr;
+      document.getElementById('creditcard-status-select').value = '🧾 保管済';
+      document.getElementById('creditcard-amount').value = '';
+      document.getElementById('creditcard-category').selectedIndex = 0;
+      document.getElementById('creditcard-supplier-select').value = 'エネオス（ENEOS）';
+      document.getElementById('creditcard-supplier').value = 'エネオス（ENEOS）';
+      document.getElementById('creditcard-vehicle').value = 'N-BOX';
+      document.getElementById('creditcard-fuel-qty').value = '';
+      document.getElementById('creditcard-memo').value = '';
+
+      document.getElementById('creditcard-btn-delete').classList.add('hidden');
+      document.getElementById('creditcard-modal').classList.remove('hidden');
+      document.getElementById('creditcard-modal').classList.add('flex');
+      document.getElementById('creditcard-amount').focus();
+    }
+
+    function openCreditCardEditModal(id) {
+      const item = g_allCreditCardData.find(r => r.id === id);
+      if (!item) return;
+
+      document.getElementById('creditcard-modal-title').innerHTML = '<span class="material-icons text-blue-600">edit</span><span>レシート記録を編集</span>';
+      document.getElementById('creditcard-edit-id').value = item.id;
+      document.getElementById('creditcard-date').value = item.date;
+      document.getElementById('creditcard-amount').value = item.amount;
+      document.getElementById('creditcard-category').value = item.reason || '旅費交通費';
+      document.getElementById('creditcard-supplier').value = item.supplier || '';
+      document.getElementById('creditcard-supplier-select').value = '';
+
+      const parsed = parseCardMemo(item.memo);
+      document.getElementById('creditcard-status-select').value = parsed.status || '🧾 保管済';
+      document.getElementById('creditcard-vehicle').value = parsed.vehicle || 'N-BOX';
+      document.getElementById('creditcard-fuel-qty').value = parsed.fuelQty || '';
+      document.getElementById('creditcard-memo').value = parsed.cleanMemo || '';
+
+      document.getElementById('creditcard-btn-delete').classList.remove('hidden');
+      document.getElementById('creditcard-modal').classList.remove('hidden');
+      document.getElementById('creditcard-modal').classList.add('flex');
+    }
+
+    function closeCreditCardModal() {
+      document.getElementById('creditcard-modal').classList.add('hidden');
+      document.getElementById('creditcard-modal').classList.remove('flex');
+    }
+
+    function onCreditCardSupplierSelect() {
+      const sel = document.getElementById('creditcard-supplier-select').value;
+      if (sel && sel !== 'その他') {
+        document.getElementById('creditcard-supplier').value = sel;
+      } else if (sel === 'その他') {
+        document.getElementById('creditcard-supplier').value = '';
+        document.getElementById('creditcard-supplier').focus();
+      }
+    }
+
+    let g_isCardSaving = false;
+    function saveCreditCardRow() {
+      if (g_isCardSaving) return;
+
+      const editId = document.getElementById('creditcard-edit-id').value;
+      const date = document.getElementById('creditcard-date').value;
+      const amount = parseInt(document.getElementById('creditcard-amount').value, 10);
+      const status = document.getElementById('creditcard-status-select').value;
+      const category = document.getElementById('creditcard-category').value;
+      const supplier = document.getElementById('creditcard-supplier').value.trim();
+      const vehicle = document.getElementById('creditcard-vehicle').value;
+      const fuelQty = document.getElementById('creditcard-fuel-qty').value.trim();
+      const memo = document.getElementById('creditcard-memo').value.trim();
+
+      if (!date) { showNotify('利用日を入力してください', 'error'); return; }
+      if (!amount || amount <= 0) { showNotify('金額を入力してください', 'error'); return; }
+
+      const memoString = buildCardMemoString(memo, status, vehicle, fuelQty);
+
+      const payload = {
+        date: date,
+        type: 'クレジットカード',
+        amount: amount,
+        reason: category,
+        supplier: supplier,
+        memo: memoString
+      };
+
+      g_isCardSaving = true;
+      const saveBtn = document.getElementById('creditcard-btn-save');
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中...';
+
+      const headers = {
+        'apikey': SUPABASE_ANON,
+        'Authorization': 'Bearer ' + SUPABASE_ANON,
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation'
+      };
+
+      const p = editId
+        ? fetch(SUPABASE_URL + '/rest/v1/petty_cash?id=eq.' + editId, { method: 'PATCH', headers, body: JSON.stringify(payload) })
+        : fetch(SUPABASE_URL + '/rest/v1/petty_cash', { method: 'POST', headers, body: JSON.stringify(payload) });
+
+      p.then(res => {
+        if (!res.ok) throw new Error('保存失敗');
+        showNotify('保存しました', 'success');
+        closeCreditCardModal();
+        loadCreditCardData();
+      }).catch(e => {
+        showNotify('エラー: ' + e.message, 'error');
+      }).finally(() => {
+        g_isCardSaving = false;
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存';
+      });
+    }
+
+    function deleteCreditCardRowById() {
+      const editId = document.getElementById('creditcard-edit-id').value;
+      if (!editId) return;
+      if (!confirm('このレシート記録を削除しますか？')) return;
+
+      const headers = {
+        'apikey': SUPABASE_ANON,
+        'Authorization': 'Bearer ' + SUPABASE_ANON
+      };
+
+      fetch(SUPABASE_URL + '/rest/v1/petty_cash?id=eq.' + editId, { method: 'DELETE', headers })
+        .then(res => {
+          if (!res.ok) throw new Error('削除失敗');
+          showNotify('削除しました', 'success');
+          closeCreditCardModal();
+          loadCreditCardData();
+        })
+        .catch(e => showNotify('エラー: ' + e.message, 'error'));
+    }
+
+    function printCreditCardReport() {
+      const ym = document.getElementById('creditcard-month-selector').value;
+      const ymParts = ym.split('-');
+      const monthLabel = ymParts[0] + '年 ' + ymParts[1] + '月度';
+      const monthRows = g_allCreditCardData.filter(r => r.date && r.date.startsWith(ym));
+
+      if (monthRows.length === 0) {
+        showNotify('印刷対象のデータがありません', 'error');
+        return;
+      }
+
+      let totalAmount = 0;
+      let totalFuel = 0;
+
+      const rowsHtml = monthRows.map((r, i) => {
+        const parsed = parseCardMemo(r.memo);
+        const amount = Number(r.amount) || 0;
+        totalAmount += amount;
+        if (parsed.fuelQty) totalFuel += Number(parsed.fuelQty) || 0;
+
+        return '<tr>'
+          + '<td style="text-align:center;">' + (i + 1) + '</td>'
+          + '<td style="text-align:center;font-weight:bold;">' + r.date + '</td>'
+          + '<td style="text-align:center;">' + parsed.status + '</td>'
+          + '<td style="text-align:center;">' + (parsed.vehicle || '-') + '</td>'
+          + '<td>' + (r.supplier || '-') + '</td>'
+          + '<td style="text-align:right;">' + (parsed.fuelQty ? parsed.fuelQty + ' L' : '-') + '</td>'
+          + '<td>' + (r.reason || '旅費交通費') + '</td>'
+          + '<td>' + (parsed.cleanMemo || '-') + '</td>'
+          + '<td style="text-align:right;font-weight:bold;">¥' + amount.toLocaleString() + '</td>'
+          + '<td style="text-align:center;">☐</td>'
+          + '</tr>';
+      }).join('');
+
+      const totalFuelStr = (Math.round(totalFuel * 10) / 10).toFixed(1);
+
+      const pw = window.open('', '_blank', 'width=1100,height=750');
+      pw.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+        <title>ガソリンカード利用明細・レシート提出書</title>
+        <style>
+          body { font-family: 'Hiragino Mincho ProN', 'Yu Mincho', serif; padding: 25px; color: #111; }
+          .header-box { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #222; padding-bottom: 10px; margin-bottom: 12px; }
+          h2 { font-size: 1.4rem; margin: 0 0 6px 0; letter-spacing: 0.15em; font-weight: bold; }
+          .sub { font-size: 0.85rem; color: #444; }
+          .stamp-box { display: flex; gap: 8px; }
+          .stamp { border: 1px solid #444; width: 68px; text-align: center; font-size: 8pt; border-radius: 4px; }
+          .stamp-t { background: #f0f0f0; padding: 2px 0; border-bottom: 1px solid #444; }
+          .stamp-b { height: 42px; }
+          .summary-bar { display: flex; justify-content: space-between; font-size: 10pt; font-weight: bold; margin-bottom: 10px; background: #fafafa; padding: 6px 10px; border: 1px solid #ddd; }
+          table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+          th, td { border: 1px solid #333; padding: 5px 6px; }
+          th { background: #eef2f6; text-align: center; font-weight: bold; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          tr.total-row td { background: #f8fafc; font-weight: bold; border-top: 2px solid #333; }
+          @page { size: A4 landscape; margin: 10mm; }
+          @media print { .no-print { display: none; } }
+        </style>
+      </head><body>
+        <div class="header-box">
+          <div>
+            <h2>ガソリンカード利用明細・レシート提出書</h2>
+            <div class="sub">対象年月：${monthLabel}　　事業所名：ひとつぎ豊中小曽根</div>
+          </div>
+          <div class="stamp-box">
+            <div class="stamp"><div class="stamp-t">事業所長</div><div class="stamp-b"></div></div>
+            <div class="stamp"><div class="stamp-t">提出者印</div><div class="stamp-b"></div></div>
+            <div class="stamp"><div class="stamp-t">事務受領印</div><div class="stamp-b"></div></div>
+          </div>
+        </div>
+
+        <div class="summary-bar">
+          <span>利用合計金額：¥${totalAmount.toLocaleString()}（合計 ${monthRows.length} 枚）</span>
+          <span>給油量合計：${totalFuelStr} L</span>
+          <span style="font-weight:normal;color:#666;">印刷日：${new Date().toLocaleDateString('ja-JP')}</span>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th style="width:35px;">No.</th>
+              <th style="width:75px;">利用日</th>
+              <th style="width:75px;">状況</th>
+              <th style="width:65px;">車両</th>
+              <th style="width:130px;">給油所・支払先</th>
+              <th style="width:65px;">給油量</th>
+              <th style="width:85px;">内訳</th>
+              <th>内容・メモ（摘要）</th>
+              <th style="width:85px;">金額</th>
+              <th style="width:40px;">確認</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml}
+            <tr class="total-row">
+              <td colspan="5" style="text-align:center;">合　計</td>
+              <td style="text-align:right;">${totalFuelStr} L</td>
+              <td colspan="2"></td>
+              <td style="text-align:right;">¥${totalAmount.toLocaleString()}</td>
+              <td></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="no-print" style="margin-top:20px;text-align:center;">
+          <button onclick="window.print()" style="padding:10px 30px;font-size:1rem;font-weight:700;background:#2563eb;color:white;border:none;border-radius:10px;cursor:pointer;">
+            🖨 印刷する
+          </button>
+          <button onclick="window.close()" style="padding:10px 30px;font-size:1rem;font-weight:700;background:#e5e7eb;color:#333;border:none;border-radius:10px;cursor:pointer;margin-left:10px;">
+            閉じる
+          </button>
+        </div>
+      </body></html>`);
+      pw.document.close();
+    }
+
+    function exportCreditCardCSV() {
+      const ym = document.getElementById('creditcard-month-selector').value;
+      const monthRows = g_allCreditCardData.filter(r => r.date && r.date.startsWith(ym));
+      if (monthRows.length === 0) {
+        showNotify('出力対象のデータがありません', 'error');
+        return;
+      }
+
+      const rows = [
+        ['No.', '給油・利用日', 'レシート状況', '対象車両', '給油所・支払先', '給油量(L)', '内訳（科目）', '内容・メモ', '金額(円)']
+      ];
+
+      monthRows.forEach((r, i) => {
+        const parsed = parseCardMemo(r.memo);
+        rows.push([
+          i + 1,
+          r.date,
+          parsed.status || '',
+          parsed.vehicle || '',
+          r.supplier || '',
+          parsed.fuelQty || '',
+          r.reason || '',
+          parsed.cleanMemo || '',
+          Number(r.amount) || 0
+        ]);
+      });
+
+      const csvContent = rows.map(cols => cols.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+      const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ガソリンカード利用明細_' + ym + '.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+  </script>
+</body>
+
+</html>

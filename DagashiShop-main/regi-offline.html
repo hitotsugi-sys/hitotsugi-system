@@ -1,0 +1,2739 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>おかしのレジ（オフライン対応）</title>
+    <link href="https://fonts.googleapis.com/css2?family=Kaisei+Decol:wght@400;700&family=M+PLUS+Rounded+1c:wght@400;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --cream:   #fcf8f2;
+            --coral:   #f49576;
+            --sage:    #7fbfb4;
+            --mustard: #d4a23a;
+            --brown:   #3d4036;
+            --light:   #faf5ee;
+            --white:   #ffffff;
+        }
+
+        /* ═══════════════════════════
+           画面テーマ切り替え
+        ═══════════════════════════ */
+        [data-theme="dark"] {
+            --cream:   #181a20;
+            --coral:   #ff7a59;
+            --sage:    #40b5a5;
+            --mustard: #e5a93c;
+            --brown:   #f0f2f5;
+            --light:   #222630;
+            --white:   #2c303c;
+        }
+        [data-theme="dark"] .cart-section,
+        [data-theme="dark"] .total-section,
+        [data-theme="dark"] .checkout-left,
+        [data-theme="dark"] .cart-row {
+            background: #252932;
+            color: #f0f2f5;
+            border-color: #383e4d;
+        }
+        [data-theme="dark"] .app-header {
+            background: #232731;
+            border-bottom-color: #ff7a59;
+        }
+        [data-theme="dark"] .cart-row-name,
+        [data-theme="dark"] .memory-title,
+        [data-theme="dark"] .cfg-title {
+            color: #f0f2f5;
+        }
+        [data-theme="dark"] .checkout-receive-display {
+            background: #1c1f26;
+            color: #ffffff;
+            border-color: #383e4d;
+        }
+        [data-theme="dark"] .tenkey-btn {
+            background: #2a2e3b;
+            color: #ffffff;
+        }
+        [data-theme="dark"] .discount-section {
+            background: #232731;
+        }
+        [data-theme="dark"] .col-right {
+            border-left-color: #383e4d;
+        }
+        [data-theme="dark"] .cart-row.discount-row {
+            background: #2d291e;
+            border-color: var(--mustard);
+        }
+        [data-theme="dark"] .cart-row.free-row {
+            background: #2e2220;
+            border-color: var(--coral);
+        }
+        [data-theme="dark"] .qty-btn {
+            background: #1c1f26;
+            border-color: #383e4d;
+            color: #f0f2f5;
+        }
+        [data-theme="dark"] .cfg-input,
+        [data-theme="dark"] .cfg-modal select,
+        [data-theme="dark"] .cfg-modal input {
+            background: #1c1f26;
+            color: #f0f2f5;
+            border-color: #383e4d;
+        }
+        [data-theme="dark"] .cfg-modal select option {
+            background: #1c1f26;
+            color: #f0f2f5;
+        }
+        [data-theme="dark"] .cfg-theme-section {
+            border-color: #383e4d !important;
+        }
+        [data-theme="dark"] .cfg-col:first-child {
+            border-right-color: #383e4d;
+        }
+        [data-theme="dark"] .cfg-close,
+        [data-theme="dark"] .memory-close {
+            background: #1c1f26;
+            color: #cbd5e1;
+        }
+        [data-theme="dark"] #cfg-disc-list .cfg-row {
+            background: #2d291e !important;
+            border: 1px solid #574825;
+        }
+        [data-theme="dark"] #cfg-disc-list .cfg-row-name {
+            color: #fde68a;
+        }
+        [data-theme="dark"] .cfg-fixed-badge {
+            background: #1d2e2d;
+            color: var(--sage);
+        }
+        [data-theme="dark"] .cfg-del-btn {
+            background: #3b1c22;
+            border-color: #7f1d1d;
+            color: #fca5a5;
+        }
+        [data-theme="dark"] .emoji-pick-btn {
+            background: #1c1f26;
+            border-color: #383e4d;
+            color: #f0f2f5;
+        }
+        [data-theme="dark"] .emoji-picker-pop {
+            background: #252932;
+            border-color: #383e4d;
+        }
+        [data-theme="dark"] .emoji-cell.picked {
+            background: #3b2322;
+        }
+        [data-theme="dark"] .sales-modal-inner {
+            background: #2c303c;
+            color: #f0f2f5;
+        }
+        [data-theme="dark"] .sales-item-row {
+            border-bottom-color: #383e4d;
+        }
+        [data-theme="dark"] #ph-date-input {
+            background: #1c1f26 !important;
+            color: #f0f2f5 !important;
+            border-color: #383e4d !important;
+        }
+        [data-theme="dark"] #ph-summary-bar {
+            background: #2d291e !important;
+            border-color: #785c22 !important;
+            color: #fde68a !important;
+        }
+        [data-theme="dark"] .ph-order-card {
+            background: #222630 !important;
+            border-color: #383e4d !important;
+        }
+        [data-theme="dark"] .memory-slot {
+            border-color: #383e4d;
+        }
+        [data-theme="dark"] .memory-slot.has-data {
+            background: #1d2e2d;
+            border-color: var(--sage);
+        }
+        [data-theme="dark"] .mem-btn-del {
+            background: #1c1f26;
+            color: #94a3b8;
+        }
+        [data-theme="dark"] #point-use-input {
+            background: #1c1f26 !important;
+            color: #f0f2f5 !important;
+            border-color: #e8a854 !important;
+        }
+        [data-theme="dark"] .change-box {
+            background: #1d2e2d !important;
+            border-color: var(--sage) !important;
+        }
+        [data-theme="dark"] .checkout-left {
+            border-right-color: #383e4d;
+        }
+        [data-theme="dark"] .tenkey-preset {
+            background: #2d291e;
+            color: #fde68a;
+            border-color: var(--mustard);
+        }
+        [data-theme="dark"] .tenkey-btn.del {
+            background: #3b2023;
+            color: #ff7a59;
+        }
+        [data-theme="dark"] .receipt-btn {
+            background: #1c1f26;
+            border-color: #383e4d;
+            color: #f0f2f5;
+        }
+
+        [data-theme="vivid"] {
+            --cream:   #fffdf0;
+            --coral:   #ff2a55;
+            --sage:    #00c853;
+            --mustard: #ffab00;
+            --brown:   #1e272e;
+            --light:   #fff5fa;
+            --white:   #ffffff;
+        }
+        [data-theme="vivid"] .app-header {
+            background: linear-gradient(135deg, #ff2a85 0%, #ff6b00 50%, #ffb700 100%);
+            border-bottom: 3px solid #00c853;
+            color: #ffffff;
+        }
+        [data-theme="vivid"] .app-header h1 { color: #ffffff; }
+
+        [data-theme="chic"] {
+            --cream:   #f4f5f7;
+            --coral:   #4b6584;
+            --sage:    #778ca3;
+            --mustard: #a5b1c2;
+            --brown:   #2d3436;
+            --light:   #eef0f3;
+            --white:   #ffffff;
+        }
+        [data-theme="chic"] .tenkey-preset:nth-child(odd) {
+            background: var(--coral);
+            color: #ffffff;
+            border: 2px solid var(--coral);
+        }
+        [data-theme="chic"] .tenkey-preset:nth-child(odd):active {
+            background: #3b526f;
+            border-color: #3b526f;
+        }
+        [data-theme="chic"] .tenkey-preset:nth-child(even) {
+            background: var(--sage);
+            color: #ffffff;
+            border: 2px solid var(--sage);
+        }
+        [data-theme="chic"] .tenkey-preset:nth-child(even):active {
+            background: #62758c;
+            border-color: #62758c;
+        }
+
+        /* 🌸 さくらパステル */
+        [data-theme="sakura"] {
+            --cream:   #fff5f8;
+            --coral:   #f06292;
+            --sage:    #ab47bc;
+            --mustard: #f48fb1;
+            --brown:   #4a2c38;
+            --light:   #fce4ec;
+            --white:   #ffffff;
+        }
+
+        /* 🌊 ソーダマリン */
+        [data-theme="ocean"] {
+            --cream:   #f0f9ff;
+            --coral:   #0284c7;
+            --sage:    #0d9488;
+            --mustard: #38bdf8;
+            --brown:   #0f172a;
+            --light:   #e0f2fe;
+            --white:   #ffffff;
+        }
+
+        /* 🍵 抹茶カフェ */
+        [data-theme="matcha"] {
+            --cream:   #f4f8f2;
+            --coral:   #d97706;
+            --sage:    #4d7c0f;
+            --mustard: #a16207;
+            --brown:   #273822;
+            --light:   #e9f2e4;
+            --white:   #ffffff;
+        }
+
+        /* 🏮 昭和レトロ駄菓子屋 */
+        [data-theme="retro"] {
+            --cream:   #fbf3e4;
+            --coral:   #c0392b;
+            --sage:    #2980b9;
+            --mustard: #d35400;
+            --brown:   #3e2723;
+            --light:   #f3e5ab;
+            --white:   #fffdf7;
+        }
+
+        /* 🦄 ゆめかわユニコーン */
+        [data-theme="yumekawa"] {
+            --cream:   #faf5ff;
+            --coral:   #ec4899;
+            --sage:    #8b5cf6;
+            --mustard: #38bdf8;
+            --brown:   #3b1e54;
+            --light:   #f3e8ff;
+            --white:   #ffffff;
+        }
+
+        /* ── オフラインインジケーター ── */
+        #offline-indicator {
+            display: none;
+            align-items: center; gap: 6px;
+            background: #ef4444; color: white;
+            font-size: 12px; font-weight: 800;
+            padding: 3px 10px; border-radius: 999px;
+            animation: pulse-red 1.5s infinite;
+        }
+        #offline-indicator.show { display: flex; }
+        #queue-badge {
+            display: none;
+            background: #fbbf24; color: #78350f;
+            font-size: 11px; font-weight: 800;
+            padding: 2px 8px; border-radius: 999px;
+        }
+        #queue-badge.show { display: inline-block; }
+        @keyframes pulse-red {
+            0%,100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; touch-action: manipulation; }
+
+        html, body {
+            width: 100%; height: 100%;
+            overflow: hidden;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            background: var(--cream);
+            touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        button, input, select, textarea, .item-btn, .discount-btn, .tenkey-btn, .action-btn, .qty-btn {
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .app {
+            display: grid;
+            grid-template-rows: auto 1fr;
+            grid-template-columns: 2fr 1fr;
+            height: 100vh;
+        }
+
+        /* ヘッダー */
+        .app-header {
+            grid-column: 1 / -1;
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 6px 16px;
+            background: var(--white);
+            border-bottom: 3px solid var(--coral);
+            box-shadow: 0 2px 10px rgba(61,64,54,0.06);
+        }
+        .app-header h1 {
+            font-family: 'Kaisei Decol', serif;
+            font-size: 1.3rem; color: var(--brown);
+        }
+
+        .clock-display {
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 1.1rem; font-weight: 800;
+            color: var(--brown); background: var(--light);
+            padding: 4px 12px; border-radius: 8px;
+            letter-spacing: 0.05em;
+        }
+
+        .fullscreen-btn {
+            background: none; border: none;
+            font-size: 1.4rem; cursor: pointer;
+            padding: 4px 8px; border-radius: 8px;
+            transition: background 0.2s;
+            -webkit-tap-highlight-color: transparent;
+            line-height: 1;
+        }
+        .fullscreen-btn:hover { background: var(--light); }
+
+        .sales-badge {
+            font-size: 0.85rem; font-weight: 800;
+            background: var(--sage);
+            color: white; padding: 5px 12px;
+            border-radius: 20px; cursor: pointer;
+            white-space: nowrap;
+        }
+        .sales-badge:hover { opacity: 0.85; }
+
+        .menu-back-btn {
+            background: var(--light); border: 2px solid #ebe5da;
+            font-size: 1.2rem; padding: 4px 10px; border-radius: 8px;
+            cursor: pointer; transition: background 0.2s;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .menu-back-btn:hover { background: #ebe5da; }
+
+        /* 左カラム */
+        .col-left {
+            grid-column: 1;
+            display: flex; flex-direction: column;
+            padding: 8px; gap: 7px;
+            overflow-y: auto; overflow-x: hidden;
+            background: var(--cream);
+        }
+
+        .atari-banner {
+            display: none;
+            background: linear-gradient(135deg,var(--coral),#e07850);
+            color: white; border-radius: 8px;
+            padding: 6px 12px; font-weight: 800;
+            font-size: 0.82rem; text-align: center; flex-shrink: 0;
+        }
+        .atari-banner.show { display: block; }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(clamp(78px, 18vw, 130px), 1fr));
+            gap: clamp(5px, 1vw, 9px); flex-shrink: 0; align-content: start;
+        }
+
+        /* 商品ボタン */
+        .item-btn {
+            border: none; border-radius: 18px; padding: 0;
+            cursor: pointer; color: var(--brown);
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-weight: 800;
+            box-shadow: 0 3px 10px rgba(61,64,54,0.1);
+            transition: transform 0.1s;
+            -webkit-tap-highlight-color: transparent;
+            min-height: clamp(64px, 11vh, 96px);
+            position: relative;
+            overflow: hidden;
+        }
+        .item-btn::before {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(180deg, rgba(255,255,255,0.3) 0%, rgba(0,0,0,0.02) 100%);
+            pointer-events: none;
+        }
+        .item-btn:active { transform: scale(0.93); }
+        .btn-inner {
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            padding: clamp(6px, 1.2vh, 12px) 6px; gap: 2px;
+            position: relative; z-index: 1;
+        }
+        .btn-emoji { font-size: clamp(1.2rem, 3vw, 1.7rem); line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.1)); }
+        .btn-price {
+            font-size: clamp(1.1rem, 2.6vw, 1.6rem); font-weight: 800;
+            text-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            letter-spacing: 0.02em;
+        }
+        .btn-label {
+            font-size: clamp(0.55rem, 1.3vw, 0.7rem); opacity: 0.8; font-weight: 700;
+            background: rgba(0,0,0,0.06); padding: 1px 8px;
+            border-radius: 8px;
+        }
+
+        .btn-free {
+            background: #f0ebe4;
+            color: #8a8070 !important;
+            transition: transform 0.1s, background 0.2s;
+        }
+        .btn-free.waiting {
+            background: linear-gradient(135deg,var(--coral),#e07850) !important;
+            color: white !important;
+            animation: pulseWait 1s ease-in-out infinite;
+        }
+        @keyframes pulseWait {
+            0%,100% { box-shadow: 0 3px 10px rgba(244,149,118,0.4); }
+            50%      { box-shadow: 0 3px 20px rgba(244,149,118,0.8); }
+        }
+
+        /* 割引券 */
+        .discount-section {
+            flex-shrink: 0;
+            background: var(--white); border-radius: 12px;
+            padding: 7px 9px; border: 2px dashed var(--mustard);
+        }
+        .discount-title { font-size: clamp(0.58rem, 1.4vw, 0.68rem); color: var(--mustard); font-weight: 700; margin-bottom: 5px; }
+        .discount-grid  { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(50px, 11vw, 80px), 1fr)); gap: 5px; }
+        .discount-btn {
+            border: none; border-radius: 10px; padding: 0;
+            cursor: pointer; font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-weight: 800;
+            background: linear-gradient(135deg,#fdf0d5,#f5deb3);
+            color: #8a6d3b;
+            box-shadow: 0 2px 6px rgba(61,64,54,0.08);
+            -webkit-tap-highlight-color: transparent;
+        }
+        .discount-btn:active { transform: scale(0.93); }
+        .discount-btn-inner {
+            display: flex; flex-direction: column;
+            align-items: center; padding: clamp(5px, 1vh, 9px) 3px; gap: 1px;
+        }
+        .discount-btn-emoji  { font-size: clamp(0.8rem, 1.8vw, 1rem); }
+        .discount-btn-amount { font-size: clamp(0.75rem, 1.7vw, 0.95rem); font-weight: 800; }
+        .discount-btn-label  { font-size: clamp(0.52rem, 1.1vw, 0.62rem); opacity: 0.8; }
+
+        /* 右カラム */
+        .col-right {
+            grid-column: 2;
+            display: flex; flex-direction: column;
+            padding: 8px; gap: 7px;
+            overflow: hidden;
+            background: var(--white);
+            border-left: 2px solid #f0ebe4;
+        }
+
+        .cart-section {
+            flex: 1;
+            background: var(--light); border-radius: 12px;
+            padding: 9px; overflow-y: auto; min-height: 0;
+            cursor: pointer;
+        }
+        .cart-title { font-size: 0.82rem; color: #b0a898; font-weight: 700; margin-bottom: 7px; }
+        .cart-empty { color: #ccc; font-size: 1rem; }
+
+        .cart-break-line {
+            border-top: 1.5px dashed var(--mustard);
+            margin: 8px 0 6px 0;
+            position: relative;
+            opacity: 0.85;
+        }
+        .cart-break-line::after {
+            content: '─ 新しい欄 ─';
+            position: absolute;
+            right: 8px;
+            top: -8px;
+            background: var(--light);
+            padding: 0 4px;
+            font-size: 0.68rem;
+            color: #b0a898;
+            font-weight: 700;
+        }
+
+        .cart-row {
+            display: flex; align-items: center; gap: 5px;
+            background: white; border-radius: 10px;
+            padding: 8px 11px; margin-bottom: 5px;
+            animation: popIn 0.18s ease;
+            border: 1px solid #f0ebe4;
+        }
+        .cart-row.discount-row { background:#fdf6e3; border:1.5px solid var(--mustard); }
+        .cart-row.free-row     { background:#fdf0e0; border:1.5px solid var(--coral); }
+        .cart-row-emoji { font-size: 1.3rem; flex-shrink: 0; }
+        .cart-row-name  { font-size: 1rem; font-weight: 700; color: var(--brown); flex: 1; }
+        .cart-row-ctrl  { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+        .cart-row-qty   { font-size: 1rem; font-weight: 800; min-width: 32px; text-align: center; }
+        .cart-row-sub   { font-size: 1rem; font-weight: 800; color: var(--coral); min-width: 52px; text-align: right; flex-shrink: 0; }
+        .qty-btn {
+            background: var(--light); border: 1.5px solid #e0d8cc;
+            border-radius: 6px; width: 30px; height: 30px;
+            font-size: 1.1rem; font-weight: 800; cursor: pointer;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            display: flex; align-items: center; justify-content: center;
+            color: var(--brown);
+        }
+        .qty-btn:active { background: #e0d8cc; }
+
+        @keyframes popIn {
+            from { transform: scale(0.7); opacity: 0; }
+            to   { transform: scale(1);   opacity: 1; }
+        }
+
+        /* 合計 */
+        .total-section {
+            flex-shrink: 0; background: var(--light);
+            border-radius: 12px; padding: 8px 12px; text-align: center;
+        }
+        .total-label  { font-size: 0.85rem; color: #b0a898; font-weight: 700; }
+        .total-amount {
+            font-size: 3rem; font-weight: 800;
+            color: var(--coral); line-height: 1.1;
+        }
+        .total-amount.bump { animation: bump 0.2s ease; }
+        @keyframes bump {
+            0%  { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100%{ transform: scale(1); }
+        }
+        .total-yen  { font-size: 1.4rem; }
+        .item-count { font-size: 0.85rem; color: #b0a898; }
+
+        /* アクションボタン */
+        .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; flex-shrink: 0; }
+
+        /* メモリーモーダル */
+        .memory-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(61,64,54,0.45); z-index: 155;
+            align-items: center; justify-content: center;
+        }
+        .memory-overlay.show { display: flex; }
+        .memory-modal {
+            background: var(--white); border-radius: 24px;
+            width: 90vw; max-width: 520px; padding: 24px;
+            animation: modalIn 0.25s cubic-bezier(0.34,1.56,0.64,1);
+        }
+        .memory-header {
+            display: flex; justify-content: space-between;
+            align-items: center; margin-bottom: 16px;
+        }
+        .memory-title { font-size: 1.1rem; font-weight: 800; color: var(--brown); }
+        .memory-close {
+            background: var(--light); border: none; border-radius: 10px;
+            padding: 6px 14px; font-size: 0.85rem; font-weight: 700;
+            color: #8a8070; cursor: pointer;
+        }
+        .memory-cart-info {
+            background: var(--light); border-radius: 10px;
+            padding: 8px 12px; margin-bottom: 16px;
+            font-size: 0.85rem; font-weight: 700; color: var(--brown);
+        }
+        .memory-slots { display: flex; flex-direction: column; gap: 10px; }
+        .memory-slot {
+            display: flex; align-items: center; gap: 12px;
+            background: var(--light); border: 2px solid #e0d8cc;
+            border-radius: 14px; padding: 14px 16px;
+        }
+        .memory-slot.has-data { border-color: var(--sage); background: #eef7f4; }
+        .memory-slot-label {
+            font-size: 1.1rem; font-weight: 800; color: var(--brown);
+            width: 36px; text-align: center;
+        }
+        .memory-slot-info { flex: 1; }
+        .memory-slot-detail { font-size: 0.95rem; font-weight: 800; color: var(--sage); }
+        .memory-slot-items { font-size: 0.7rem; color: #b0a898; margin-top: 2px; }
+        .memory-slot-empty { font-size: 0.85rem; color: #ccc; }
+        .memory-slot-btns { display: flex; gap: 6px; }
+        .mem-btn {
+            border: none; border-radius: 10px; padding: 8px 16px;
+            font-size: 0.85rem; font-weight: 800; cursor: pointer;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+        }
+        .mem-btn:active { transform: scale(0.93); }
+        .mem-btn-save { background: var(--mustard); color: white; }
+        .mem-btn-load { background: var(--sage); color: white; }
+        .mem-btn-del  { background: #f0ebe4; color: #b0a898; font-size: 0.75rem; padding: 8px 10px; }
+        .action-btn {
+            border: none; border-radius: 12px; padding: 14px 6px;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 1.1rem; font-weight: 800;
+            cursor: pointer; color: white;
+            box-shadow: 0 3px 10px rgba(61,64,54,0.1);
+            -webkit-tap-highlight-color: transparent;
+        }
+        .action-btn:active { transform: scale(0.96); }
+        .btn-checkout { background: var(--sage); }
+        .btn-clear    { background: var(--coral); }
+
+        /* ═══════════════════════════
+           お会計モーダル
+        ═══════════════════════════ */
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(61,64,54,0.45); z-index: 100;
+            align-items: center; justify-content: center;
+        }
+        .modal-overlay.show { display: flex; }
+
+        .checkout-modal {
+            background: var(--white); border-radius: 24px;
+            width: 90vw; max-width: 820px;
+            display: grid; grid-template-columns: 1fr 1fr;
+            overflow: hidden;
+            animation: modalIn 0.25s cubic-bezier(0.34,1.56,0.64,1);
+            max-height: 88vh;
+        }
+        @keyframes modalIn {
+            from { transform: scale(0.82); opacity: 0; }
+            to   { transform: scale(1);    opacity: 1; }
+        }
+
+        .checkout-left {
+            padding: 22px 18px;
+            background: var(--light);
+            display: flex; flex-direction: column;
+            justify-content: space-between; gap: 12px;
+            border-right: 2px solid #f0ebe4;
+        }
+        .checkout-total-label { font-size: 0.75rem; color: #b0a898; font-weight: 700; }
+        .checkout-total-num   { font-size: 2.8rem; font-weight: 800; color: var(--coral); line-height: 1; }
+
+        .checkout-receive-label { font-size: 0.75rem; color: #8a8070; font-weight: 700; margin-bottom: 4px; }
+        .checkout-receive-display {
+            font-size: 2.4rem; font-weight: 800; color: var(--brown);
+            background: white; border: 2px solid #f0ebe4; border-radius: 12px;
+            padding: 10px 16px; min-height: 64px;
+            display: flex; align-items: center;
+        }
+        .cursor {
+            display: inline-block; width: 2px; height: 2rem;
+            background: var(--coral); margin-left: 3px;
+            animation: blink 1s step-end infinite;
+        }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
+
+        .change-box {
+            background: #eef7f4; border: 2px solid var(--sage);
+            border-radius: 12px; padding: 10px 14px;
+        }
+        .change-box-label { font-size: 0.72rem; color: var(--sage); font-weight: 700; }
+        .change-box-num   { font-size: 1.9rem; font-weight: 800; color: var(--sage); }
+        .change-error     { font-size: 0.85rem; font-weight: 700; color: var(--coral); }
+
+        .checkout-modal-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .checkout-cancel-btn {
+            background: var(--light); border: none; border-radius: 12px;
+            padding: 13px; font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 0.95rem; font-weight: 700; color: #8a8070; cursor: pointer;
+        }
+        .checkout-confirm-btn {
+            background: var(--sage);
+            border: none; border-radius: 12px; padding: 13px;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 0.95rem; font-weight: 800; color: white; cursor: pointer;
+        }
+        .checkout-confirm-btn:disabled { background: #ccc; cursor: not-allowed; }
+
+        .checkout-right {
+            padding: 16px;
+            display: flex; flex-direction: column; gap: 8px;
+        }
+        .tenkey-presets { display: flex; gap: 6px; flex-wrap: wrap; }
+        .tenkey-preset {
+            background: #fdf6e3; border: 2px solid var(--mustard);
+            border-radius: 10px; padding: 7px 12px;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 0.88rem; font-weight: 800; color: #8a6d3b;
+            cursor: pointer; flex: 1;
+        }
+        .tenkey-preset:active { background: #f5deb3; }
+
+        .tenkey-grid {
+            display: grid; grid-template-columns: repeat(3,1fr);
+            gap: 7px; flex: 1;
+        }
+        .tenkey-btn {
+            border: none; border-radius: 14px;
+            background: var(--light); color: var(--brown);
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 1.7rem; font-weight: 800;
+            cursor: pointer; padding: 0;
+            transition: background 0.1s, transform 0.1s;
+            -webkit-tap-highlight-color: transparent;
+            box-shadow: 0 2px 6px rgba(61,64,54,0.06);
+        }
+        .tenkey-btn:active { background: #e0d8cc; transform: scale(0.93); }
+        .tenkey-btn.zero   { grid-column: span 2; }
+        .tenkey-btn.del    { background: #fce8e2; color: var(--coral); }
+        .tenkey-btn.del:active { background: #f8d4c8; }
+        .tenkey-btn.chodo  {
+            background: var(--sage);
+            color: white; font-size: 1rem;
+        }
+        .tenkey-btn.chodo:active { background: #6aa99e; }
+
+        /* 売上確認モーダル */
+        .sales-modal-inner {
+            background: white; border-radius: 24px;
+            padding: 24px; width: 90vw; max-width: 420px;
+            animation: modalIn 0.25s cubic-bezier(0.34,1.56,0.64,1);
+        }
+        .sales-modal-header {
+            display: flex; justify-content: space-between;
+            align-items: center; margin-bottom: 16px;
+            font-size: 1.1rem; font-weight: 800; color: var(--brown);
+        }
+        .sales-total-big {
+            font-size: 3rem; font-weight: 800;
+            color: var(--sage); text-align: center;
+            margin: 8px 0 4px;
+        }
+        .sales-count {
+            text-align: center; font-size: 0.85rem;
+            color: #b0a898; font-weight: 700; margin-bottom: 16px;
+        }
+        .sales-breakdown {
+            background: var(--light); border-radius: 12px;
+            padding: 12px; max-height: 240px; overflow-y: auto;
+        }
+        .sales-item-row {
+            display: flex; justify-content: space-between;
+            align-items: center; padding: 5px 4px;
+            border-bottom: 1px solid #f0ebe4; font-size: 0.85rem;
+        }
+        .sales-item-row:last-child { border-bottom: none; }
+        .sales-item-name { font-weight: 700; color: var(--brown); }
+        .sales-item-amt  { font-weight: 800; color: var(--coral); }
+
+        /* 完了オーバーレイ */
+        .done-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(127,191,180,0.92); z-index: 200;
+            align-items: center; justify-content: center;
+            flex-direction: column; color: white; text-align: center;
+        }
+        .done-overlay.show { display: flex; }
+        .done-icon { font-size: 5rem; animation: doneAnim 0.45s ease; }
+        @keyframes doneAnim {
+            0%  { transform: scale(0) rotate(-30deg); }
+            70% { transform: scale(1.2) rotate(5deg); }
+            100%{ transform: scale(1)   rotate(0deg); }
+        }
+        .done-text { font-size: 1.8rem; font-weight: 800; margin-top: 12px; }
+        .done-sub  { font-size: 1.1rem; opacity: 0.88; margin-top: 6px; }
+
+        /* 設定ギアボタン */
+        .cfg-gear-btn {
+            background: none; border: none;
+            font-size: 1.3rem; cursor: pointer;
+            padding: 4px 8px; border-radius: 8px;
+            transition: all 0.2s;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .cfg-gear-btn:hover { background: var(--light); transform: scale(1.05); }
+
+        /* 設定モーダル */
+        .cfg-modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(61,64,54,0.45); z-index: 150;
+            align-items: center; justify-content: center;
+        }
+        .cfg-modal-overlay.show { display: flex; }
+        .cfg-modal {
+            background: var(--white); border-radius: 24px;
+            width: 92vw; max-width: 780px; max-height: 85vh;
+            overflow-y: auto; padding: 24px;
+            animation: modalIn 0.25s cubic-bezier(0.34,1.56,0.64,1);
+        }
+        .cfg-header {
+            display: flex; justify-content: space-between;
+            align-items: center; margin-bottom: 12px;
+        }
+        .cfg-body {
+            display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+        }
+        .cfg-col {
+            display: flex; flex-direction: column;
+        }
+        .cfg-col:first-child {
+            padding-right: 16px; border-right: 2px solid #f0ebe4;
+        }
+        .cfg-col:last-child {
+            padding-left: 4px;
+        }
+        .cfg-title { font-size: 1.1rem; font-weight: 800; color: var(--brown); }
+        .cfg-close {
+            background: var(--light); border: none; border-radius: 10px;
+            padding: 6px 14px; font-size: 0.85rem; font-weight: 700;
+            color: #8a8070; cursor: pointer;
+        }
+        .cfg-section-label { font-size: 0.75rem; color: #b0a898; font-weight: 700; margin: 14px 0 8px; }
+        .cfg-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; max-height: 320px; overflow-y: auto; }
+        .cfg-row {
+            display: flex; align-items: center; gap: 8px;
+            background: var(--light); border-radius: 10px; padding: 8px 12px;
+        }
+        .cfg-row-emoji { font-size: 1.1rem; }
+        .cfg-row-name { font-size: 0.85rem; font-weight: 700; color: var(--brown); flex: 1; }
+        .cfg-row-price { font-size: 0.8rem; font-weight: 700; color: var(--coral); }
+        .cfg-fixed-badge { font-size: 0.6rem; background: #eef3f7; color: var(--sage); border-radius: 5px; padding: 2px 6px; font-weight: 700; }
+        .cfg-del-btn {
+            background: #fef2f2; border: 1.5px solid #fecdd3;
+            border-radius: 7px; color: var(--coral); font-size: 0.72rem;
+            font-weight: 700; padding: 3px 8px; cursor: pointer;
+        }
+        .cfg-add-area {
+            background: var(--light); border-radius: 12px; padding: 12px; margin-bottom: 12px;
+        }
+        .cfg-add-row { display: flex; gap: 6px; align-items: flex-end; flex-wrap: wrap; }
+        .cfg-input {
+            border: 2px solid #e0d8cc; border-radius: 8px;
+            padding: 6px 8px; font-size: 0.85rem; font-weight: 700;
+            color: var(--brown); outline: none;
+        }
+        .cfg-input:focus { border-color: var(--sage); }
+        .cfg-add-btn {
+            background: var(--sage); border: none; border-radius: 8px;
+            padding: 7px 14px; color: white; font-weight: 800;
+            font-size: 0.85rem; cursor: pointer;
+        }
+        .cfg-error { color: var(--coral); font-size: 0.72rem; font-weight: 700; min-height: 16px; margin-top: 4px; }
+
+        /* レシートボタン */
+        .receipt-btn {
+            background: var(--light); border: 2px solid #e0d8cc;
+            border-radius: 10px; font-size: 1.3rem;
+            padding: 6px 12px; cursor: pointer;
+            transition: background 0.2s;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .receipt-btn:hover { background: #e0d8cc; }
+
+        /* レシートモーダル */
+        .receipt-overlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(61,64,54,0.5); z-index: 160;
+            align-items: center; justify-content: center;
+        }
+        .receipt-overlay.show { display: flex; }
+        .receipt-modal {
+            background: #fff; border-radius: 20px; overflow: hidden;
+            display: flex; max-height: 90vh;
+            animation: modalIn 0.25s cubic-bezier(0.34,1.56,0.64,1);
+            box-shadow: 0 20px 60px rgba(0,0,0,0.2);
+        }
+        .receipt-paper {
+            width: 300px; padding: 20px 16px;
+            overflow-y: auto; font-size: 11px;
+            color: #333; border-right: 2px solid #f0ebe4;
+            background: #fafaf7;
+        }
+        .receipt-paper .r-logo { text-align: center; margin-bottom: 6px; }
+        .receipt-paper .r-logo img { width: 50px; height: 50px; }
+        .receipt-paper .r-shop { text-align: center; font-size: 15px; font-weight: 800; margin-bottom: 2px; }
+        .receipt-paper .r-info { text-align: center; font-size: 8.5px; color: #888; line-height: 1.5; margin-bottom: 8px; }
+        .receipt-paper .r-divider { border: none; border-top: 1px dashed #bbb; margin: 6px 0; }
+        .receipt-paper .r-date { display: flex; justify-content: space-between; font-size: 10px; color: #888; margin-bottom: 6px; }
+        .receipt-paper table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .receipt-paper th { text-align: left; font-weight: 700; border-bottom: 1px solid #ddd; padding: 3px 2px; font-size: 9px; color: #999; }
+        .receipt-paper td { padding: 3px 2px; }
+        .receipt-paper .r-total-row { display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; }
+        .receipt-paper .r-total-big { font-size: 17px; font-weight: 800; border-top: 2px solid #333; border-bottom: 2px solid #333; margin: 4px 0; padding: 4px 0; }
+        .receipt-paper .r-thanks { text-align: center; font-size: 11px; font-weight: 700; margin-top: 10px; color: #aaa; }
+        .receipt-actions {
+            display: flex; flex-direction: column; justify-content: center;
+            gap: 12px; padding: 20px;
+        }
+        .receipt-actions button {
+            padding: 12px 24px; font-size: 0.9rem; font-weight: 700;
+            border: none; border-radius: 10px; cursor: pointer;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+        }
+        .receipt-print-btn { background: var(--sage); color: white; }
+        .receipt-close-btn { background: var(--light); color: #8a8070; }
+
+        /* レシート印刷用 */
+        @media print {
+            body * { visibility: hidden !important; }
+            .receipt-paper, .receipt-paper * { visibility: visible !important; }
+            .receipt-paper {
+                position: fixed !important; left: 0; top: 0;
+                width: 58mm !important; border: none !important;
+                background: white !important;
+            }
+            .receipt-overlay { background: none !important; }
+            @page { size: 58mm auto; margin: 2mm; }
+        }
+
+        /* 絵文字ピッカー */
+        .emoji-pick-wrap { position: relative; }
+        .emoji-pick-btn {
+            width: 44px; height: 38px; text-align: center; font-size: 1.1rem;
+            cursor: pointer; border: 2px solid #e0d8cc; border-radius: 8px;
+            background: white;
+        }
+        .emoji-picker-pop {
+            display: none; position: absolute; bottom: calc(100% + 6px); left: 0;
+            z-index: 300; background: white; border: 2px solid #e0d8cc;
+            border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,0.14);
+            padding: 8px; width: 280px;
+        }
+        .emoji-picker-pop.open { display: block; }
+        .emoji-tabs { display: flex; gap: 2px; margin-bottom: 6px; flex-wrap: wrap; }
+        .emoji-tab {
+            background: var(--light); border: none; border-radius: 6px;
+            padding: 3px 6px; font-size: 0.62rem; font-weight: 700;
+            cursor: pointer; color: #8a8070;
+        }
+        .emoji-tab.active { background: var(--brown); color: white; }
+        .emoji-grid-pick {
+            display: grid; grid-template-columns: repeat(8, 1fr);
+            gap: 2px; max-height: 180px; overflow-y: auto;
+        }
+        .emoji-cell {
+            font-size: 1.2rem; padding: 4px 2px; text-align: center;
+            border-radius: 6px; cursor: pointer; border: none; background: none;
+        }
+        .emoji-cell:hover { background: var(--light); }
+        .emoji-cell.picked { background: #fef2f2; outline: 2px solid var(--coral); }
+    </style>
+</head>
+<body>
+
+<div class="app">
+
+    <!-- ヘッダー -->
+    <header class="app-header">
+        <h1>🍬 おかしのレジ</h1>
+        <div style="display:flex;align-items:center;gap:10px;">
+            <div id="offline-indicator">📵 オフライン</div>
+            <div id="queue-badge"></div>
+            <div class="sales-badge" id="sales-badge">本日 0円</div>
+            <div class="clock-display" id="clock-display">00:00</div>
+            <button class="cfg-gear-btn" id="fullscreen-btn" onclick="toggleFullscreen()" title="全画面表示">⛶</button>
+            <button class="cfg-gear-btn" onclick="openCfgModal()" title="設定">⚙️</button>
+        </div>
+    </header>
+
+    <!-- 左カラム：商品ボタン -->
+    <div class="col-left">
+        <div class="atari-banner" id="atari-banner">🎀 当たり！次に商品ボタンを押すと無料でカートに入ります　／　❌ 当たり券をもう一度押すと解除できます</div>
+        <div class="grid" id="item-grid"></div>
+        <div class="discount-section">
+            <div class="discount-title">🎟 わりびきけん・当たり券</div>
+            <div class="discount-grid" id="discount-grid">
+                <!-- JS で生成 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- 右カラム：カート・合計 -->
+    <div class="col-right">
+        <div class="cart-section" onclick="addCartBreak(event)">
+            <div class="cart-title">🛒 カートの中身</div>
+            <div id="cart-items-wrap">
+                <span class="cart-empty">まだ何も選んでいません</span>
+            </div>
+        </div>
+        <div class="total-section">
+            <div class="total-label">合 計</div>
+            <div class="total-amount" id="total-amount">0<span class="total-yen">円</span></div>
+            <div class="item-count" id="item-count"></div>
+        </div>
+        <div class="action-row">
+            <button class="action-btn btn-checkout" onclick="openCheckout()">💴 お会計</button>
+            <button class="action-btn btn-clear"    onclick="clearCart()">🗑 クリア</button>
+            <button class="action-btn" style="background:#64c8d6;" onclick="openMemoryModal()">📌 メモリー</button>
+            <button class="action-btn" style="background:#8c7ae6;" onclick="openPurchaseHistoryModal()">🧾 購入履歴</button>
+        </div>
+    </div>
+
+</div>
+
+<!-- お会計モーダル（テンキー版） -->
+<div class="modal-overlay" id="modal">
+    <div class="checkout-modal">
+        <!-- 左：金額表示 -->
+        <div class="checkout-left">
+            <div>
+                <div class="checkout-total-label">🧾 合計金額</div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <div class="checkout-total-num" id="modal-total">0円</div>
+                    <button onclick="printReceipt()" class="receipt-btn" title="レシート印刷">🖨</button>
+                </div>
+            </div>
+            <div style="margin:6px 0;">
+                <div style="font-size:0.72rem;color:#e8a854;font-weight:700;margin-bottom:4px;">🪙 ポイント使用（P）</div>
+                <input type="number" id="point-use-input" inputmode="numeric" placeholder="0"
+                    style="width:100%;padding:8px 10px;border:1.5px solid #e8a854;border-radius:10px;font-size:1.2rem;font-weight:800;text-align:right;background:#fffbf0;"
+                    oninput="updateReceiveDisplay()">
+            </div>
+            <div id="cash-amount-display" style="font-size:0.72rem;color:#8a8070;font-weight:700;margin-bottom:4px;text-align:right;"></div>
+            <div>
+                <div class="checkout-receive-label">💴 おあずかり金額（現金）</div>
+                <div class="checkout-receive-display">
+                    <span id="receive-display-num"></span><span class="cursor"></span>
+                </div>
+            </div>
+            <div class="change-box" id="change-box">
+                <div class="change-box-label">おつり</div>
+                <div class="change-box-num" id="change-num">—</div>
+            </div>
+            <div class="checkout-modal-btns">
+                <button class="checkout-cancel-btn"  onclick="closeModal()">キャンセル</button>
+                <button class="checkout-confirm-btn" id="confirm-btn" onclick="confirmCheckout()" disabled>✅ 確定</button>
+            </div>
+        </div>
+        <!-- 右：テンキー -->
+        <div class="checkout-right">
+            <div id="tenkey-mode-indicator" style="text-align:center;font-size:0.72rem;font-weight:800;padding:4px 8px;border-radius:8px;margin-bottom:4px;background:#e8f5e9;color:#2e7d32;">💴 おあずかり入力中</div>
+            <div class="tenkey-presets" id="tenkey-presets"></div>
+            <div class="tenkey-grid">
+                <button class="tenkey-btn" onclick="tenkey('7')">7</button>
+                <button class="tenkey-btn" onclick="tenkey('8')">8</button>
+                <button class="tenkey-btn" onclick="tenkey('9')">9</button>
+                <button class="tenkey-btn" onclick="tenkey('4')">4</button>
+                <button class="tenkey-btn" onclick="tenkey('5')">5</button>
+                <button class="tenkey-btn" onclick="tenkey('6')">6</button>
+                <button class="tenkey-btn" onclick="tenkey('1')">1</button>
+                <button class="tenkey-btn" onclick="tenkey('2')">2</button>
+                <button class="tenkey-btn" onclick="tenkey('3')">3</button>
+                <button class="tenkey-btn zero" onclick="tenkey('0')">0</button>
+                <button class="tenkey-btn del"  onclick="tenkeyDel()">⌫</button>
+                <button class="tenkey-btn chodo" onclick="tenkeyChodo()">ちょうど</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 売上確認モーダル -->
+<div class="modal-overlay" id="sales-modal">
+    <div class="sales-modal-inner">
+        <div class="sales-modal-header">
+            <span>📊 本日の売上</span>
+            <div style="display:flex;gap:8px;">
+                <button id="sales-refresh-btn" onclick="refreshSalesModal()" style="background:var(--sage);color:white;border:none;border-radius:8px;padding:6px 12px;font-family:'M PLUS Rounded 1c',sans-serif;font-size:0.85rem;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:4px;">🔄 最新に更新</button>
+                <button onclick="closeSalesModal()" style="background:var(--light);border:none;border-radius:8px;padding:6px 14px;font-family:'M PLUS Rounded 1c',sans-serif;font-size:0.85rem;font-weight:700;cursor:pointer;color:#888;">✕ 閉じる</button>
+            </div>
+        </div>
+        <div class="sales-total-big" id="sales-total-big">0円</div>
+        <div class="sales-count" id="sales-count">0件のお会計</div>
+    </div>
+</div>
+
+<!-- 購入履歴モーダル -->
+<div class="modal-overlay" id="purchase-history-modal">
+    <div class="sales-modal-inner" style="max-width: 580px; width: 92vw; max-height: 85vh; display: flex; flex-direction: column;">
+        <div class="sales-modal-header" style="margin-bottom: 12px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:1.3rem;">🧾</span>
+                <span style="font-weight:800;font-size:1.1rem;color:var(--brown);">購入履歴（会計明細）</span>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+                <button id="ph-refresh-btn" onclick="refreshPurchaseHistoryModal()" style="background:var(--sage);color:white;border:none;border-radius:8px;padding:6px 12px;font-family:'M PLUS Rounded 1c',sans-serif;font-size:0.85rem;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:4px;">🔄 更新</button>
+                <button onclick="closePurchaseHistoryModal()" style="background:var(--light);border:none;border-radius:8px;padding:6px 14px;font-family:'M PLUS Rounded 1c',sans-serif;font-size:0.85rem;font-weight:700;cursor:pointer;color:#888;">✕ 閉じる</button>
+            </div>
+        </div>
+
+        <!-- 検索・日付選択・クイック移動コントロールバー -->
+        <div style="display:flex;gap:6px;margin-bottom:12px;align-items:center;flex-wrap:wrap;">
+            <div style="flex:1;min-width:140px;display:flex;align-items:center;gap:6px;background:var(--light);border:2px solid #e0d8cc;border-radius:10px;padding:4px 10px;">
+                <span style="font-size:0.9rem;">🔍</span>
+                <input type="text" id="ph-search-input" placeholder="商品名や注文番号で検索..." oninput="filterPurchaseHistory()" style="border:none;background:none;outline:none;font-size:0.85rem;font-weight:700;width:100%;font-family:inherit;color:var(--brown);">
+            </div>
+            <div style="display:flex;gap:4px;align-items:center;">
+                <button onclick="shiftPhDate(-1)" style="background:white;border:1.5px solid #e0d8cc;border-radius:8px;padding:5px 8px;font-size:0.8rem;font-weight:800;cursor:pointer;color:var(--brown);" title="前日へ">◀ 前日</button>
+                <input type="date" id="ph-date-input" onchange="loadPurchaseHistoryForDate()" style="border:2px solid #e0d8cc;border-radius:10px;padding:4px 8px;font-size:0.85rem;font-weight:700;outline:none;font-family:inherit;color:var(--brown);background:white;">
+                <button onclick="shiftPhDate(1)" style="background:white;border:1.5px solid #e0d8cc;border-radius:8px;padding:5px 8px;font-size:0.8rem;font-weight:800;cursor:pointer;color:var(--brown);" title="翌日へ">翌日 ▶</button>
+                <button onclick="setPhToday()" style="background:#eef7f4;border:1.5px solid var(--sage);border-radius:8px;padding:5px 8px;font-size:0.8rem;font-weight:800;cursor:pointer;color:var(--sage);">本日</button>
+            </div>
+        </div>
+
+        <!-- 集計サマリーバー -->
+        <div id="ph-summary-bar" style="background:#fdf6e3;border:1.5px solid var(--mustard);border-radius:12px;padding:8px 12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;font-size:0.85rem;font-weight:700;color:#8a6d3b;">
+            <span>有効件数: <strong id="ph-total-count">0</strong>件</span>
+            <span>売上合計: <strong id="ph-total-sales" style="font-size:1rem;color:var(--coral);">¥0</strong></span>
+        </div>
+
+        <!-- 会計履歴リスト表示領域 -->
+        <div id="ph-list-container" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding-right:2px;">
+            <div style="text-align:center;padding:30px;color:#aaa;font-weight:700;">読み込み中...</div>
+        </div>
+    </div>
+</div>
+
+<!-- 完了オーバーレイ -->
+<div class="done-overlay" id="done-overlay">
+    <div class="done-icon">✅</div>
+    <div class="done-text">ありがとうございました！</div>
+    <div class="done-sub" id="done-sub"></div>
+</div>
+
+
+<!-- メモリーモーダル -->
+<div class="memory-overlay" id="memory-overlay" onclick="">
+    <div class="memory-modal">
+        <div class="memory-header">
+            <span class="memory-title">📌 メモリー（一時保存）</span>
+            <button class="memory-close" onclick="closeMemoryModal()">✕ 閉じる</button>
+        </div>
+        <div class="memory-cart-info" id="memory-cart-info"></div>
+        <div class="memory-slots" id="memory-slots"></div>
+    </div>
+</div>
+
+<!-- レシートモーダル -->
+<div class="receipt-overlay" id="receipt-overlay" onclick="">
+    <div class="receipt-modal">
+        <div class="receipt-paper" id="receipt-paper"></div>
+        <div class="receipt-actions">
+            <button class="receipt-print-btn" onclick="printReceiptWindow()">🖨 印刷</button>
+            <button class="receipt-close-btn" onclick="closeReceipt()">閉じる</button>
+        </div>
+    </div>
+</div>
+
+<!-- 設定モーダル -->
+<div class="cfg-modal-overlay" id="cfg-modal-overlay">
+    <div class="cfg-modal">
+        <div class="cfg-header">
+            <span class="cfg-title">⚙️ 設定</span>
+            <button class="cfg-close" onclick="closeCfgModal()">✕ 閉じる</button>
+        </div>
+
+        <div class="cfg-theme-section" style="background:var(--light);border-radius:14px;padding:14px 16px;margin-bottom:16px;border:2px solid #e0d8cc;">
+            <div style="font-size:0.95rem;font-weight:800;color:var(--brown);margin-bottom:10px;">🎨 テーマ・文字色設定</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                <div>
+                    <label style="font-size:0.75rem;font-weight:700;color:#8a8070;display:block;margin-bottom:4px;">💰 金額・文字の色</label>
+                    <select id="cfg-text-color-select" class="cfg-input" style="width:100%;cursor:pointer;" onchange="changeTextColorMode(this.value)">
+                        <option value="black">⚫ 黒文字（くっきり・おすすめ）</option>
+                        <option value="auto">🌈 カラフル（標準）</option>
+                        <option value="white">⚪ 白文字</option>
+                    </select>
+                </div>
+                <div>
+                    <label style="font-size:0.75rem;font-weight:700;color:#8a8070;display:block;margin-bottom:4px;">🖼 画面テーマ</label>
+                    <select id="cfg-theme-select" class="cfg-input" style="width:100%;cursor:pointer;" onchange="changeUiTheme(this.value)">
+                        <option value="natural">🍡 ナチュラル（標準）</option>
+                        <option value="vivid">🎨 ビビッドポップ</option>
+                        <option value="sakura">🌸 さくらパステル</option>
+                        <option value="ocean">🌊 ソーダマリン</option>
+                        <option value="matcha">🍵 抹茶カフェ</option>
+                        <option value="retro">🏮 昭和レトロ駄菓子屋</option>
+                        <option value="yumekawa">🦄 ゆめかわユニコーン</option>
+                        <option value="chic">🎬 シックモダン</option>
+                        <option value="dark">🌙 ダークモード</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="cfg-body">
+            <!-- 左：単価ボタン -->
+            <div class="cfg-col">
+                <div class="cfg-section-label">🍬 単価ボタン</div>
+                <div class="cfg-list" id="cfg-btn-list"></div>
+                <div class="cfg-add-area">
+                    <div class="cfg-add-row">
+                        <div class="emoji-pick-wrap">
+                            <button type="button" id="emoji-pick-btn" class="emoji-pick-btn" onclick="toggleEmojiPicker(event)">🍬</button>
+                            <input type="hidden" id="cfg-emoji" value="🍬">
+                            <div class="emoji-picker-pop" id="emoji-picker-pop">
+                                <div class="emoji-tabs" id="emoji-tabs"></div>
+                                <div class="emoji-grid-pick" id="emoji-grid-pick"></div>
+                            </div>
+                        </div>
+                        <input type="text" id="cfg-name" class="cfg-input" style="flex:1;min-width:60px;" placeholder="なまえ">
+                        <input type="number" id="cfg-price" class="cfg-input" style="width:60px;" placeholder="円" min="1">
+                        <button class="cfg-add-btn" onclick="cfgAddBtn()">追加</button>
+                    </div>
+                    <div class="cfg-error" id="cfg-btn-error"></div>
+                </div>
+            </div>
+
+            <!-- 右：割引券 -->
+            <div class="cfg-col">
+                <div class="cfg-section-label">🎟 割引券</div>
+                <div class="cfg-list" id="cfg-disc-list"></div>
+                <div class="cfg-add-area">
+                    <div class="cfg-add-row">
+                        <input type="number" id="cfg-disc-amt" class="cfg-input" style="flex:1;" placeholder="割引額（円）" min="1">
+                        <button class="cfg-add-btn" style="background:var(--mustard);" onclick="cfgAddDisc()">追加</button>
+                    </div>
+                    <div class="cfg-error" id="cfg-disc-error"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ═══ メニューに戻る ══════════════════════════════
+function goMenu() {
+    var baseUrl = location.href.split('?')[0];
+    location.href = baseUrl + '?page=menu';
+}
+
+// ═══ 全画面 ══════════════════════════════════════
+function toggleFullscreen() {
+    if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+        document.getElementById('fullscreen-btn').textContent = '⊠';
+    } else {
+        document.exitFullscreen().catch(() => {});
+        document.getElementById('fullscreen-btn').textContent = '⛶';
+    }
+}
+document.addEventListener('fullscreenchange', () => {
+    document.getElementById('fullscreen-btn').textContent =
+        document.fullscreenElement ? '⊠' : '⛶';
+});
+
+// ═══ 時計 ════════════════════════════════════════
+function updateClock() {
+    const now  = new Date();
+    const mon  = now.getMonth() + 1;
+    const day  = now.getDate();
+    const h    = String(now.getHours()).padStart(2,'0');
+    const m    = String(now.getMinutes()).padStart(2,'0');
+    document.getElementById('clock-display').textContent = `${mon}/${day} ${h}:${m}`;
+}
+updateClock();
+setInterval(updateClock, 10000);
+
+// ═══ 売上管理 ════════════════════════════════════
+let salesLog = JSON.parse(localStorage.getItem('salesLog') || '[]');
+let g_todaySalesData = null;
+let g_localAddedTotal = 0; // GAS取得後にローカルで追加した売上
+
+function updateSalesBadge() {
+    // 初回・定期的にSupabaseから最新データを取得
+    GAS.getTodaySalesData().then(function(data) {
+                if (data) {
+                    g_todaySalesData = data;
+                    g_localAddedTotal = 0;
+                    var displayTotal = data.total;
+                    document.getElementById('sales-badge').textContent = '本日 ' + displayTotal.toLocaleString() + '円';
+                }
+            }).catch(function(){});
+
+    // ローカルでも即座に表示（GAS未接続時やGAS応答前のフォールバック）
+    var today = new Date().toLocaleDateString('ja-JP');
+    var todaySales = salesLog.filter(function(s){ return s.date === today; });
+    var localTotal = todaySales.reduce(function(sum, s){ return sum + s.total; }, 0);
+    if (!g_todaySalesData) {
+        document.getElementById('sales-badge').textContent = '本日 ' + localTotal.toLocaleString() + '円';
+    }
+}
+
+function updateBadgeAfterSale(saleTotal) {
+    // 売上確定後：GASデータ + ローカル追加分で即座に表示
+    g_localAddedTotal += saleTotal;
+    if (g_todaySalesData) {
+        var displayTotal = g_todaySalesData.total + g_localAddedTotal;
+        document.getElementById('sales-badge').textContent = '本日 ' + displayTotal.toLocaleString() + '円';
+    } else {
+        var today = new Date().toLocaleDateString('ja-JP');
+        var todaySales = salesLog.filter(function(s){ return s.date === today; });
+        var localTotal = todaySales.reduce(function(sum, s){ return sum + s.total; }, 0);
+        document.getElementById('sales-badge').textContent = '本日 ' + localTotal.toLocaleString() + '円';
+    }
+}
+
+function recordSale(total) {
+    var today = new Date().toLocaleDateString('ja-JP');
+    var time  = new Date().toLocaleTimeString('ja-JP', {hour:'2-digit', minute:'2-digit'});
+    salesLog.push({ date: today, time: time, total: total, items: cart.filter(i => !i.isBreak) });
+    localStorage.setItem('salesLog', JSON.stringify(salesLog));
+    updateBadgeAfterSale(total);
+}
+
+function openSalesModal() {
+    refreshSalesModal();
+    document.getElementById('sales-modal').classList.add('show');
+}
+
+function refreshSalesModal() {
+    var btn = document.getElementById('sales-refresh-btn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '🔄 更新中...';
+    }
+    GAS.getTodaySalesData().then(function(data) {
+        if (data) {
+            g_todaySalesData = data;
+            g_localAddedTotal = 0;
+            var displayData = {
+                total: data.total,
+                count: data.count,
+                items: data.items
+            };
+            renderSalesModalFromGas(displayData);
+            document.getElementById('sales-badge').textContent = '本日 ' + displayData.total.toLocaleString() + '円';
+        } else {
+            renderSalesModalLocal();
+        }
+    }).catch(function() {
+        renderSalesModalLocal();
+    }).finally(function() {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '🔄 最新に更新';
+        }
+    });
+}
+
+function renderSalesModalFromGas(data) {
+    document.getElementById('sales-total-big').textContent = data.total + '円';
+    document.getElementById('sales-count').textContent = data.count + '件のお会計';
+
+    var breakdown = document.getElementById('sales-breakdown');
+    if (!data.items || data.items.length === 0) {
+        breakdown.innerHTML = '<div style="color:#ccc;text-align:center;padding:12px;">まだ売上がありません</div>';
+    } else {
+        breakdown.innerHTML = data.items.map(function(d) {
+            return '<div class="sales-item-row">' +
+                '<span class="sales-item-name">' + d.name + '</span>' +
+                '<span style="color:#888;font-size:0.8rem;">×' + d.qty + '</span>' +
+                '<span class="sales-item-amt">' + d.subtotal + '円</span>' +
+            '</div>';
+        }).join('');
+    }
+}
+
+function renderSalesModalLocal() {
+    var today = new Date().toLocaleDateString('ja-JP');
+    var todaySales = salesLog.filter(function(s){ return s.date === today; });
+    var total = todaySales.reduce(function(sum, s){ return sum + s.total; }, 0);
+
+    document.getElementById('sales-total-big').textContent = total + '円';
+    document.getElementById('sales-count').textContent = todaySales.length + '件のお会計';
+
+    var itemMap = {};
+    todaySales.forEach(function(s) {
+        s.items.forEach(function(item) {
+            if (item.isDiscount || item.isBreak) return;
+            var key = item.label;
+            if (!itemMap[key]) itemMap[key] = { qty: 0, subtotal: 0 };
+            itemMap[key].qty     += item.qty || 1;
+            itemMap[key].subtotal += item.price * (item.qty || 1);
+        });
+    });
+
+    var breakdown = document.getElementById('sales-breakdown');
+    var entries = Object.entries(itemMap).sort(function(a,b){ return b[1].subtotal - a[1].subtotal; });
+    if (entries.length === 0) {
+        breakdown.innerHTML = '<div style="color:#ccc;text-align:center;padding:12px;">まだ売上がありません</div>';
+    } else {
+        breakdown.innerHTML = entries.map(function(e) {
+            return '<div class="sales-item-row">' +
+                '<span class="sales-item-name">' + e[0] + '</span>' +
+                '<span style="color:#888;font-size:0.8rem;">×' + e[1].qty + '</span>' +
+                '<span class="sales-item-amt">' + e[1].subtotal + '円</span>' +
+            '</div>';
+        }).join('');
+    }
+}
+
+function closeSalesModal() {
+    document.getElementById('sales-modal').classList.remove('show');
+}
+
+function getTodayJSTDate() {
+    if (typeof todayJST === 'function') {
+        try { return todayJST(); } catch(e) {}
+    }
+    var d = new Date();
+    var jst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+    return jst.toISOString().split('T')[0];
+}
+
+// ═══ 購入履歴モーダル ══════════════════════════════
+var g_phAllOrders = [];
+
+function openPurchaseHistoryModal() {
+    var modal = document.getElementById('purchase-history-modal');
+    if (!modal) return;
+    modal.classList.add('show');
+
+    var dateInput = document.getElementById('ph-date-input');
+    if (dateInput && !dateInput.value) {
+        dateInput.value = getTodayJSTDate();
+    } else if (dateInput && dateInput.value) {
+        // preserve selected date if any
+    } else if (dateInput) {
+        dateInput.value = getTodayJSTDate();
+    }
+
+    loadPurchaseHistoryForDate();
+}
+
+function closePurchaseHistoryModal() {
+    document.getElementById('purchase-history-modal').classList.remove('show');
+}
+
+function refreshPurchaseHistoryModal() {
+    loadPurchaseHistoryForDate();
+}
+
+function setPhToday() {
+    var dateInput = document.getElementById('ph-date-input');
+    if (dateInput) {
+        dateInput.value = getTodayJSTDate();
+        loadPurchaseHistoryForDate();
+    }
+}
+
+function shiftPhDate(deltaDays) {
+    var dateInput = document.getElementById('ph-date-input');
+    if (!dateInput || !dateInput.value) return;
+    var d = new Date(dateInput.value + 'T00:00:00');
+    d.setDate(d.getDate() + deltaDays);
+    var yyyy = d.getFullYear();
+    var mm = String(d.getMonth() + 1).padStart(2, '0');
+    var dd = String(d.getDate()).padStart(2, '0');
+    dateInput.value = yyyy + '-' + mm + '-' + dd;
+    loadPurchaseHistoryForDate();
+}
+
+function loadPurchaseHistoryForDate() {
+    var dateInput = document.getElementById('ph-date-input');
+    var dateStr = dateInput ? dateInput.value : getTodayJSTDate();
+    var container = document.getElementById('ph-list-container');
+    if (container) {
+        container.innerHTML = '<div style="text-align:center;padding:30px;color:#aaa;font-weight:700;">読み込み中...</div>';
+    }
+
+    GAS.getDetailByDate(dateStr).then(function(rows) {
+        processAndRenderPurchaseHistory(rows || []);
+    }).catch(function(e) {
+        console.error('getDetailByDate error, falling back to local salesLog:', e);
+        renderPurchaseHistoryLocal(dateStr);
+    });
+}
+
+function processAndRenderPurchaseHistory(rows) {
+    var map = {};
+    var orderSequence = [];
+
+    rows.forEach(function(r) {
+        // r = [order_code, ts, label, price, qty, subtotal, deposit, change, status, id]
+        var code = r[0] || '不明';
+        if (!map[code]) {
+            map[code] = {
+                orderCode: code,
+                ts: r[1] || '',
+                deposit: r[6],
+                change: r[7],
+                status: r[8] || '有効',
+                items: [],
+                totalSales: 0,
+                totalQty: 0
+            };
+            orderSequence.push(code);
+        }
+        var subtotal = Number(r[5]) || 0;
+        var qty = Number(r[4]) || 1;
+        var label = r[2] || '';
+        map[code].items.push({
+            id: r[9],
+            label: label,
+            price: Number(r[3]) || 0,
+            qty: qty,
+            subtotal: subtotal
+        });
+        if (map[code].status === '有効') {
+            if (!label.includes('無料') && !label.includes('当')) {
+                map[code].totalSales += subtotal;
+            }
+            map[code].totalQty += qty;
+        }
+    });
+
+    orderSequence.reverse();
+    g_phAllOrders = orderSequence.map(function(code){ return map[code]; });
+    filterPurchaseHistory();
+}
+
+function filterPurchaseHistory() {
+    var searchInput = document.getElementById('ph-search-input');
+    var query = searchInput ? (searchInput.value || '').toLowerCase().trim() : '';
+
+    var filtered = g_phAllOrders.filter(function(o) {
+        if (!query) return true;
+        if (o.orderCode.toLowerCase().includes(query)) return true;
+        return o.items.some(function(item) {
+            return item.label.toLowerCase().includes(query);
+        });
+    });
+
+    renderPurchaseHistoryCards(filtered);
+}
+
+function renderPurchaseHistoryCards(orders) {
+    var container = document.getElementById('ph-list-container');
+    var countEl = document.getElementById('ph-total-count');
+    var salesEl = document.getElementById('ph-total-sales');
+
+    var validOrders = orders.filter(function(o){ return o.status === '有効'; });
+    var sumSales = validOrders.reduce(function(acc, o){ return acc + o.totalSales; }, 0);
+
+    if (countEl) countEl.textContent = validOrders.length;
+    if (salesEl) salesEl.textContent = '¥' + sumSales.toLocaleString();
+
+    if (!orders.length) {
+        container.innerHTML = '<div style="text-align:center;padding:30px;color:#aaa;font-weight:700;">該当する会計履歴はありません</div>';
+        return;
+    }
+
+    container.innerHTML = orders.map(function(o) {
+        var isVoid = o.status === '無効';
+        var timeStr = o.ts ? o.ts.replace('T', ' ').replace(/\+00:00$/, '').substring(11, 16) : '--:--';
+        var shortCode = o.orderCode.replace('ID:', '');
+        if (shortCode.length > 18) shortCode = shortCode.slice(-10);
+
+        var itemsHtml = o.items.map(function(it) {
+            var isDisc = it.label.includes('割引') || it.label.includes('ポイント') || it.subtotal < 0;
+            var isFree = it.label.includes('無料') || it.label.includes('当');
+            var badgeClass = isDisc ? 'background:#fef3c7;color:#d97706;' : isFree ? 'background:#dcfce7;color:#15803d;' : 'background:#f1f5f9;color:#475569;';
+            return '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px dashed #eee;font-size:0.83rem;">' +
+                '<span style="font-weight:700;color:var(--brown);">' +
+                    '<span style="display:inline-block;font-size:0.65rem;font-weight:800;padding:1px 5px;border-radius:4px;margin-right:5px;' + badgeClass + '">' + (isDisc?'割引':isFree?'無料':'通常') + '</span>' +
+                    it.label +
+                '</span>' +
+                '<span style="font-weight:800;color:#666;">×' + it.qty + '　<span style="color:var(--brown);min-width:55px;text-align:right;display:inline-block;">¥' + it.subtotal.toLocaleString() + '</span></span>' +
+            '</div>';
+        }).join('');
+
+        var depositInfo = (o.deposit !== undefined && o.deposit !== null && o.deposit !== '')
+            ? '<div style="font-size:0.75rem;color:#888;margin-top:6px;text-align:right;">お預り: ¥' + Number(o.deposit).toLocaleString() + (o.change !== undefined && o.change !== '' ? ' / おつり: ¥' + Number(o.change).toLocaleString() : '') + '</div>'
+            : '';
+
+        var voidBtnHtml = isVoid
+            ? '<span style="font-size:0.75rem;font-weight:800;color:#ef4444;background:#fee2e2;padding:3px 8px;border-radius:6px;">🚫 無効化済み</span>'
+            : '';
+
+        var printBtnHtml = '<button onclick="printHistoryReceipt(\'' + o.orderCode + '\')" style="background:#e0f2fe;color:#0284c7;border:1px solid #7dd3fc;border-radius:8px;padding:4px 10px;font-size:0.75rem;font-weight:800;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:4px;">🖨 レシート発行</button>';
+
+        return '<div class="ph-order-card" style="background:white;border-radius:14px;border:2px solid ' + (isVoid ? '#e2e8f0' : '#e0d8cc') + ';padding:10px 12px;opacity:' + (isVoid ? '0.6' : '1') + ';">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1.5px solid #f0ebe4;">' +
+                '<div>' +
+                    '<span style="font-size:1rem;font-weight:800;color:var(--brown);margin-right:8px;">🕒 ' + timeStr + '</span>' +
+                    '<span style="font-size:0.72rem;font-family:monospace;color:#999;">#' + shortCode + '</span>' +
+                '</div>' +
+                '<div style="text-align:right;">' +
+                    '<span style="font-size:1.1rem;font-weight:900;color:' + (isVoid ? '#94a3b8' : 'var(--coral)') + ';">¥' + o.totalSales.toLocaleString() + '</span>' +
+                    '<span style="font-size:0.75rem;color:#888;margin-left:4px;">(' + o.totalQty + '点)</span>' +
+                '</div>' +
+            '</div>' +
+            '<div style="background:var(--light);border-radius:8px;padding:8px;margin-bottom:8px;">' +
+                itemsHtml +
+                depositInfo +
+            '</div>' +
+            '<div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;">' +
+                printBtnHtml +
+                voidBtnHtml +
+            '</div>' +
+        '</div>';
+    }).join('');
+}
+
+function printHistoryReceipt(orderCode) {
+    var order = g_phAllOrders.find(function(o){ return o.orderCode === orderCode; });
+    if (!order) return;
+
+    var dateStr = order.ts ? order.ts.split('T')[0].replace(/-/g, '/') : getTodayJSTDate().replace(/-/g, '/');
+    var timeStr = order.ts ? order.ts.replace('T', ' ').replace(/\+00:00$/, '').substring(11, 16) : '';
+    
+    var validItems = order.items || [];
+    var itemsHTML = validItems.map(function(item) {
+        var label = item.label || '商品';
+        var qty = item.qty || 1;
+        var subtotal = item.subtotal !== undefined ? item.subtotal : (item.price * qty);
+        return '<tr><td>' + label + '</td><td style="text-align:center;">' + qty + '</td><td style="text-align:right;">¥' + subtotal.toLocaleString() + '</td></tr>';
+    }).join('');
+
+    var total = order.totalSales || 0;
+    var deposit = Number(order.deposit) || 0;
+    var change = Number(order.change) || 0;
+
+    var payHTML = '';
+    if (deposit > 0) {
+        payHTML = '<div class="r-total-row r-total-big"><span>合計</span><span>¥' + total.toLocaleString() + '</span></div>' +
+            '<div class="r-total-row"><span>お預り</span><span>¥' + deposit.toLocaleString() + '</span></div>' +
+            '<div class="r-total-row"><span>おつり</span><span>¥' + change.toLocaleString() + '</span></div>';
+    } else {
+        payHTML = '<div class="r-total-row r-total-big"><span>合計</span><span>¥' + total.toLocaleString() + '</span></div>';
+    }
+
+    var html = '<div class="r-logo"><img src="' + RECEIPT_LOGO + '"></div>' +
+        '<div class="r-shop">駄菓子屋 ひとつぎ</div>' +
+        '<div class="r-info">〒561-0803 大阪府豊中市小曽根1丁目10-23<br>TEL 070-2441-9338</div>' +
+        '<hr class="r-divider">' +
+        '<div class="r-date"><span>' + dateStr + '</span><span>' + timeStr + '（再発行）</span></div>' +
+        '<table><tr><th>商品</th><th style="text-align:center;">数量</th><th style="text-align:right;">金額</th></tr>' +
+        itemsHTML + '</table>' +
+        '<div style="margin-top:6px;">' +
+        '<div class="r-total-row"><span>小計（' + validItems.length + '点）</span><span>¥' + total.toLocaleString() + '</span></div>' +
+        payHTML + '</div>' +
+        '<hr class="r-divider">' +
+        '<div class="r-thanks">ありがとうございました 🍬</div>';
+
+    document.getElementById('receipt-paper').innerHTML = html;
+    document.getElementById('receipt-overlay').classList.add('show');
+}
+
+function renderPurchaseHistoryLocal(dateStr) {
+    var today = new Date().toLocaleDateString('ja-JP');
+    var targetDateFormatted = dateStr.replace(/-/g, '/');
+    var todaySales = salesLog.filter(function(s){ return s.date === today || s.date === targetDateFormatted; });
+
+    g_phAllOrders = todaySales.map(function(s, idx) {
+        var totalSales = s.total || 0;
+        var totalQty = (s.items || []).reduce(function(acc, it){ return acc + (it.qty || 1); }, 0);
+        return {
+            orderCode: 'LOCAL_' + idx,
+            ts: s.time || '',
+            deposit: '',
+            change: '',
+            status: '有効',
+            items: (s.items || []).map(function(it){
+                return { label: it.label || '商品', price: it.price || 0, qty: it.qty || 1, subtotal: (it.price || 0) * (it.qty || 1) };
+            }),
+            totalSales: totalSales,
+            totalQty: totalQty
+        };
+    }).reverse();
+
+    filterPurchaseHistory();
+}
+
+function voidOrderCode(orderCode, amount) {
+    if (!confirm('この会計（¥' + amount.toLocaleString() + '）を無効（取り消し）にしますか？\n※売上から除外されます。')) return;
+
+    GAS.invalidateOrderCode(orderCode).then(function(msg) {
+        if (typeof toast === 'function') toast('会計を取り消しました');
+        else alert('会計を取り消しました');
+        loadPurchaseHistoryForDate();
+        if (typeof updateSalesBadge === 'function') updateSalesBadge();
+    }).catch(function(e) {
+        alert('エラー: ' + (e.message || e));
+    });
+}
+
+// ═══ ちょうどボタン ══════════════════════════════
+function tenkeyChodo() {
+    const total  = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
+    const points = Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0);
+    const cash   = Math.max(0, total - points);
+    setTenkeyMode('receive');
+    receiveStr = String(cash);
+    updateReceiveDisplay();
+}
+
+// ═══ 設定の保存・読み込み ════════════════════════════
+function loadCustomButtons() {
+    try { return JSON.parse(localStorage.getItem('customButtons') || '[]'); }
+    catch(e) { return []; }
+}
+function loadCustomDiscounts() {
+    try { return JSON.parse(localStorage.getItem('customDiscounts') || '[]'); }
+    catch(e) { return []; }
+}
+
+// 起動時：Supabaseから設定を取得（オフライン対応）
+function initSettings() {
+    if (!navigator.onLine) {
+        // オフライン時はlocalStorageのキャッシュをそのまま使う
+        console.log('[offline] ボタン設定はキャッシュを使用');
+        return;
+    }
+    GAS.getSettings().then(function(data) {
+        if (!data) return;
+        let updated = false;
+
+        if (Array.isArray(data.customButtons) && data.customButtons.length > 0) {
+            const cached = JSON.stringify(customButtons);
+            const fresh  = JSON.stringify(data.customButtons);
+            if (cached !== fresh) {
+                console.log('[settings] ボタン設定に差分あり → 更新');
+                customButtons = data.customButtons;
+                localStorage.setItem('customButtons', JSON.stringify(customButtons));
+                updated = true;
+            }
+        }
+        if (Array.isArray(data.customDiscounts) && data.customDiscounts.length > 0) {
+            const cached = JSON.stringify(customDiscounts);
+            const fresh  = JSON.stringify(data.customDiscounts);
+            if (cached !== fresh) {
+                customDiscounts = data.customDiscounts;
+                localStorage.setItem('customDiscounts', JSON.stringify(customDiscounts));
+                updated = true;
+            }
+        }
+        if (updated) {
+            renderGrid();
+            renderDiscountGrid();
+        }
+    }).catch(function() {
+        console.log('[settings] 取得失敗 → キャッシュ使用');
+    });
+}
+
+// ═══ 割引券定義 ══════════════════════════════════
+const FIXED_DISCOUNTS = [10, 20, 50, 100];
+
+let customDiscounts = loadCustomDiscounts();
+
+function allDiscounts() {
+    return [...new Set([...FIXED_DISCOUNTS, ...customDiscounts])].sort((a,b) => a - b);
+}
+
+// ── 高速タップバインド（タブレットでの連打押しミス・ズーム・タップ取りこぼしを完全排除） ──
+function bindFastTap(el, actionFn) {
+    if (!el) return;
+    var isHandled = false;
+
+    el.addEventListener('pointerdown', function(e) {
+        if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+            if (e.cancelable) e.preventDefault();
+            isHandled = true;
+            actionFn(e);
+            setTimeout(function() { isHandled = false; }, 150);
+        }
+    }, { passive: false });
+
+    el.addEventListener('click', function(e) {
+        if (isHandled) {
+            isHandled = false;
+            return;
+        }
+        actionFn(e);
+    });
+}
+
+function renderDiscountGrid() {
+    const grid = document.getElementById('discount-grid');
+    grid.innerHTML = '';
+    const discounts = allDiscounts();
+    // 列数を動的調整（最大6列）
+    const cols = Math.min(discounts.length + 1, 6);
+    grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+
+    discounts.forEach(amount => {
+        const btn = document.createElement('button');
+        btn.className = 'discount-btn';
+        bindFastTap(btn, () => addDiscount(amount));
+        btn.innerHTML = `<div class="discount-btn-inner">
+            <span class="discount-btn-emoji">🎟</span>
+            <span class="discount-btn-amount">-${amount}円</span>
+            <span class="discount-btn-label">わりびき</span>
+        </div>`;
+        grid.appendChild(btn);
+    });
+
+    // 当たり券（最後）
+    const freeBtn = document.createElement('button');
+    freeBtn.className = 'discount-btn btn-free';
+    freeBtn.id = 'btn-free';
+    bindFastTap(freeBtn, setAtariMode);
+    freeBtn.innerHTML = `<div class="discount-btn-inner">
+        <span class="discount-btn-emoji">🎀</span>
+        <span class="discount-btn-amount" id="free-btn-label">当たり券</span>
+    </div>`;
+    grid.appendChild(freeBtn);
+}
+
+// ═══ ボタン定義 ═══════════════════════════════════
+const BTN_COLORS = [
+    '#f49576',  // coral
+    '#d4a23a',  // mustard
+    '#7fbfb4',  // sage
+    '#e8a87c',  // peach
+    '#c9b1d0',  // lavender
+    '#95c8d8',  // sky blue
+    '#e6b89c',  // sand
+    '#b5c99a',  // moss
+    '#d4918b',  // rose
+    '#a8c5a0',  // mint
+    '#d4b896',  // camel
+    '#c2a5cf',  // lilac
+];
+const BTN_TEXT_COLORS = [
+    '#fff','#fff','#fff','#fff','#fff','#fff',
+    '#5a4030','#3d4036','#fff','#3d4036','#5a4030','#fff',
+];
+const THEME_BTN_PALETTES = {
+    natural: {
+        bg: ['#f49576','#d4a23a','#7fbfb4','#e8a87c','#c9b1d0','#95c8d8','#e6b89c','#b5c99a','#d4918b','#a8c5a0','#d4b896','#c2a5cf'],
+        fg: ['#fff','#fff','#fff','#fff','#fff','#fff','#5a4030','#3d4036','#fff','#3d4036','#5a4030','#fff']
+    },
+    vivid: {
+        bg: ['#ff2e63','#ff9f1c','#00c853','#00b4d8','#9d4edd','#ffbe0b','#fb5607','#3a86ff','#ff007f','#06d6a0','#8338ec','#ef476f'],
+        fg: ['#fff','#1a1a1a','#fff','#fff','#fff','#1a1a1a','#fff','#fff','#fff','#1a1a1a','#fff','#fff']
+    },
+    sakura: {
+        bg: ['#ffb7c5','#f48fb1','#ce93d8','#ffAB91','#f8bbd0','#e1bee7','#ffcdd2','#f06292','#ba68c8','#ffccbc','#f48fb1','#e57373'],
+        fg: ['#4a2c38','#fff','#4a2c38','#4a2c38','#4a2c38','#4a2c38','#4a2c38','#fff','#fff','#4a2c38','#fff','#fff']
+    },
+    ocean: {
+        bg: ['#38bdf8','#2dd4bf','#60a5fa','#22d3ee','#818cf8','#34d399','#0284c7','#0d9488','#4f46e5','#06b6d4','#10b981','#3b82f6'],
+        fg: ['#0f172a','#0f172a','#fff','#0f172a','#fff','#0f172a','#fff','#fff','#fff','#fff','#fff','#fff']
+    },
+    matcha: {
+        bg: ['#84cc16','#65a30d','#d97706','#a3e635','#15803d','#ca8a04','#4d7c0f','#86efac','#b45309','#22c55e','#a16207','#16a34a'],
+        fg: ['#1a2e05','#fff','#fff','#1a2e05','#fff','#fff','#fff','#14532d','#fff','#fff','#fff','#fff']
+    },
+    retro: {
+        bg: ['#e74c3c','#e67e22','#f1c40f','#16a085','#2980b9','#d35400','#c0392b','#27ae60','#8e44ad','#f39c12','#2c3e50','#a04000'],
+        fg: ['#fff','#fff','#3e2723','#fff','#fff','#fff','#fff','#fff','#fff','#3e2723','#fff','#fff']
+    },
+    yumekawa: {
+        bg: ['#f472b6','#c084fc','#60a5fa','#34d399','#fbbf24','#a78bfa','#fb7185','#38bdf8','#e879f9','#818cf8','#f9a8d4','#6ee7b7'],
+        fg: ['#fff','#fff','#fff','#1e293b','#1e293b','#fff','#fff','#0f172a','#fff','#fff','#4a154b','#064e3b']
+    },
+    chic: {
+        bg: ['#4b6584','#778ca3','#57606f','#2f3542','#a5b1c2','#747d8c','#3867d6','#4b7bec','#636e72','#2d3436','#808e9b','#485460'],
+        fg: ['#fff','#fff','#fff','#fff','#1e272e','#fff','#fff','#fff','#fff','#fff','#1e272e','#fff']
+    },
+    dark: {
+        bg: ['#e06c75','#e5c07b','#61afef','#98c379','#c678dd','#56b6c2','#d19a66','#be5046','#7f848e','#abb2bf','#e06c75','#61afef'],
+        fg: ['#181a20','#181a20','#181a20','#181a20','#181a20','#181a20','#181a20','#fff','#fff','#181a20','#181a20','#181a20']
+    }
+};
+const FIXED_BUTTONS = [
+    { price:10,  name:'10円菓子',  emoji:'🍭', fixed:true },
+    { price:20,  name:'20円菓子',  emoji:'🍫', fixed:true },
+    { price:30,  name:'30円菓子',  emoji:'🍿', fixed:true },
+    { price:40,  name:'40円菓子',  emoji:'🍬', fixed:true },
+    { price:50,  name:'50円菓子',  emoji:'🍩', fixed:true },
+    { price:60,  name:'60円菓子',  emoji:'🧁', fixed:true },
+    { price:100, name:'100円菓子', emoji:'🎁', fixed:true },
+];
+let customButtons = loadCustomButtons();
+function allButtons() {
+    return [...FIXED_BUTTONS, ...customButtons].sort((a, b) => a.price - b.price);
+}
+
+// ═══ グリッド描画 ═════════════════════════════════
+function renderGrid() {
+    const grid = document.getElementById('item-grid');
+    grid.innerHTML = '';
+    const textColorMode = localStorage.getItem('regi_text_color') || 'black';
+    const uiTheme = localStorage.getItem('regi_ui_theme') || 'natural';
+    const palette = THEME_BTN_PALETTES[uiTheme] || THEME_BTN_PALETTES.natural;
+    const bgColors = palette.bg;
+    const fgColors = palette.fg;
+
+    allButtons().forEach((btn, idx) => {
+        const ci = idx % bgColors.length;
+        const el = document.createElement('button');
+        el.className = 'item-btn';
+        el.style.background = bgColors[ci];
+
+        if (textColorMode === 'black') {
+            el.style.color = '#1a1a1a';
+        } else if (textColorMode === 'white') {
+            el.style.color = '#ffffff';
+        } else {
+            el.style.color = fgColors[ci];
+        }
+
+        bindFastTap(el, () => add(btn.price, btn.name, btn.emoji));
+        el.innerHTML = `<div class="btn-inner">
+            <span class="btn-emoji">${btn.emoji}</span>
+            <span class="btn-price">${btn.price}円</span>
+            <span class="btn-label">${btn.name}</span>
+        </div>`;
+        grid.appendChild(el);
+    });
+}
+
+// ═══ 当たり券モード ═══════════════════════════════
+let cart = [];
+let atariMode = false;
+
+function setAtariMode() {
+    if (atariMode) { cancelAtariMode(); return; }
+    atariMode = true;
+    document.getElementById('btn-free').classList.add('waiting');
+    document.getElementById('free-btn-label').textContent = 'もう一度で解除';
+    document.getElementById('atari-banner').classList.add('show');
+}
+function cancelAtariMode() {
+    atariMode = false;
+    const btn = document.getElementById('btn-free');
+    if (btn) btn.classList.remove('waiting');
+    const lbl = document.getElementById('free-btn-label');
+    if (lbl) lbl.textContent = '当たり券';
+    document.getElementById('atari-banner').classList.remove('show');
+}
+
+// ═══ 商品追加・割引 ═══════════════════════════════
+function add(price, name, emoji) {
+    if (atariMode) {
+        cart.push({ price:0, label:`無料（${name}）`, emoji:'🎀', isFree:true });
+        cancelAtariMode();
+    } else {
+        cart.push({ price, label:name, emoji });
+    }
+    updateDisplay();
+}
+function addDiscount(amount) {
+    if (atariMode) cancelAtariMode();
+    cart.push({ price: -amount, label: `-${amount}円割引`, emoji: '🎟', isDiscount: true });
+    updateDisplay();
+}
+
+// ═══ カート操作・表示 ═══════════════════════════════
+function addCartBreak(e) {
+    if (e && e.target && e.target.closest('.cart-row')) return;
+    const validItems = cart.filter(i => !i.isBreak);
+    if (validItems.length === 0) return;
+    if (cart.length > 0 && cart[cart.length - 1].isBreak) return;
+    cart.push({ isBreak: true });
+    updateDisplay();
+}
+
+function updateDisplay() {
+    const wrap = document.getElementById('cart-items-wrap');
+    wrap.innerHTML = '';
+    const validCart = cart.filter(item => !item.isBreak);
+    if (validCart.length === 0) {
+        wrap.innerHTML = '<span class="cart-empty">まだ何も選んでいません</span>';
+    } else {
+        // 連続する同じ商品だけをグループ化（区切りマーカー考慮）
+        const groups = [];
+        let forceNew = false;
+        cart.forEach((item, idx) => {
+            if (item.isBreak) {
+                forceNew = true;
+                return;
+            }
+            const key = item.label + '|' + item.price;
+            const last = groups.length > 0 ? groups[groups.length - 1] : null;
+            if (!forceNew && last && last.key === key) {
+                last.qty++;
+                last.indices.push(idx);
+            } else {
+                groups.push({
+                    key,
+                    gid: groups.length,
+                    label: item.label,
+                    emoji: item.emoji,
+                    price: item.price,
+                    qty: 1,
+                    isDiscount: item.isDiscount,
+                    isFree: item.isFree,
+                    hasBreakBefore: forceNew && groups.length > 0,
+                    indices: [idx]
+                });
+            }
+            forceNew = false;
+        });
+        groups.forEach(g => {
+            if (g.hasBreakBefore) {
+                const divider = document.createElement('div');
+                divider.className = 'cart-break-line';
+                wrap.appendChild(divider);
+            }
+            const row = document.createElement('div');
+            row.className = 'cart-row' + (g.isDiscount?' discount-row':'') + (g.isFree?' free-row':'');
+            const decBtn = document.createElement('button');
+            decBtn.className = 'qty-btn';
+            decBtn.textContent = '－';
+            bindFastTap(decBtn, () => decrementGroup(g.gid));
+
+            const incBtn = document.createElement('button');
+            incBtn.className = 'qty-btn';
+            incBtn.textContent = '＋';
+            bindFastTap(incBtn, () => incrementGroup(g.gid));
+
+            row.innerHTML = `
+                <span class="cart-row-emoji">${g.emoji}</span>
+                <span class="cart-row-name">${g.label}</span>
+                <span class="cart-row-ctrl">
+                </span>
+                <span class="cart-row-sub">${g.price*g.qty}円</span>`;
+            const ctrl = row.querySelector('.cart-row-ctrl');
+            const qtySpan = document.createElement('span');
+            qtySpan.className = 'cart-row-qty';
+            qtySpan.textContent = `×${g.qty}`;
+            ctrl.appendChild(decBtn);
+            ctrl.appendChild(qtySpan);
+            ctrl.appendChild(incBtn);
+            wrap.appendChild(row);
+        });
+        // グループ情報を保持（±ボタン用）
+        window._cartGroups = groups;
+    }
+    const total = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
+    const el = document.getElementById('total-amount');
+    el.innerHTML = `${total}<span class="total-yen">円</span>`;
+    el.classList.remove('bump');
+    void el.offsetWidth;
+    el.classList.add('bump');
+    document.getElementById('item-count').textContent = validCart.length > 0 ? `${validCart.length}点` : '';
+
+    // 新しく追加した商品が見えるよう一番下にスクロール
+    var cartWrap = document.querySelector('.cart-section');
+    if (cartWrap) cartWrap.scrollTop = cartWrap.scrollHeight;
+}
+function decrementGroup(gid) {
+    const groups = window._cartGroups;
+    if (!groups || !groups[gid]) return;
+    const g = groups[gid];
+    const lastIdx = g.indices[g.indices.length - 1];
+    cart.splice(lastIdx, 1);
+    updateDisplay();
+}
+function incrementGroup(gid) {
+    const groups = window._cartGroups;
+    if (!groups || !groups[gid]) return;
+    const g = groups[gid];
+    const lastIdx = g.indices[g.indices.length - 1];
+    const src = cart[lastIdx];
+    if (src) cart.splice(lastIdx + 1, 0, {...src});
+    updateDisplay();
+}
+function clearCart() { cancelAtariMode(); cart = []; updateDisplay(); }
+
+// ═══ お会計モーダル（テンキー） ═══════════════════
+let receiveStr = '';
+
+function openCheckout() {
+    if (cart.length === 0) return;
+    if (atariMode) cancelAtariMode();
+    receiveStr = '';
+    tenkeyMode = 'receive';
+    document.getElementById('point-use-input').value = '';
+    setTenkeyMode('receive');
+    const total = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
+    document.getElementById('modal-total').textContent = `${total}円`;
+    updateReceiveDisplay();
+
+    // ポイント欄タップでモード切替
+    const pointEl = document.getElementById('point-use-input');
+    pointEl.onclick = function(){ setTenkeyMode('point'); };
+    pointEl.readOnly = true;
+
+    // 預り金表示エリアタップで預り金モードに切替
+    const receiveDisp = document.querySelector('.checkout-receive-display');
+    if (receiveDisp) receiveDisp.onclick = function(){ setTenkeyMode('receive'); };
+
+    const presetsEl = document.getElementById('tenkey-presets');
+    presetsEl.innerHTML = '';
+    [50,100,200,500,1000].filter(p => p >= total).forEach(p => {
+        const btn = document.createElement('button');
+        btn.className = 'tenkey-preset';
+        btn.textContent = `${p}円`;
+        btn.onclick = () => { receiveStr = String(p); updateReceiveDisplay(); };
+        presetsEl.appendChild(btn);
+    });
+    document.getElementById('modal').classList.add('show');
+}
+
+var tenkeyMode = 'receive'; // 'receive' | 'point'
+
+function setTenkeyMode(mode) {
+    tenkeyMode = mode;
+    var ind = document.getElementById('tenkey-mode-indicator');
+    if (mode === 'point') {
+        ind.textContent = '🪙 ポイント入力中';
+        ind.style.background = '#fff8e1';
+        ind.style.color = '#e65100';
+    } else {
+        ind.textContent = '💴 おあずかり入力中';
+        ind.style.background = '#e8f5e9';
+        ind.style.color = '#2e7d32';
+    }
+}
+
+function tenkey(digit) {
+    if (tenkeyMode === 'point') {
+        var el = document.getElementById('point-use-input');
+        if ((el.value || '').length >= 5) return;
+        el.value = (el.value || '') + digit;
+        updateReceiveDisplay();
+    } else {
+        if (receiveStr.length >= 6) return;
+        receiveStr += digit;
+        updateReceiveDisplay();
+    }
+}
+function tenkeyDel() {
+    if (tenkeyMode === 'point') {
+        var el = document.getElementById('point-use-input');
+        el.value = (el.value || '').slice(0, -1);
+        updateReceiveDisplay();
+    } else {
+        receiveStr = receiveStr.slice(0, -1);
+        updateReceiveDisplay();
+    }
+}
+
+function updateReceiveDisplay() {
+    const total    = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
+    const points   = Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0);
+    const cash     = Math.max(0, total - points);
+    const received = parseInt(receiveStr) || 0;
+    document.getElementById('receive-display-num').textContent =
+        receiveStr ? `${received}円` : '';
+    const cashDisp = document.getElementById('cash-amount-display');
+    cashDisp.textContent = points > 0 ? `現金支払い額: ${cash}円` : '';
+
+    const changeNum  = document.getElementById('change-num');
+    const changeBox  = document.getElementById('change-box');
+    const confirmBtn = document.getElementById('confirm-btn');
+
+    if (!receiveStr) {
+        changeNum.textContent = '—';
+        changeNum.style.color = '#1abc9c';
+        changeBox.style.borderColor = '#1abc9c44';
+        changeBox.style.background  = '#f0fff8';
+        confirmBtn.disabled = true;
+        return;
+    }
+    const change = received - cash;
+    if (change < 0) {
+        changeNum.innerHTML = '<span class="change-error">金額が足りません</span>';
+        changeBox.style.borderColor = '#ff475744';
+        changeBox.style.background  = '#fff5f5';
+        confirmBtn.disabled = true;
+    } else {
+        changeNum.textContent = `${change}円`;
+        changeNum.style.color = '#1abc9c';
+        changeBox.style.borderColor = '#1abc9c';
+        changeBox.style.background  = '#f0fff8';
+        confirmBtn.disabled = false;
+    }
+}
+
+function closeModal() { document.getElementById('modal').classList.remove('show'); }
+
+async function confirmCheckout() {
+    const total    = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
+    const points   = Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0);
+    const cash     = Math.max(0, total - points);
+    const received = parseInt(receiveStr) || 0;
+    if (received < cash) return;
+    const change = received - cash;
+    closeModal();
+    recordSale(total);
+    document.getElementById('done-sub').textContent = `おつり ${change}円`;
+    const overlay = document.getElementById('done-overlay');
+    overlay.classList.add('show');
+    setTimeout(() => overlay.classList.remove('show'), 2200);
+
+    // キューに追加してバックグラウンド送信
+    const summarize = items => items.reduce((acc, item) => {
+        const f = acc.find(a => a.label === item.label);
+        if (f) { f.qty++; f.subtotal += item.price; }
+        else acc.push({ label:item.label, price:item.price, qty:1, subtotal:item.price });
+        return acc;
+    }, []);
+    const orders = summarize(cart.filter(i => !i.isFree && !i.isDiscount && !i.isBreak));
+    if (points > 0) {
+        orders.push({ label: '🪙 マチカネポイント', price: -points, qty: 1, subtotal: -points });
+    }
+    const payload = {
+        timestamp: new Date().toLocaleString('ja-JP'),
+        orders,
+        free:      summarize(cart.filter(i => i.isFree && !i.isBreak)),
+        discounts: summarize(cart.filter(i => i.isDiscount && !i.isBreak)),
+        total, received, change
+    };
+    enqueue(payload);
+    clearCart();
+}
+
+// ═══ 送信キュー管理 ══════════════════════════════
+function loadQueue() {
+    try { return JSON.parse(localStorage.getItem('sendQueue') || '[]'); }
+    catch { return []; }
+}
+function saveQueue(q) { localStorage.setItem('sendQueue', JSON.stringify(q)); }
+
+function enqueue(payload) {
+    const q = loadQueue();
+    q.push(payload);
+    saveQueue(q);
+    sendQueueAsync();
+}
+
+function sendQueueAsync() {
+    const q = loadQueue();
+    updateQueueBadge(q.length);
+    if (q.length === 0) return;
+    if (!navigator.onLine) {
+        console.log('[offline] キュー送信スキップ（オフライン）: ' + q.length + '件待機中');
+        return;
+    }
+    const item = q[0];
+    GAS.saveOrderFromRegi(JSON.stringify(item)).then(function() {
+            const q2 = loadQueue();
+            q2.shift();
+            saveQueue(q2);
+            updateQueueBadge(q2.length);
+            if (q2.length > 0) sendQueueAsync();
+            else console.log('[sync] 全件送信完了');
+        }).catch(function() {
+            console.log('[sync] 送信失敗 → 次回再試行');
+        });
+}
+
+function updateQueueBadge(count) {
+    var badge = document.getElementById('queue-badge');
+    if (!badge) return;
+    if (count > 0) {
+        badge.textContent = '未送信 ' + count + '件';
+        badge.classList.add('show');
+    } else {
+        badge.classList.remove('show');
+    }
+}
+
+// ═══ 絵文字ピッカー ═══════════════════════════════
+var EMOJI_CATS = {
+    '🍬お菓子':    ['🍬','🍭','🍫','🍩','🍪','🎂','🍰','🧁','🍡','🍧','🍨','🍦','🍮','🍯','🍿','🥨','🥜','🍢'],
+    '🍎くだもの':  ['🍎','🍊','🍋','🍇','🍓','🫐','🍈','🍑','🍒','🥭','🍍','🥥','🍌','🍉','🍏','🍐','🥝','🫒'],
+    '🍔たべもの':  ['🍔','🍕','🍙','🍘','🍣','🍱','🍜','🍛','🥞','🥯','🧀','🥚','🥐','🌽','🥕','🍳','🥗','🫕'],
+    '🥤のみもの':  ['🥤','🧃','🍵','☕','🧋','🥛','🍶','🍺','🧊','🫗'],
+    '🐶どうぶつ':  ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🦆','🦉','🐴','🦄','🐝','🐞','🦋','🐙','🐬'],
+    '🌸しぜん':    ['🌸','🌺','🌻','🌷','🌹','🌼','🍀','🌿','🌳','🌴','🌵','🍂','🍁','🌾','🪻','🪷'],
+    '⭐きらきら':  ['⭐','🌟','✨','💫','🌈','☀️','🌙','❄️','🔥','💥','🎉','🎊','🎈','🎁','🎀','🏆','🥇','💎','👑','🪄','🎯','🎪'],
+    '❤️ハート':    ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','🤎','💕','💞','💓','💗','💖','💝','🩷','🩵','🩶'],
+    '😊かお':      ['😊','😄','😁','🤩','😍','🥰','😎','🤗','😋','😜','🥳','😇','🤠','🥸','😸','🫶','👏','✌️','🤞','👍'],
+    '🏠もの':      ['🏠','🏫','🏪','🚗','🚌','🚲','✈️','🚀','📱','💻','📷','🔑','💡','🔔','📦','🎒','👒','👟','🧸','🪀','🎮','🎵','🎨','📚','✏️','📎'],
+};
+var selectedEmoji = '🍬';
+
+function toggleEmojiPicker(e) {
+    e.stopPropagation();
+    var pop = document.getElementById('emoji-picker-pop');
+    pop.classList.toggle('open');
+    if (pop.classList.contains('open')) initEmojiPicker();
+}
+function closeEmojiPicker() {
+    document.getElementById('emoji-picker-pop').classList.remove('open');
+}
+document.addEventListener('click', function(e) {
+    if (!e.target.closest('.emoji-pick-wrap')) closeEmojiPicker();
+});
+
+function initEmojiPicker() {
+    var tabsEl = document.getElementById('emoji-tabs');
+    var cats = Object.keys(EMOJI_CATS);
+    tabsEl.innerHTML = '';
+    cats.forEach(function(cat, i) {
+        var btn = document.createElement('button');
+        btn.className = 'emoji-tab' + (i === 0 ? ' active' : '');
+        btn.textContent = cat;
+        btn.onclick = function() {
+            document.querySelectorAll('.emoji-tab').forEach(function(b) { b.classList.remove('active'); });
+            btn.classList.add('active');
+            renderEmojiGrid(cat);
+        };
+        tabsEl.appendChild(btn);
+    });
+    renderEmojiGrid(cats[0]);
+}
+
+function renderEmojiGrid(cat) {
+    var gridEl = document.getElementById('emoji-grid-pick');
+    gridEl.innerHTML = '';
+    EMOJI_CATS[cat].forEach(function(em) {
+        var cell = document.createElement('button');
+        cell.className = 'emoji-cell' + (em === selectedEmoji ? ' picked' : '');
+        cell.textContent = em;
+        cell.onclick = function() {
+            selectedEmoji = em;
+            document.getElementById('cfg-emoji').value = em;
+            document.getElementById('emoji-pick-btn').textContent = em;
+            document.querySelectorAll('.emoji-cell').forEach(function(c) { c.classList.remove('picked'); });
+            cell.classList.add('picked');
+            closeEmojiPicker();
+        };
+        gridEl.appendChild(cell);
+    });
+}
+
+// ═══ レシート印刷 ═════════════════════════════════
+var RECEIPT_LOGO = 'data:image/jpeg;base64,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';
+
+function buildReceiptHTML() {
+    var now = new Date();
+    var dateStr = now.getFullYear() + '/' + String(now.getMonth()+1).padStart(2,'0') + '/' + String(now.getDate()).padStart(2,'0');
+    var timeStr = now.toLocaleTimeString('ja-JP', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    var validCart = cart.filter(function(i){ return !i.isBreak; });
+    var total = Math.max(0, validCart.reduce(function(s,i){ return s + i.price; }, 0));
+    var received = document.getElementById('receive-display-num').textContent || '';
+    var receivedNum = parseInt(received.replace(/[^0-9]/g,'')) || 0;
+    var change = receivedNum - total;
+
+    var groups = [];
+    var forceNew = false;
+    cart.forEach(function(item) {
+        if (item.isBreak) { forceNew = true; return; }
+        var key = item.label + '|' + item.price;
+        var last = groups.length > 0 ? groups[groups.length - 1] : null;
+        if (!forceNew && last && last.key === key) { last.qty++; }
+        else { groups.push({ key:key, label:item.label, price:item.price, qty:1, isDiscount:item.isDiscount, isFree:item.isFree }); }
+        forceNew = false;
+    });
+
+    var itemsHTML = groups.map(function(g) {
+        var sub = g.price * g.qty;
+        return '<tr><td style="text-align:left;">' + g.label + '</td>' +
+            '<td style="text-align:center;">' + g.qty + '</td>' +
+            '<td style="text-align:right;">' + sub.toLocaleString() + '</td></tr>';
+    }).join('');
+
+    var payHTML = '';
+    if (receivedNum > 0) {
+        payHTML = '<div class="r-total-row r-total-big"><span>合計</span><span>¥' + total.toLocaleString() + '</span></div>' +
+            '<div class="r-total-row"><span>お預り</span><span>¥' + receivedNum.toLocaleString() + '</span></div>' +
+            '<div class="r-total-row"><span>おつり</span><span>¥' + change.toLocaleString() + '</span></div>';
+    } else {
+        payHTML = '<div class="r-total-row r-total-big"><span>合計</span><span>¥' + total.toLocaleString() + '</span></div>';
+    }
+
+    return '<div class="r-logo"><img src="' + RECEIPT_LOGO + '"></div>' +
+        '<div class="r-shop">駄菓子屋 ひとつぎ</div>' +
+        '<div class="r-info">〒561-0803 大阪府豊中市小曽根1丁目10-23<br>TEL 070-2441-9338</div>' +
+        '<hr class="r-divider">' +
+        '<div class="r-date"><span>' + dateStr + '</span><span>' + timeStr + '</span></div>' +
+        '<table><tr><th>商品</th><th style="text-align:center;">数量</th><th style="text-align:right;">金額</th></tr>' +
+        itemsHTML + '</table>' +
+        '<div style="margin-top:6px;">' +
+        '<div class="r-total-row"><span>小計（' + validCart.length + '点）</span><span>¥' + total.toLocaleString() + '</span></div>' +
+        payHTML + '</div>' +
+        '<hr class="r-divider">' +
+        '<div class="r-thanks">ありがとうございました 🍬</div>';
+}
+
+function printReceipt() {
+    if (cart.length === 0) return;
+    document.getElementById('receipt-paper').innerHTML = buildReceiptHTML();
+    document.getElementById('receipt-overlay').classList.add('show');
+}
+
+function closeReceipt() {
+    document.getElementById('receipt-overlay').classList.remove('show');
+}
+
+function printReceiptWindow() {
+    var innerHtml = document.getElementById('receipt-paper').innerHTML;
+    var fullHtml = '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>レシート</title><style>' +
+        '@page { margin: 10mm; }' +
+        'body { margin: 0; padding: 10mm 0; font-family: "Hiragino Maru Gothic ProN","Meiryo",sans-serif; color: #000; display: flex; justify-content: center; }' +
+        '.receipt-frame { position: relative; width: 58mm; box-sizing: border-box; border: 1.5px dashed #000; padding: 8mm 6mm; }' +
+        '.r-logo { text-align: center; margin-bottom: 6px; }' +
+        '.r-logo img { width: 40px; height: 40px; }' +
+        '.r-shop { text-align: center; font-size: 14px; font-weight: 800; margin-bottom: 2px; color: #000; }' +
+        '.r-info { text-align: center; font-size: 8.5px; color: #333; line-height: 1.5; margin-bottom: 8px; }' +
+        '.r-divider { border: none; border-top: 1px dashed #666; margin: 6px 0; }' +
+        '.r-date { display: flex; justify-content: space-between; font-size: 10px; color: #333; margin-bottom: 6px; }' +
+        'table { width: 100%; border-collapse: collapse; font-size: 11px; }' +
+        'th { text-align: left; font-weight: 700; border-bottom: 1px solid #999; padding: 3px 2px; font-size: 9px; color: #333; }' +
+        'td { padding: 3px 2px; color: #000; }' +
+        '.r-total-row { display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; color: #000; }' +
+        '.r-total-big { font-size: 16px; font-weight: 800; border-top: 2px solid #000; border-bottom: 2px solid #000; margin: 4px 0; padding: 4px 0; }' +
+        '.r-thanks { text-align: center; font-size: 11px; font-weight: 700; margin-top: 10px; color: #333; }' +
+        '.print-actions { position: fixed; top: 6px; right: 6px; }' +
+        '.print-actions button { padding: 10px 22px; font-size: 0.9rem; font-weight: 700; border: none; border-radius: 10px; cursor: pointer; margin: 0 4px; }' +
+        '.print-btn { background: #7bbf8c; color: #fff; }' +
+        '.close-btn { background: #e0e0e0; color: #333; }' +
+        '@media print { .print-actions { display: none; } }' +
+        '</style></head><body>' +
+        '<div class="receipt-frame">' + innerHtml + '</div>' +
+        '<div class="print-actions">' +
+        '<button class="print-btn" onclick="window.print()">🖨 印刷する</button>' +
+        '<button class="close-btn" onclick="window.close()">閉じる</button>' +
+        '</div>' +
+        '</body></html>';
+
+    var blob = new Blob([fullHtml], { type: 'text/html' });
+    var blobUrl = URL.createObjectURL(blob);
+    var pw = window.open(blobUrl, '_blank', 'width=420,height=680');
+    if (!pw) {
+        alert('ポップアップがブロックされました。ブラウザのポップアップ許可設定をご確認ください。');
+        URL.revokeObjectURL(blobUrl);
+        return;
+    }
+    // 新しいウィンドウの読み込みが終わってからURLを解放する
+    setTimeout(function() { URL.revokeObjectURL(blobUrl); }, 60000);
+}
+
+
+// ═══ テーマ・文字色設定 ═════════════════════════════
+function loadThemeSettings() {
+    var textColorMode = localStorage.getItem('regi_text_color') || 'black';
+    var uiTheme = localStorage.getItem('regi_ui_theme') || 'natural';
+
+    applyTextColorMode(textColorMode);
+    applyUiTheme(uiTheme);
+}
+
+function applyTextColorMode(mode) {
+    localStorage.setItem('regi_text_color', mode);
+    var select = document.getElementById('cfg-text-color-select');
+    if (select) select.value = mode;
+    renderGrid();
+}
+
+function applyUiTheme(theme) {
+    localStorage.setItem('regi_ui_theme', theme);
+    document.documentElement.setAttribute('data-theme', theme);
+    var select = document.getElementById('cfg-theme-select');
+    if (select) select.value = theme;
+    renderGrid();
+}
+
+function changeTextColorMode(val) {
+    applyTextColorMode(val);
+}
+
+function changeUiTheme(val) {
+    applyUiTheme(val);
+}
+
+// ═══ 設定モーダル ═════════════════════════════════
+function openCfgModal() {
+    loadThemeSettings();
+    renderCfgBtnList();
+    renderCfgDiscList();
+    document.getElementById('cfg-btn-error').textContent = '';
+    document.getElementById('cfg-disc-error').textContent = '';
+    document.getElementById('cfg-name').value = '';
+    document.getElementById('cfg-price').value = '';
+    selectedEmoji = '🍬';
+    document.getElementById('cfg-emoji').value = '🍬';
+    document.getElementById('emoji-pick-btn').textContent = '🍬';
+    document.getElementById('cfg-disc-amt').value = '';
+    closeEmojiPicker();
+    document.getElementById('cfg-modal-overlay').classList.add('show');
+}
+function closeCfgModal() {
+    document.getElementById('cfg-modal-overlay').classList.remove('show');
+}
+
+function renderCfgBtnList() {
+    var list = document.getElementById('cfg-btn-list');
+    var all = allButtons().sort(function(a,b){ return a.price - b.price; });
+    list.innerHTML = all.map(function(btn) {
+        return '<div class="cfg-row">' +
+            '<span class="cfg-row-emoji">' + btn.emoji + '</span>' +
+            '<span class="cfg-row-name">' + btn.name + '</span>' +
+            '<span class="cfg-row-price">' + btn.price + '円</span>' +
+            (btn.fixed
+                ? '<span class="cfg-fixed-badge">固定</span>'
+                : '<button class="cfg-del-btn" onclick="cfgDelBtn(' + btn.price + ',\'' + btn.name.replace(/'/g,"\\'") + '\')">🗑</button>') +
+        '</div>';
+    }).join('');
+}
+
+function renderCfgDiscList() {
+    var list = document.getElementById('cfg-disc-list');
+    var all = allDiscounts().sort(function(a,b){ return a - b; });
+    list.innerHTML = all.map(function(amt) {
+        var isFixed = FIXED_DISCOUNTS.indexOf(amt) >= 0;
+        return '<div class="cfg-row" style="background:#fdf6e3;">' +
+            '<span class="cfg-row-emoji">🎟</span>' +
+            '<span class="cfg-row-name">-' + amt + '円 割引券</span>' +
+            (isFixed
+                ? '<span class="cfg-fixed-badge">固定</span>'
+                : '<button class="cfg-del-btn" onclick="cfgDelDisc(' + amt + ')">🗑</button>') +
+        '</div>';
+    }).join('');
+}
+
+function cfgSaveToGas() {
+    GAS.saveSettings(JSON.stringify(customButtons), JSON.stringify(customDiscounts)).catch(function(){});
+    localStorage.setItem('customButtons', JSON.stringify(customButtons));
+    localStorage.setItem('customDiscounts', JSON.stringify(customDiscounts));
+}
+
+function cfgAddBtn() {
+    var emoji = selectedEmoji || '🍬';
+    var name  = document.getElementById('cfg-name').value.trim();
+    var price = parseInt(document.getElementById('cfg-price').value);
+    var err   = document.getElementById('cfg-btn-error');
+    if (!name)             { err.textContent = 'なまえを入力してください'; return; }
+    if (!price || price<1) { err.textContent = '単価を1以上で入力してください'; return; }
+    err.textContent = '';
+    customButtons.push({ price:price, name:name, emoji:emoji, fixed:false });
+    cfgSaveToGas();
+    renderGrid();
+    renderCfgBtnList();
+    document.getElementById('cfg-name').value = '';
+    document.getElementById('cfg-price').value = '';
+    selectedEmoji = '🍬';
+    document.getElementById('cfg-emoji').value = '🍬';
+    document.getElementById('emoji-pick-btn').textContent = '🍬';
+}
+
+function cfgDelBtn(price, name) {
+    customButtons = customButtons.filter(function(b){ return !(b.price === price && b.name === name); });
+    cfgSaveToGas();
+    renderGrid();
+    renderCfgBtnList();
+}
+
+function cfgAddDisc() {
+    var amount = parseInt(document.getElementById('cfg-disc-amt').value);
+    var err    = document.getElementById('cfg-disc-error');
+    if (!amount || amount<1) { err.textContent = '割引額を1以上で入力してください'; return; }
+    if (allDiscounts().indexOf(amount) >= 0) { err.textContent = 'その金額はすでにあります'; return; }
+    err.textContent = '';
+    customDiscounts.push(amount);
+    cfgSaveToGas();
+    renderDiscountGrid();
+    renderCfgDiscList();
+    document.getElementById('cfg-disc-amt').value = '';
+}
+
+function cfgDelDisc(amount) {
+    customDiscounts = customDiscounts.filter(function(d){ return d !== amount; });
+    cfgSaveToGas();
+    renderDiscountGrid();
+    renderCfgDiscList();
+}
+
+// ═══ メモリー（一時保存） ═════════════════════════
+var memorySlots = JSON.parse(localStorage.getItem('memorySlots') || '[null,null,null]');
+
+function openMemoryModal() {
+    renderMemorySlots();
+    document.getElementById('memory-overlay').classList.add('show');
+}
+
+function closeMemoryModal() {
+    document.getElementById('memory-overlay').classList.remove('show');
+}
+
+function renderMemorySlots() {
+    // 現在のカート情報
+    var cartInfo = document.getElementById('memory-cart-info');
+    if (cart.length > 0) {
+        var cartTotal = Math.max(0, cart.reduce(function(s,i){ return s + i.price; }, 0));
+        cartInfo.innerHTML = '🛒 現在のカート：<strong>' + cartTotal.toLocaleString() + '円</strong>（' + cart.length + '点）';
+    } else {
+        cartInfo.innerHTML = '🛒 現在のカート：<span style="color:#ccc;">空</span>';
+    }
+
+    // スロット描画
+    var slotsEl = document.getElementById('memory-slots');
+    var html = '';
+    for (var i = 0; i < 3; i++) {
+        var data = memorySlots[i];
+        if (data && data.cart && data.cart.length > 0) {
+            var total = Math.max(0, data.cart.reduce(function(s,item){ return s + item.price; }, 0));
+            // 商品名の概要
+            var names = [];
+            data.cart.forEach(function(item) {
+                if (names.indexOf(item.label) < 0) names.push(item.label);
+            });
+            var summary = names.slice(0, 3).join('、') + (names.length > 3 ? ' ほか' : '');
+
+            html += '<div class="memory-slot has-data">' +
+                '<div class="memory-slot-label">M' + (i+1) + '</div>' +
+                '<div class="memory-slot-info">' +
+                    '<div class="memory-slot-detail">' + total.toLocaleString() + '円 / ' + data.cart.length + '点</div>' +
+                    '<div class="memory-slot-items">' + summary + '</div>' +
+                '</div>' +
+                '<div class="memory-slot-btns">' +
+                    '<button class="mem-btn mem-btn-load" onclick="memLoad(' + i + ')">戻す</button>' +
+                    '<button class="mem-btn mem-btn-del" onclick="memClear(' + i + ')">✕</button>' +
+                '</div>' +
+            '</div>';
+        } else {
+            html += '<div class="memory-slot">' +
+                '<div class="memory-slot-label">M' + (i+1) + '</div>' +
+                '<div class="memory-slot-info"><div class="memory-slot-empty">空き</div></div>' +
+                '<div class="memory-slot-btns">' +
+                    (cart.length > 0
+                        ? '<button class="mem-btn mem-btn-save" onclick="memSave(' + i + ')">ここに保存</button>'
+                        : '<span style="font-size:0.75rem;color:#ccc;">—</span>') +
+                '</div>' +
+            '</div>';
+        }
+    }
+    slotsEl.innerHTML = html;
+}
+
+function memSave(idx) {
+    if (cart.length === 0) return;
+    memorySlots[idx] = { cart: JSON.parse(JSON.stringify(cart)) };
+    localStorage.setItem('memorySlots', JSON.stringify(memorySlots));
+    cart = [];
+    updateDisplay();
+    renderMemorySlots();
+}
+
+function memLoad(idx) {
+    var data = memorySlots[idx];
+    if (!data || !data.cart) return;
+    if (cart.length > 0) {
+        memorySlots[idx] = { cart: JSON.parse(JSON.stringify(cart)) };
+    } else {
+        memorySlots[idx] = null;
+    }
+    cart = data.cart;
+    localStorage.setItem('memorySlots', JSON.stringify(memorySlots));
+    updateDisplay();
+    renderMemorySlots();
+    closeMemoryModal();
+}
+
+function memClear(idx) {
+    memorySlots[idx] = null;
+    localStorage.setItem('memorySlots', JSON.stringify(memorySlots));
+    renderMemorySlots();
+}
+
+// ═══ 初期化はsupabase-adapter.js読み込み後に実行 ═══
+</script>
+<script src="supabase-config.js"></script>
+<script src="supabase-adapter.js"></script>
+<script>
+// Supabase読み込み後に初期化
+loadThemeSettings();
+renderGrid();
+renderDiscountGrid();
+initSettings();
+updateSalesBadge();
+document.getElementById('sales-badge').addEventListener('click', openSalesModal);
+setTimeout(function() { sendQueueAsync(); }, 1000);
+
+// ── オフライン検知 ────────────────────────────────
+function updateOnlineStatus() {
+    var indicator = document.getElementById('offline-indicator');
+    if (!indicator) return;
+    if (navigator.onLine) {
+        indicator.classList.remove('show');
+    } else {
+        indicator.classList.add('show');
+    }
+    updateQueueBadge(loadQueue().length);
+}
+
+window.addEventListener('online', function() {
+    updateOnlineStatus();
+    console.log('[network] オンラインに復帰 → ボタン設定確認・売上データ送信');
+    // ① ボタン設定の差分確認
+    initSettings();
+    // ② 未送信の売上データを送信
+    setTimeout(function() { sendQueueAsync(); }, 500);
+});
+
+window.addEventListener('offline', function() {
+    updateOnlineStatus();
+    console.log('[network] オフラインになりました');
+});
+
+// 初期状態チェック
+updateOnlineStatus();
+
+// ── Service Worker 登録 ──────────────────────────
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').then(function(reg) {
+        console.log('[SW] 登録成功:', reg.scope);
+        // 新しいService Workerがあれば即時適用
+        if (reg.waiting) reg.waiting.postMessage('skipWaiting');
+        reg.addEventListener('updatefound', function() {
+            var newWorker = reg.installing;
+            newWorker.addEventListener('statechange', function() {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                    // 新しいキャッシュが利用可能
+                    console.log('[SW] キャッシュを更新しました');
+                }
+            });
+        });
+    }).catch(function(err) {
+        console.log('[SW] 登録失敗:', err);
+    });
+}
+
+// 単価ボタン連打時のダブルタップズーム防止（タップの取りこぼし・押しミスを防止）
+(function(){
+  document.addEventListener('dblclick', function(e) {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) {
+      return;
+    }
+    e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('gesturestart', function(e) {
+    e.preventDefault();
+  }, { passive: false });
+})();
+</script>
+</body>
+</html>

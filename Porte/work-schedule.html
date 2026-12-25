@@ -1,0 +1,2163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>メンバーさん 作業スケジュール作成システム</title>
+  <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
+  <link rel="apple-touch-icon" href="favicon-kuma.jpg">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f5f0eb;
+      --card: #ffffff;
+      --pri: #4a789c;
+      --pri-dark: #3b6383;
+      --pri-light: #ebf3f9;
+      --acc: #c07830;
+      --txt: #2c2c2c;
+      --sub: #6b6b6b;
+      --bdr: #e0d8d0;
+      --break-bg: #fffbeb;
+      --break-bdr: #fcd34d;
+      --absent-bg: #fef2f2;
+      --off-bg: #f5f2ee;
+      --shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0;
+      font-family: 'Noto Sans JP', sans-serif;
+      background: var(--bg);
+      color: var(--txt);
+      font-size: 14px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    button, input, select, textarea {
+      font-family: inherit;
+      font-size: 13px;
+    }
+
+    /* Header */
+    .app-header {
+      background: var(--pri);
+      color: #fff;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .app-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+    }
+    .readonly-badge {
+      background: rgba(255,255,255,0.18);
+      border: 1px solid rgba(255,255,255,0.35);
+      color: #e0f2fe;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .nav-tabs {
+      display: flex;
+      gap: 6px;
+      background: rgba(0,0,0,0.2);
+      padding: 4px;
+      border-radius: 12px;
+    }
+    .nav-tab {
+      border: none;
+      background: transparent;
+      color: rgba(255,255,255,0.8);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .nav-tab:hover {
+      color: #fff;
+      background: rgba(255,255,255,0.1);
+    }
+    .nav-tab.active {
+      background: #fff;
+      color: var(--pri);
+      box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    }
+
+    /* Main Container */
+    .main-container {
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 18px 20px 40px;
+      flex: 1;
+    }
+
+    /* Control Bar */
+    .control-bar {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 14px 18px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      border: 1px solid var(--bdr);
+    }
+    .date-ctrl {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      border: 1.5px solid var(--bdr);
+      background: #fff;
+      color: var(--txt);
+      padding: 8px 14px;
+      border-radius: 9px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn:hover { background: #faf6f0; border-color: #cbbba8; }
+    .btn:active { transform: scale(0.98); }
+    .btn-pri {
+      background: var(--pri);
+      color: #fff;
+      border-color: var(--pri);
+      box-shadow: 0 2px 8px rgba(43, 108, 176, 0.25);
+    }
+    .btn-pri:hover { background: var(--pri-dark); border-color: var(--pri-dark); }
+    .btn-acc {
+      background: var(--acc);
+      color: #fff;
+      border-color: var(--acc);
+      box-shadow: 0 2px 8px rgba(192, 120, 48, 0.25);
+    }
+    .btn-acc:hover { background: #a86624; border-color: #a86624; }
+    .btn-danger {
+      background: #fef2f2;
+      color: #dc2626;
+      border-color: #fecaca;
+    }
+    .btn-danger:hover { background: #fee2e2; }
+
+    /* Custom Japanese Date Input Wrapper */
+    .jp-date-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-width: 215px;
+      width: 215px;
+    }
+    input[type="date"].jp-date-enhanced {
+      width: 100%;
+      padding: 8px 36px 8px 12px;
+      border: 2px solid var(--pri);
+      border-radius: 9px;
+      font-size: 14px;
+      font-weight: 700;
+      background: #fff;
+      cursor: pointer;
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+      position: relative;
+    }
+    input[type="date"].jp-date-enhanced::-webkit-calendar-picker-indicator {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      margin: 0;
+      padding: 0;
+      cursor: pointer;
+      opacity: 0.75;
+    }
+    input[type="date"].jp-date-enhanced::-webkit-date-and-time-value,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-fields-wrapper,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-text,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-year-field,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-month-field,
+    input[type="date"].jp-date-enhanced::-webkit-datetime-edit-day-field {
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+      opacity: 0 !important;
+      width: 0 !important;
+      padding: 0 !important;
+    }
+    .jp-date-overlay {
+      position: absolute;
+      left: 8px;
+      right: 34px;
+      top: 50%;
+      transform: translateY(-50%);
+      pointer-events: none;
+      white-space: nowrap;
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--txt);
+      background: #fff;
+      padding: 2px 4px;
+    }
+
+    /* Summary Chips */
+    .summary-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+    .summary-chip {
+      background: var(--card);
+      border: 1px solid var(--bdr);
+      border-radius: 10px;
+      padding: 8px 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.03);
+    }
+    .summary-chip .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 4px;
+      display: inline-block;
+    }
+
+    /* Schedule Table */
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--bdr);
+      padding: 18px;
+      margin-bottom: 20px;
+    }
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: 10px;
+      border: 1px solid var(--bdr);
+    }
+    .sched-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 860px;
+    }
+    .sched-table th, .sched-table td {
+      border: 1px solid var(--bdr);
+      padding: 8px 6px;
+      text-align: center;
+      vertical-align: middle;
+    }
+    .sched-table thead th {
+      background: #faf6f0;
+      color: var(--txt);
+      font-weight: 800;
+      font-size: 12.5px;
+      padding: 10px 6px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+    .sched-table thead th.break-col {
+      background: var(--break-bg);
+      color: #b45309;
+    }
+    .sched-table tbody tr:hover td {
+      background-color: rgba(245, 240, 235, 0.45);
+    }
+    .user-cell {
+      text-align: left !important;
+      padding: 8px 12px !important;
+      min-width: 170px;
+      background: #fff;
+      position: sticky;
+      left: 0;
+      z-index: 1;
+    }
+    .user-name-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .user-name {
+      font-weight: 800;
+      font-size: 14px;
+      color: var(--txt);
+    }
+    .user-time-badge {
+      font-size: 11px;
+      color: var(--sub);
+      background: #f1f5f9;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-weight: 600;
+      display: inline-block;
+      margin-top: 3px;
+    }
+    .user-status-tag {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Slot Cells */
+    .slot-cell {
+      min-width: 110px;
+      height: 64px;
+      padding: 4px !important;
+      cursor: pointer;
+      transition: transform 0.1s, box-shadow 0.1s;
+      position: relative;
+      user-select: none;
+    }
+    .slot-cell:hover {
+      box-shadow: inset 0 0 0 2px var(--pri);
+    }
+    .slot-cell.slot-off {
+      background: repeating-linear-gradient(
+        -45deg,
+        #f1f5f9,
+        #f1f5f9 6px,
+        #e2e8f0 6px,
+        #e2e8f0 12px
+      );
+      color: #94a3b8;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .slot-cell.slot-break {
+      background: var(--break-bg);
+      color: #b45309;
+      font-weight: 800;
+      font-size: 12px;
+    }
+    .slot-task-box {
+      width: 100%;
+      height: 100%;
+      border-radius: 8px;
+      padding: 5px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-weight: 800;
+      font-size: 12.5px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      border: 1.5px solid rgba(0,0,0,0.08);
+    }
+    .slot-task-name {
+      line-height: 1.2;
+      word-break: keep-all;
+    }
+    .slot-task-sub {
+      font-size: 10px;
+      opacity: 0.85;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .slot-empty-box {
+      width: 100%;
+      height: 100%;
+      border-radius: 8px;
+      border: 1.5px dashed #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    /* Task Cards & Settings */
+    .grid-2col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    @media (max-width: 900px) {
+      .grid-2col { grid-template-columns: 1fr; }
+    }
+    .section-hd {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--pri);
+      margin: 0 0 14px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--bdr);
+    }
+    .task-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .task-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1.5px solid var(--bdr);
+      border-radius: 12px;
+      background: #fff;
+      flex-wrap: wrap;
+    }
+    .task-color-swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      border: 1px solid rgba(0,0,0,0.15);
+    }
+    .task-info {
+      flex: 1;
+      min-width: 150px;
+    }
+    .task-title {
+      font-weight: 800;
+      font-size: 14.5px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .task-meta {
+      font-size: 12px;
+      color: var(--sub);
+      margin-top: 2px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .badge-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: #f1f5f9;
+      color: #475569;
+    }
+
+    /* Proficiency Matrix */
+    .prof-table th, .prof-table td {
+      border: 1px solid var(--bdr);
+      padding: 8px 10px;
+      text-align: center;
+    }
+    .prof-table thead th {
+      background: #f8fafc;
+      font-weight: 800;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+    .prof-btn {
+      width: 100%;
+      min-width: 92px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      border: 1.5px solid var(--bdr);
+      font-weight: 800;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.12s;
+    }
+    .prof-lv-3 { background: #fef3c7; border-color: #f59e0b; color: #b45309; }
+    .prof-lv-2 { background: #dcfce7; border-color: #22c55e; color: #15803d; }
+    .prof-lv-1 { background: #e0f2fe; border-color: #38bdf8; color: #0369a1; }
+    .prof-lv-0 { background: #f1f5f9; border-color: #cbd5e1; color: #94a3b8; }
+
+    /* Modal */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal-box {
+      background: #fff;
+      border-radius: 16px;
+      padding: 22px 24px;
+      width: 100%;
+      max-width: 480px;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.25);
+    }
+    .modal-hd {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1.5px solid var(--bdr);
+    }
+    .modal-hd h3 { margin: 0; font-size: 16px; font-weight: 800; }
+    .form-field { margin-bottom: 14px; }
+    .form-field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--sub);
+      margin-bottom: 5px;
+    }
+    .form-input, .form-select {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1.5px solid var(--bdr);
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      outline: none;
+    }
+    .form-input:focus, .form-select:focus { border-color: var(--pri); }
+
+    /* Toast */
+    .toast-msg {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      color: #fff;
+      padding: 10px 24px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 13.5px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+      z-index: 9999;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s;
+    }
+    .toast-msg.show { opacity: 1; }
+
+    /* Print */
+    @media print {
+      .no-print, .app-header, .control-bar, .slot-hint { display: none !important; }
+      body, .main-container, .card {
+        background: #fff !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        box-shadow: none !important;
+        border: none !important;
+      }
+      .print-header {
+        display: flex !important;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+        padding-bottom: 6px;
+        border-bottom: 2px solid #000;
+      }
+      .table-wrap { overflow: visible !important; border: none !important; }
+      .sched-table { min-width: 100% !important; font-size: 11px !important; }
+      .sched-table th, .sched-table td { padding: 4px !important; border: 1px solid #666 !important; }
+      .slot-cell { height: 42px !important; min-width: auto !important; }
+      .slot-task-box { box-shadow: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .slot-cell.slot-break, .slot-cell.slot-off { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      @page { size: A4 landscape; margin: 8mm; }
+    }
+    .print-header { display: none; }
+  </style>
+  <!-- Porteのデータ読み取り専用（Porteへの書き込みは一切行いません） -->
+  <script src="supabase-lib.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="supabase-adapter.js"></script>
+  <!-- HITOTSUGI_UNIFIED_HEADER_START -->
+  <script src="hitotsugi-unified-header.js"></script>
+  <script>
+    HitotsugiUnifiedHeader.init({
+      appId: 'work-schedule',
+      headerSelector: '.app-header',
+      title: '📅 メンバーさん 作業スケジュール作成',
+      noSubbar: true,
+      noGap: true,
+      moveSelectors: ['.nav-tabs'],
+      onBack: function () {
+        var s = document.getElementById('slot-modal');
+        if (s && s.classList.contains('show')) { if (typeof closeSlotModal === 'function') closeSlotModal(); else s.classList.remove('show'); return true; }
+        var t = document.getElementById('task-modal');
+        if (t && t.classList.contains('show')) { if (typeof closeTaskModal === 'function') closeTaskModal(); else t.classList.remove('show'); return true; }
+        var p = document.getElementById('tab-btn-prof'), k = document.getElementById('tab-btn-tasks');
+        if ((p && p.classList.contains('active')) || (k && k.classList.contains('active'))) { if (typeof switchView === 'function') switchView('schedule'); return true; }
+        return false;
+      }
+    });
+  </script>
+  <!-- HITOTSUGI_UNIFIED_HEADER_END -->
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="app-header no-print">
+    <div class="header-left">
+      <h1 class="app-title"><img src="favicon-kuma.jpg" alt="ひとつぎ" style="width:32px;height:32px;border-radius:50%;background:#fff;object-fit:cover;box-shadow:0 1px 4px rgba(0,0,0,0.18);"> メンバーさん 作業スケジュール作成</h1>
+    </div>
+    <div class="nav-tabs">
+      <button class="nav-tab active" id="tab-btn-schedule" onclick="switchView('schedule')">📅 スケジュール表</button>
+      <button class="nav-tab" id="tab-btn-prof" onclick="switchView('prof')">⭐ メンバーさんの熟練度設定</button>
+      <button class="nav-tab" id="tab-btn-tasks" onclick="switchView('tasks')">⚙️ 作業種別・時間枠設定</button>
+    </div>
+  </header>
+
+  <main class="main-container">
+
+    <!-- ==================== VIEW 1: スケジュール表 ==================== -->
+    <section id="view-schedule">
+      <!-- Print Header -->
+      <div class="print-header">
+        <div style="font-size:18px;font-weight:800;" id="print-title-date">作業スケジュール表</div>
+        <div style="font-size:12px;color:#444;" id="print-title-sub">ひとつぎ豊中小曽根</div>
+      </div>
+
+      <!-- Control Bar -->
+      <div class="control-bar no-print">
+        <div class="date-ctrl">
+          <button class="btn" onclick="shiftDate(-1)">◀ 前日</button>
+          <input type="date" id="sched-date" onchange="onDateChange()">
+          <button class="btn" onclick="shiftDate(1)">翌日 ▶</button>
+          <button class="btn" onclick="setToday()">本日</button>
+          <button class="btn" onclick="reloadPorteData()" title="Porteから最新の出欠・利用時間データを再取得します">🔄 Porteデータ再読込</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;color:var(--sub);cursor:pointer;margin-right:4px;">
+            <input type="checkbox" id="chk-show-all-users" onchange="renderScheduleView()" style="width:16px;height:16px;accent-color:var(--pri);">
+            <span>予定外のメンバーさんも表示</span>
+          </label>
+          <button class="btn btn-acc" onclick="autoGenerateSchedule()">✨ 熟練度優先で自動割り当て</button>
+          <button class="btn btn-danger" onclick="clearDaySchedule()">🗑 クリア</button>
+          <button class="btn btn-pri" onclick="window.print()">🖨️ A4横で印刷</button>
+        </div>
+      </div>
+
+      <!-- Task Summary Bar -->
+      <div class="summary-bar" id="task-summary-bar"></div>
+
+      <!-- Schedule Matrix Card -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;" class="no-print">
+          <div style="font-weight:800;font-size:15px;color:var(--pri);" id="sched-sub-heading">タイムテーブル（1時間単位）</div>
+          <div class="slot-hint" style="font-size:12px;color:var(--sub);font-weight:600;">
+            💡 各コマをクリックすると手動で作業変更・休憩・通所時間外の切り替えができます（2時間連続作業にも対応）
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="sched-table" id="sched-table">
+            <thead id="sched-thead"></thead>
+            <tbody id="sched-tbody">
+              <tr><td colspan="8" style="padding:40px;color:var(--sub);font-weight:700;">Porteからメンバーさん・時間データを読み込み中...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 2: 熟練度設定 ==================== -->
+    <section id="view-prof" style="display:none;">
+      <div class="card">
+        <div class="section-hd">
+          <span>⭐ メンバーさんごとの作業熟練度マトリクス</span>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="prof-search" class="form-input" placeholder="🔍 メンバーさん名で検索..." oninput="renderProficiencyTable()" style="width:200px;padding:6px 10px;font-size:13px;">
+            <button class="btn" onclick="setAllProficiency(2)">全員「〇 標準」にリセット</button>
+          </div>
+        </div>
+        <div style="font-size:12.5px;color:var(--sub);margin-bottom:14px;line-height:1.6;">
+          セルをクリックすると熟練度が切り替わります：
+          <span class="badge-pill prof-lv-3" style="margin:0 3px;">◎ 得意・優先 (Lv.3)</span> →
+          <span class="badge-pill prof-lv-2" style="margin:0 3px;">〇 標準・可能 (Lv.2)</span> →
+          <span class="badge-pill prof-lv-1" style="margin:0 3px;">△ 練習中・補助要 (Lv.1)</span> →
+          <span class="badge-pill prof-lv-0" style="margin:0 3px;">✕ 不可・対象外 (Lv.0)</span>
+          <br>※自動割り当てでは <strong>◎ 得意（Lv.3）＞ 〇 標準（Lv.2）＞ △ 練習中（Lv.1）</strong> の順に優先してスケジュールを組みます（✕ 不可の作業は割り当てられません）。
+        </div>
+        <div class="table-wrap" style="max-height:70vh;overflow-y:auto;">
+          <table class="sched-table prof-table">
+            <thead id="prof-thead"></thead>
+            <tbody id="prof-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: 作業種別・時間枠設定 ==================== -->
+    <section id="view-tasks" style="display:none;">
+      <div class="grid-2col">
+        <!-- 左：作業マスタ -->
+        <div class="card">
+          <div class="section-hd">
+            <span>🛠️ 作業種別の登録・設定</span>
+            <button class="btn btn-pri" onclick="openTaskModal()">＋ 新しい作業を追加</button>
+          </div>
+          <div style="font-size:12.5px;color:var(--sub);margin-bottom:14px;">
+            1時間単位の作業や、<strong>2時間連続で行う作業（2時間枠）</strong>、各コマの必要人数・上限人数を設定できます。
+          </div>
+          <div class="task-list" id="task-master-list"></div>
+        </div>
+
+        <!-- 右：時間枠・休憩設定 -->
+        <div class="card">
+          <div class="section-hd">
+            <span>⏰ 時間枠・休憩時間の設定</span>
+          </div>
+          <div style="font-size:12.5px;color:var(--sub);margin-bottom:16px;">
+            1時間ごとのスケジュール枠と休憩時間（初期設定：12:00〜13:00）を自由に変更できます。
+          </div>
+
+          <div class="form-field">
+            <label>作業開始時刻（最初の1時間枠の開始）</label>
+            <select id="cfg-day-start" class="form-select" onchange="saveTimeConfig()">
+              <option value="8">08:00</option>
+              <option value="9">09:00</option>
+              <option value="10">10:00</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label>作業終了時刻（最後の1時間枠の終了）</label>
+            <select id="cfg-day-end" class="form-select" onchange="saveTimeConfig()">
+              <option value="15">15:00</option>
+              <option value="16">16:00</option>
+              <option value="17">17:00</option>
+              <option value="18">18:00</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label>🍱 昼休憩の時間帯（設定変更可能）</label>
+            <select id="cfg-break-hour" class="form-select" onchange="saveTimeConfig()">
+              <option value="11">11:00 〜 12:00（1時間）</option>
+              <option value="12">12:00 〜 13:00（1時間・標準）</option>
+              <option value="13">13:00 〜 14:00（1時間）</option>
+              <option value="-1">休憩枠なし（全枠を作業枠にする）</option>
+            </select>
+          </div>
+
+          <div class="form-field">
+            <label>🔄 自動割り当て時のルール</label>
+            <div style="background:#f8fafc;border:1px solid var(--bdr);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;">
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--txt);cursor:pointer;margin:0;">
+                <input type="checkbox" id="cfg-prefer-2h" onchange="saveTimeConfig()" style="width:16px;height:16px;accent-color:var(--pri);">
+                <span>「2時間連続作業」のタスクを優先的に2コマ連続で確保する</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--txt);cursor:pointer;margin:0;">
+                <input type="checkbox" id="cfg-rotate-tasks" onchange="saveTimeConfig()" style="width:16px;height:16px;accent-color:var(--pri);">
+                <span>1時間作業は同じ人がずっと同じ作業にならないよう適度にローテーションする</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== MODAL: コマ手動編集 ==================== -->
+  <div class="modal-overlay" id="slot-modal">
+    <div class="modal-box">
+      <div class="modal-hd">
+        <h3 id="slot-modal-title">コマの作業変更</h3>
+        <button class="btn" onclick="closeSlotModal()" style="padding:4px 10px;">✕</button>
+      </div>
+      <div id="slot-modal-info" style="font-size:13px;color:var(--sub);font-weight:700;margin-bottom:12px;"></div>
+      <div id="slot-modal-options" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: 作業追加・編集 ==================== -->
+  <div class="modal-overlay" id="task-modal">
+    <div class="modal-box">
+      <div class="modal-hd">
+        <h3 id="task-modal-title">作業種別の設定</h3>
+        <button class="btn" onclick="closeTaskModal()" style="padding:4px 10px;">✕</button>
+      </div>
+      <input type="hidden" id="tm-id">
+      <div class="form-field">
+        <label>作業名（例：珈琲ハンドピック、袋詰め、箱折り、清掃など）</label>
+        <input type="text" id="tm-name" class="form-input" placeholder="作業名を入力">
+      </div>
+      <div class="grid-2col" style="gap:10px;">
+        <div class="form-field">
+          <label>アイコン絵文字</label>
+          <input type="text" id="tm-icon" class="form-input" value="📦" placeholder="☕ / 📦 / 🧹">
+        </div>
+        <div class="form-field">
+          <label>ラベル背景カラー</label>
+          <input type="color" id="tm-color" class="form-input" value="#dcfce7" style="height:40px;padding:4px;cursor:pointer;">
+        </div>
+      </div>
+      <div class="form-field">
+        <label>⏱️ 作業時間の単位（1時間 / 2時間連続）</label>
+        <select id="tm-duration" class="form-select">
+          <option value="1">1時間単位（1コマから割り当て可能）</option>
+          <option value="2">2時間連続優先（2コマ連続を優先して割り当て）</option>
+          <option value="2_strict">2時間連続のみ（2コマ連続取れる人のみ割り当て）</option>
+        </select>
+      </div>
+      <div class="form-field">
+        <label>🚨 1日あたりの必須コマ数（0＝指定なし。1以上を設定すると最優先でそのコマ数を確保します）</label>
+        <input type="number" id="tm-req-daily" class="form-input" min="0" max="100" value="0" placeholder="例: 4（1日合計で最低4コマ分を最優先で確保）">
+      </div>
+      <div class="grid-2col" style="gap:10px;">
+        <div class="form-field">
+          <label>1コマあたりの目標（必要）人数</label>
+          <input type="number" id="tm-min" class="form-input" min="0" max="50" value="2">
+        </div>
+        <div class="form-field">
+          <label>1コマあたりの最大（上限）人数</label>
+          <input type="number" id="tm-max" class="form-input" min="1" max="50" value="6">
+        </div>
+      </div>
+      <div class="form-field">
+        <label>対象時間帯の制限</label>
+        <select id="tm-period" class="form-select">
+          <option value="all">終日（午前・午後どちらでも可）</option>
+          <option value="am">午前のみ（昼休憩前のみ）</option>
+          <option value="pm">午後のみ（昼休憩後のみ）</option>
+        </select>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:18px;">
+        <button class="btn" onclick="closeTaskModal()">キャンセル</button>
+        <button class="btn btn-pri" onclick="saveTaskModal()">💾 保存する</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-msg" id="toast-msg"></div>
+
+  <script>
+    // =========================================================================
+    // 独立ストレージキー（Porte本体には一切干渉しない専用名前空間）
+    // =========================================================================
+    var STORAGE_KEYS = {
+      TASKS: 'work_sched_independent_tasks_v1',
+      PROF:  'work_sched_independent_prof_v1',
+      CFG:   'work_sched_independent_cfg_v1',
+      DAYS:  'work_sched_independent_days_v1'
+    };
+
+    // デフォルト作業マスタ（1時間作業・2時間連続作業の両方を含む）
+    var DEFAULT_TASKS = [
+      { id: 't_coffee_pick', name: '珈琲豆ハンドピック', icon: '☕', color: '#fef3c7', durationMode: '2', minPeople: 3, maxPeople: 8, period: 'all' },
+      { id: 't_roast_pack',  name: '珈琲ドリップ包装・計量', icon: '⚖️', color: '#ffedd5', durationMode: '2', minPeople: 2, maxPeople: 5, period: 'all' },
+      { id: 't_dagashi',     name: '駄菓子値付け・品出し', icon: '🍬', color: '#fce7f3', durationMode: '1', minPeople: 2, maxPeople: 5, period: 'all' },
+      { id: 't_lightwork',   name: '内職・軽作業（箱折り・封入）', icon: '📦', color: '#e0f2fe', durationMode: '2', minPeople: 3, maxPeople: 10, period: 'all' },
+      { id: 't_bento_prep',  name: 'お弁当盛付・配膳補助', icon: '🍱', color: '#dcfce7', durationMode: '1', minPeople: 1, maxPeople: 4, period: 'all' },
+      { id: 't_clean',       name: '清掃・片付け・消毒', icon: '🧹', color: '#ede9fe', durationMode: '1', minPeople: 1, maxPeople: 6, period: 'all' }
+    ];
+
+    var DEFAULT_CFG = {
+      dayStart: 9,      // 9:00
+      dayEnd: 16,       // 16:00
+      breakHour: 12,    // 12:00 - 13:00
+      prefer2h: true,
+      rotateTasks: true
+    };
+
+    // 状態変数
+    var PORTE_USERS = [];
+    var PORTE_ATT_BY_DATE = {};
+    var PORTE_TEMP_BY_DATE = {};
+    var PORTE_CLOSED_DAYS_BY_YM = {};
+
+    var TASKS = loadLocal(STORAGE_KEYS.TASKS, DEFAULT_TASKS);
+    // 初期設定で清掃が「pm（午後のみ）」になっていた既存の保存データを「all（終日）」へ自動マイグレーション（午前のみの利用者にも清掃が入るように）
+    if (!localStorage.getItem('work_sched_period_migrated_v1')) {
+      TASKS.forEach(function(t) {
+        if ((t.id === 't_clean' && t.period === 'pm') || (t.id === 't_bento_prep' && t.period === 'am')) {
+          t.period = 'all';
+        }
+      });
+      saveLocal(STORAGE_KEYS.TASKS, TASKS);
+      try { localStorage.setItem('work_sched_period_migrated_v1', '1'); } catch(e) {}
+    }
+    var PROFICIENCY = loadLocal(STORAGE_KEYS.PROF, {}); // { [userId]: { [taskId]: 0|1|2|3 } }
+    var TIME_CFG = Object.assign({}, DEFAULT_CFG, loadLocal(STORAGE_KEYS.CFG, DEFAULT_CFG));
+    var SAVED_SCHEDULES = loadLocal(STORAGE_KEYS.DAYS, {}); // { [dateStr]: { [userId]: { [hour]: { taskId, spanInfo, manualStatus } } } }
+
+    function loadLocal(key, fallback) {
+      try {
+        var raw = localStorage.getItem(key);
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(fallback));
+    }
+    function saveLocal(key, val) {
+      try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+    }
+
+    async function syncScheduleDayToSupabase(dateStr, isDelete) {
+      try {
+        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
+        if (!sb || !dateStr) return;
+        if (isDelete) {
+          await sb.from('作業スケジュール').delete().eq('date', dateStr);
+        } else {
+          await sb.from('作業スケジュール').upsert({
+            date: dateStr,
+            slots: SAVED_SCHEDULES[dateStr] || {},
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'date' });
+        }
+      } catch (e) {
+        console.warn('syncScheduleDayToSupabase:', e);
+      }
+    }
+
+    async function loadSchedulesFromSupabase() {
+      try {
+        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
+        if (!sb) return;
+        var res = await sb.from('作業スケジュール').select('date, slots');
+        if (res.error) return;
+        var rows = res.data || [];
+        var sbDates = {};
+        rows.forEach(function (r) {
+          if (r && r.date && r.slots) {
+            SAVED_SCHEDULES[r.date] = r.slots;
+            sbDates[r.date] = true;
+          }
+        });
+        // ローカルにのみあるスケジュールも新テーブルへ自動同期
+        var localKeys = Object.keys(SAVED_SCHEDULES);
+        for (var i = 0; i < localKeys.length; i++) {
+          var k = localKeys[i];
+          if (!sbDates[k] && SAVED_SCHEDULES[k] && Object.keys(SAVED_SCHEDULES[k]).length > 0) {
+            await syncScheduleDayToSupabase(k, false);
+          }
+        }
+        saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
+        if (typeof renderScheduleView === 'function') renderScheduleView();
+      } catch (e) {
+        console.warn('loadSchedulesFromSupabase:', e);
+      }
+    }
+    setTimeout(loadSchedulesFromSupabase, 600);
+
+    function showToast(msg) {
+      var el = document.getElementById('toast-msg');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(function() { el.classList.remove('show'); }, 2400);
+    }
+
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function getTodayStr() {
+      var d = new Date();
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+    function formatJpDateWithDow(val) {
+      if (!val) return '----年--月--日(-)';
+      var p = String(val).split('-');
+      if (p.length !== 3) return val;
+      var y = parseInt(p[0], 10), m = parseInt(p[1], 10), d = parseInt(p[2], 10);
+      var dt = new Date(y, m - 1, d);
+      var dow = ['日', '月', '火', '水', '木', '金', '土'][dt.getDay()];
+      return y + '年' + pad(m) + '月' + pad(d) + '日(' + dow + ')';
+    }
+
+    // Windowsの空カッコ () を防ぎ曜日を表示する日付ラッパー
+    function initJapaneseDateInputs() {
+      var protoDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+      document.querySelectorAll('input[type="date"]').forEach(function (inp) {
+        if (inp.classList.contains('jp-date-enhanced')) return;
+        inp.classList.add('jp-date-enhanced');
+
+        var wrap = document.createElement('div');
+        wrap.className = 'jp-date-wrap';
+        inp.parentNode.insertBefore(wrap, inp);
+        wrap.appendChild(inp);
+
+        var overlay = document.createElement('span');
+        overlay.className = 'jp-date-overlay';
+        wrap.appendChild(overlay);
+
+        var syncOverlay = function () {
+          var curVal = protoDesc ? protoDesc.get.call(inp) : inp.getAttribute('value');
+          overlay.textContent = formatJpDateWithDow(curVal);
+        };
+
+        if (protoDesc && protoDesc.get && protoDesc.set) {
+          Object.defineProperty(inp, 'value', {
+            configurable: true,
+            enumerable: true,
+            get: function () { return protoDesc.get.call(this); },
+            set: function (v) { protoDesc.set.call(this, v); syncOverlay(); }
+          });
+        }
+
+        inp.addEventListener('input', syncOverlay);
+        inp.addEventListener('change', syncOverlay);
+        inp.addEventListener('click', function () {
+          if (this.showPicker) { try { this.showPicker(); } catch (e) {} }
+        });
+        syncOverlay();
+      });
+    }
+
+    // =========================================================================
+    // 時間枠ヘルパー
+    // =========================================================================
+    function getHourList() {
+      var start = Number(TIME_CFG.dayStart) || 9;
+      var end = Number(TIME_CFG.dayEnd) || 16;
+      if (end <= start) end = start + 1;
+      var hours = [];
+      for (var h = start; h < end; h++) {
+        hours.push(h);
+      }
+      return hours;
+    }
+
+    function parseTimeToMinutes(tStr, fallbackMin) {
+      if (!tStr || typeof tStr !== 'string') return fallbackMin;
+      var m = tStr.trim().match(/^(\d{1,2}):(\d{2})/);
+      if (!m) return fallbackMin;
+      return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+    }
+
+    // 利用者がその日の指定1時間枠（h:00 〜 h+1:00）に在籍しているか判定
+    function isUserPresentInHour(userInfo, h) {
+      if (userInfo.isAbsent) return false;
+      var slotStart = h * 60;
+      var slotEnd = (h + 1) * 60;
+      // 枠のうち30分以上在籍していれば作業枠対象とする（例 9:10出勤なら9時台は50分在籍なので対象、15:30退勤なら15時台は30分在籍なので対象）
+      var overlapStart = Math.max(slotStart, userInfo.startMin);
+      var overlapEnd = Math.min(slotEnd, userInfo.endMin);
+      return (overlapEnd - overlapStart) >= 25;
+    }
+
+    // =========================================================================
+    // Porteからの読み取り専用データ取得
+    // =========================================================================
+    async function initApp() {
+      initJapaneseDateInputs();
+      var dateInput = document.getElementById('sched-date');
+      dateInput.value = getTodayStr();
+
+      // 時間設定セレクト初期値反映
+      document.getElementById('cfg-day-start').value = String(TIME_CFG.dayStart);
+      document.getElementById('cfg-day-end').value = String(TIME_CFG.dayEnd);
+      document.getElementById('cfg-break-hour').value = String(TIME_CFG.breakHour);
+      document.getElementById('cfg-prefer-2h').checked = !!TIME_CFG.prefer2h;
+      document.getElementById('cfg-rotate-tasks').checked = !!TIME_CFG.rotateTasks;
+
+      await reloadPorteData();
+    }
+
+    async function reloadPorteData() {
+      var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      var ym = dateStr.slice(0, 7);
+      try {
+        var res = await Promise.all([
+          gas('getUsers'),
+          gas('getAttendanceByDate', dateStr),
+          gas('getTempByDate', dateStr),
+          gas('getClosedDays', ym).catch(function(){ return []; })
+        ]);
+        PORTE_USERS = (res[0] || []).filter(function(u) {
+          if (!u) return false;
+          if (u.enrollDate && u.enrollDate > dateStr) return false;
+          if (u.endDate && u.endDate < dateStr) return false;
+          if (u.userStatus === '利用終了' && !u.endDate) return false;
+          return true;
+        });
+        var attMap = {};
+        (res[1] || []).forEach(function(a) {
+          if (a && a.userId) attMap[String(a.userId).trim()] = a;
+        });
+        PORTE_ATT_BY_DATE[dateStr] = attMap;
+
+        var tmpMap = {};
+        (res[2] || []).forEach(function(t) {
+          if (t && t.userId) tmpMap[String(t.userId).trim()] = t;
+        });
+        PORTE_TEMP_BY_DATE[dateStr] = tmpMap;
+        PORTE_CLOSED_DAYS_BY_YM[ym] = Array.isArray(res[3]) ? res[3] : [];
+
+        renderScheduleView();
+        renderProficiencyTable();
+        renderTaskMasterList();
+      } catch (e) {
+        console.error('Porte read error:', e);
+        showToast('⚠️ Porteデータの取得に失敗しました');
+      }
+    }
+
+    async function ensureDateLoaded(dateStr) {
+      var ym = dateStr.slice(0, 7);
+      if (!PORTE_ATT_BY_DATE[dateStr] || !PORTE_CLOSED_DAYS_BY_YM[ym]) {
+        try {
+          var res = await Promise.all([
+            gas('getAttendanceByDate', dateStr),
+            gas('getTempByDate', dateStr),
+            PORTE_CLOSED_DAYS_BY_YM[ym] ? Promise.resolve(PORTE_CLOSED_DAYS_BY_YM[ym]) : gas('getClosedDays', ym).catch(function(){ return []; })
+          ]);
+          var attMap = {};
+          (res[0] || []).forEach(function(a) {
+            if (a && a.userId) attMap[String(a.userId).trim()] = a;
+          });
+          PORTE_ATT_BY_DATE[dateStr] = attMap;
+
+          var tmpMap = {};
+          (res[1] || []).forEach(function(t) {
+            if (t && t.userId) tmpMap[String(t.userId).trim()] = t;
+          });
+          PORTE_TEMP_BY_DATE[dateStr] = tmpMap;
+          PORTE_CLOSED_DAYS_BY_YM[ym] = Array.isArray(res[2]) ? res[2] : [];
+        } catch (e) {}
+      }
+    }
+
+    function isFacilityClosedDate(dateStr) {
+      var ym = dateStr.slice(0, 7);
+      var closedList = PORTE_CLOSED_DAYS_BY_YM[ym] || [];
+      return closedList.indexOf(dateStr) >= 0;
+    }
+
+    // 指定日の利用者リストと通所時間をPorteデータから算出
+    function getUsersForDate(dateStr) {
+      var isClosedDay = isFacilityClosedDate(dateStr);
+      var attMap = PORTE_ATT_BY_DATE[dateStr] || {};
+      var tmpMap = PORTE_TEMP_BY_DATE[dateStr] || {};
+      var showAll = document.getElementById('chk-show-all-users') && document.getElementById('chk-show-all-users').checked;
+      var p = dateStr.split('-');
+      var dt = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+      var dow = ['日', '月', '火', '水', '木', '金', '土'][dt.getDay()];
+
+      // 休所日の場合は「予定外の利用者も表示」にチェックが入っていない限り空リストを返す
+      if (isClosedDay && !showAll) {
+        return [];
+      }
+
+      var result = [];
+      PORTE_USERS.forEach(function(u) {
+        if (u.enrollDate && u.enrollDate > dateStr) return;
+        if (u.endDate && u.endDate < dateStr) return;
+
+        var uid = String(u.id).trim();
+        var att = attMap[uid];
+        var tmp = tmpMap[uid];
+        var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(u, dateStr) : u;
+        var days = String(sc.scheduleDays || '').split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+        var isRegDay = !isClosedDay && (days.indexOf(dow) >= 0);
+
+        var status = isClosedDay ? '休所日' : (att ? (att.status || '出席') : (tmp ? '臨時' : (isRegDay ? '予定' : '予定外')));
+        var isAbsent = isClosedDay || ['欠席', '体調不良', '通院', '調整休'].indexOf(status) >= 0;
+        var isScheduled = !isClosedDay && !isAbsent && (isRegDay || !!tmp || (att && ['出席', '遅刻', '早退', '予定'].indexOf(att.status) >= 0));
+
+        if (!isScheduled && !showAll) return;
+
+        // 開始・終了時刻の決定（当日出欠レコード ＞ 利用者スケジュール設定 ＞ デフォルト10:00-15:00）
+        // ※contractStart(09:10)/contractEnd(16:30)はPorteの送迎計算用なので除外し、実際の利用時間(scheduleStart/scheduleEnd)を使用する
+        var rawStart = (att && att.startTime) || sc.scheduleStart || '10:00';
+        var rawEnd   = (att && att.endTime)   || sc.scheduleEnd   || '15:00';
+
+        var startMin = parseTimeToMinutes(rawStart, 10 * 60);
+        var endMin   = parseTimeToMinutes(rawEnd, 15 * 60);
+
+        result.push({
+          id: uid,
+          name: u.name || '名称未設定',
+          kana: u.furigana || u.kana || '',
+          status: status,
+          isAbsent: isAbsent,
+          isScheduled: isScheduled,
+          startTime: rawStart,
+          endTime: rawEnd,
+          startMin: startMin,
+          endMin: endMin
+        });
+      });
+
+      return result;
+    }
+
+    // =========================================================================
+    // 熟練度ヘルパー (3:◎得意, 2:〇標準, 1:△練習中, 0:✕不可)
+    // =========================================================================
+    function getProfLevel(userId, taskId) {
+      if (PROFICIENCY[userId] && PROFICIENCY[userId][taskId] !== undefined) {
+        return Number(PROFICIENCY[userId][taskId]);
+      }
+      return 2; // デフォルトは「〇 標準 (Lv.2)」
+    }
+
+    function setProfLevel(userId, taskId, lv) {
+      if (!PROFICIENCY[userId]) PROFICIENCY[userId] = {};
+      PROFICIENCY[userId][taskId] = lv;
+      saveLocal(STORAGE_KEYS.PROF, PROFICIENCY);
+    }
+
+    function profBadgeText(lv) {
+      if (lv === 3) return '◎ 得意';
+      if (lv === 2) return '〇 標準';
+      if (lv === 1) return '△ 練習中';
+      return '✕ 不可';
+    }
+    function profSymbol(lv) {
+      if (lv === 3) return '◎';
+      if (lv === 2) return '〇';
+      if (lv === 1) return '△';
+      return '✕';
+    }
+
+    // =========================================================================
+    // 自動割り当てエンジン（熟練度優先・午前/午後で異なる得意作業へバランス振り分け）
+    // =========================================================================
+    function autoGenerateSchedule() {
+      var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      var users = getUsersForDate(dateStr);
+      if (users.length === 0) {
+        showToast('対象となるメンバーさんがいません');
+        return;
+      }
+      if (TASKS.length === 0) {
+        showToast('作業種別が登録されていません');
+        return;
+      }
+
+      var hours = getHourList();
+      var breakH = Number(TIME_CFG.breakHour);
+      var daySched = {};
+
+      // 各利用者の時間枠を初期化
+      users.forEach(function(u) {
+        daySched[u.id] = {};
+        hours.forEach(function(h) {
+          if (h === breakH) {
+            daySched[u.id][h] = { type: 'break' };
+          } else if (!u.isScheduled || u.isAbsent || !isUserPresentInHour(u, h)) {
+            daySched[u.id][h] = { type: 'off' };
+          } else {
+            daySched[u.id][h] = { type: 'empty', taskId: null };
+          }
+        });
+      });
+
+      // 時間帯（AM/PM）チェック
+      function isTaskAllowedInHour(task, h) {
+        if (task.period === 'am' && breakH > 0 && h >= breakH) return false;
+        if (task.period === 'pm' && breakH > 0 && h < breakH) return false;
+        return true;
+      }
+
+      function isTaskAllowedInBlock(task, blockHours, isAmBlock) {
+        if (task.period === 'am' && !isAmBlock) return false;
+        if (task.period === 'pm' && isAmBlock) return false;
+        return blockHours.some(function(h){ return isTaskAllowedInHour(task, h); });
+      }
+
+      // そのコマでのタスク割当人数カウント
+      function countTaskInHour(taskId, h) {
+        var c = 0;
+        Object.keys(daySched).forEach(function(uid) {
+          var cell = daySched[uid][h];
+          if (cell && cell.type === 'task' && cell.taskId === taskId) c++;
+        });
+        return c;
+      }
+
+      // その利用者がその日に何回そのタスクに入ったか
+      function countUserTaskToday(uid, taskId) {
+        var c = 0;
+        hours.forEach(function(h) {
+          var cell = daySched[uid][h];
+          if (cell && cell.type === 'task' && cell.taskId === taskId) c++;
+        });
+        return c;
+      }
+
+      // その日のそのタスクの1日合計割当コマ数をカウント
+      function countTaskTotalToday(taskId) {
+        var c = 0;
+        Object.keys(daySched).forEach(function(uid) {
+          hours.forEach(function(h) {
+            var cell = daySched[uid][h];
+            if (cell && cell.type === 'task' && cell.taskId === taskId) c++;
+          });
+        });
+        return c;
+      }
+
+      // ──────────────────────────────────────────────────
+      // STEP 0: 「1日の必須コマ数 (requiredDailySlots > 0)」が設定された作業を熟練度順で最優先確保！
+      // ──────────────────────────────────────────────────
+      var reqTasks = TASKS.filter(function(t) {
+        return (Number(t.requiredDailySlots) || 0) > 0;
+      });
+      // 必須コマ数が多い順（または2時間作業優先）で処理
+      reqTasks.sort(function(a, b) {
+        var is2a = (a.durationMode === '2' || a.durationMode === '2_strict') ? 1 : 0;
+        var is2b = (b.durationMode === '2' || b.durationMode === '2_strict') ? 1 : 0;
+        if (is2b !== is2a) return is2b - is2a;
+        return (Number(b.requiredDailySlots) || 0) - (Number(a.requiredDailySlots) || 0);
+      });
+
+      reqTasks.forEach(function(task) {
+        var reqSlots = Number(task.requiredDailySlots) || 0;
+        var maxP = Number(task.maxPeople) || 99;
+        var is2hTask = (task.durationMode === '2' || task.durationMode === '2_strict');
+
+        // 2時間連続作業の場合は、まず連続2コマ取れる候補（利用者×連続時間ペア）を熟練度順で埋める
+        if (is2hTask && TIME_CFG.prefer2h) {
+          var pairCandidates = [];
+          for (var i = 0; i < hours.length - 1; i++) {
+            var h1 = hours[i], h2 = hours[i + 1];
+            if (h2 !== h1 + 1 || h1 === breakH || h2 === breakH) continue;
+            if (!isTaskAllowedInHour(task, h1) || !isTaskAllowedInHour(task, h2)) continue;
+            users.forEach(function(u) {
+              var lv = getProfLevel(u.id, task.id);
+              if (lv <= 0) return;
+              if (daySched[u.id][h1].type === 'empty' && daySched[u.id][h2].type === 'empty') {
+                pairCandidates.push({ uid: u.id, h1: h1, h2: h2, lv: lv });
+              }
+            });
+          }
+          pairCandidates.sort(function(a, b) {
+            if (b.lv !== a.lv) return b.lv - a.lv; // 熟練度(◎→〇→△)最優先
+            return a.h1 - b.h1;
+          });
+
+          for (var pi = 0; pi < pairCandidates.length; pi++) {
+            var curTotal = countTaskTotalToday(task.id);
+            if (curTotal >= reqSlots) break;
+            // 残り1コマだけ必要で strict でない場合は下の1時間ループに任せる
+            if (reqSlots - curTotal === 1 && task.durationMode !== '2_strict') break;
+
+            var cand = pairCandidates[pi];
+            if (daySched[cand.uid][cand.h1].type !== 'empty' || daySched[cand.uid][cand.h2].type !== 'empty') continue;
+            if (countTaskInHour(task.id, cand.h1) >= maxP || countTaskInHour(task.id, cand.h2) >= maxP) continue;
+
+            // 同じ人が午前も午後もこればかりにならないよう、他にまだ入っていない同熟練度の人がいればそちらを優先するためチェック
+            if (countUserTaskToday(cand.uid, task.id) >= 2) {
+              var hasFreshSameLv = pairCandidates.slice(pi + 1).some(function(other) {
+                return other.lv >= cand.lv &&
+                  countUserTaskToday(other.uid, task.id) === 0 &&
+                  daySched[other.uid][other.h1].type === 'empty' &&
+                  daySched[other.uid][other.h2].type === 'empty' &&
+                  countTaskInHour(task.id, other.h1) < maxP &&
+                  countTaskInHour(task.id, other.h2) < maxP;
+              });
+              if (hasFreshSameLv) continue;
+            }
+
+            daySched[cand.uid][cand.h1] = { type: 'task', taskId: task.id, spanTag: '2h-1' };
+            daySched[cand.uid][cand.h2] = { type: 'task', taskId: task.id, spanTag: '2h-2' };
+          }
+        }
+
+        // 1時間単位（または2時間優先タスクの残り必要コマ数）を熟練度順に埋める
+        if (task.durationMode !== '2_strict') {
+          var safety = 0;
+          while (countTaskTotalToday(task.id) < reqSlots && safety < 200) {
+            safety++;
+            var singleCandidates = [];
+            hours.forEach(function(h) {
+              if (h === breakH || !isTaskAllowedInHour(task, h)) return;
+              if (countTaskInHour(task.id, h) >= maxP) return;
+              users.forEach(function(u) {
+                var lv = getProfLevel(u.id, task.id);
+                if (lv <= 0) return;
+                if (daySched[u.id][h].type === 'empty') {
+                  singleCandidates.push({
+                    uid: u.id,
+                    h: h,
+                    lv: lv,
+                    userCount: countUserTaskToday(u.id, task.id),
+                    hourCount: countTaskInHour(task.id, h)
+                  });
+                }
+              });
+            });
+
+            if (singleCandidates.length === 0) break;
+
+            // 1. 熟練度が高い人(◎→〇→△)を最優先！
+            // 2. 同じ熟練度なら、今日そのタスクに入った回数が少ない人を優先（特定の人だけに偏らないように）
+            // 3. その時間帯で人数が少ない枠を優先
+            singleCandidates.sort(function(a, b) {
+              if (b.lv !== a.lv) return b.lv - a.lv;
+              if (a.userCount !== b.userCount) return a.userCount - b.userCount;
+              if (a.hourCount !== b.hourCount) return a.hourCount - b.hourCount;
+              return a.h - b.h;
+            });
+
+            var best = singleCandidates[0];
+            daySched[best.uid][best.h] = { type: 'task', taskId: task.id, spanTag: '1h' };
+          }
+        }
+      });
+
+      // その利用者がすでにその日（または午前中）に入ったタスク一覧を取得
+      function getUserAssignedTaskIds(uid) {
+        var map = {};
+        hours.forEach(function(h) {
+          var cell = daySched[uid][h];
+          if (cell && cell.type === 'task' && cell.taskId) map[cell.taskId] = (map[cell.taskId] || 0) + 1;
+        });
+        return map;
+      }
+
+      // 午前枠と午後枠に分割（休憩時間を境界にする。休憩なしの場合は前半・後半で分割）
+      var amHours = [];
+      var pmHours = [];
+      if (breakH > 0) {
+        hours.forEach(function(h) {
+          if (h < breakH) amHours.push(h);
+          else if (h > breakH) pmHours.push(h);
+        });
+      } else {
+        var mid = Math.ceil(hours.length / 2);
+        amHours = hours.slice(0, mid);
+        pmHours = hours.slice(mid);
+      }
+
+      // ブロック（午前 または 午後）単位でのバランス割り当て関数
+      function assignHalfDayBlock(blockHours, isAmBlock) {
+        if (blockHours.length === 0) return;
+
+        // 1. この時間帯ブロック内での「2時間連続ペア」を抽出（例: AMの[10,11] や PMの[13,14]）
+        var pairs = [];
+        for (var i = 0; i < blockHours.length - 1; i++) {
+          if (blockHours[i + 1] === blockHours[i] + 1) {
+            pairs.push([blockHours[i], blockHours[i + 1]]);
+          }
+        }
+
+        // 利用者ごとに「この時間帯ブロック（午前or午後）で優先すべき得意タスク」を選定して割り当てる
+        // まず2時間連続で入れる人を処理し、次に1時間単位のコマを埋める
+        // 複数の得意タスク（例：軽作業[2h]と駄菓子[1h]が両方◎）がある場合：
+        // ・午前に2時間タスク（軽作業）をやった人は、午後はまだやっていないもう一方の得意タスク（駄菓子等）を最優先にする！
+        // ・さらに同じ得意タスクを持つ人が複数いる場合も、全員が午前同じ作業にならないよう人ごとに午前・午後の順序を分散する
+
+        // Step A: 各利用者のこのブロックでの空いている連続2時間ペアまたは1時間枠を確認
+        users.forEach(function(u, uIdx) {
+          // このブロックで空いている時間を取得
+          var emptyInBlock = blockHours.filter(function(h) {
+            return daySched[u.id][h] && daySched[u.id][h].type === 'empty';
+          });
+          if (emptyInBlock.length === 0) return;
+
+          // この利用者がすでに今日割り当てられたタスク（主に午前中にやったタスク）
+          var alreadyDoneMap = getUserAssignedTaskIds(u.id);
+
+          // このブロックで可能な全タスクをスコア付けしてソート
+          // スコア基準：
+          // 1. 熟練度 (Lv.3 ◎ > Lv.2 〇 > Lv.1 △) ※ただし「今日まだやっていない同レベルの得意作業」を最優先！
+          // 2. 今日まだ入っていない作業（午前と午後で違う得意作業に振り分ける）
+          // 3. その時間帯で目標人数(minPeople)に対してまだ人数が足りない作業
+          // 4. 利用者番号(uIdx)と午前/午後で2時間作業と1時間作業のどちらを先にするかバランス分散
+
+          var candidateTasks = TASKS.filter(function(t) {
+            if (getProfLevel(u.id, t.id) <= 0) return false;
+            if (!isTaskAllowedInBlock(t, emptyInBlock, isAmBlock)) return false;
+            if (t.durationMode === '2_strict' && emptyInBlock.length < 2) return false;
+            return true;
+          });
+
+          if (candidateTasks.length === 0) return;
+
+          // この利用者の最高熟練度（例：◎が複数あるかチェック）
+          var maxProf = 0;
+          candidateTasks.forEach(function(t) {
+            var lv = getProfLevel(u.id, t.id);
+            if (lv > maxProf) maxProf = lv;
+          });
+
+          // 最高熟練度（例：◎）のタスクのうち、今日まだやっていないタスクがあるか？
+          var hasUntriedTopTask = candidateTasks.some(function(t) {
+            return getProfLevel(u.id, t.id) === maxProf && !alreadyDoneMap[t.id];
+          });
+
+          // このブロック内で連続2時間空いているペアを探す
+          var availPair = null;
+          for (var pi = 0; pi < pairs.length; pi++) {
+            var p1 = pairs[pi][0], p2 = pairs[pi][1];
+            if (daySched[u.id][p1].type === 'empty' && daySched[u.id][p2].type === 'empty') {
+              availPair = [p1, p2];
+              break;
+            }
+          }
+
+          // タスクの優先度ソート関数（特定コマhまたはペア用）
+          function rankTasksForUser(targetHours, allow2hOnly) {
+            return candidateTasks.filter(function(t) {
+              if (allow2hOnly && t.durationMode !== '2' && t.durationMode !== '2_strict') return false;
+              if (!allow2hOnly && t.durationMode === '2_strict' && targetHours.length < 2) return false;
+              var maxP = Number(t.maxPeople) || 99;
+              return targetHours.every(function(h) {
+                return isTaskAllowedInHour(t, h) && countTaskInHour(t.id, h) < maxP;
+              });
+            }).sort(function(t1, t2) {
+              var lv1 = getProfLevel(u.id, t1.id);
+              var lv2 = getProfLevel(u.id, t2.id);
+
+              // 1. 熟練度が高い方を優先
+              if (lv2 !== lv1) return lv2 - lv1;
+
+              // 2. 同じ熟練度（例：軽作業も駄菓子も両方◎）の場合：
+              // 午前中にすでにやった作業(done>0)より、まだ今日やっていない作業(done===0)を圧倒的に優先！
+              var done1 = alreadyDoneMap[t1.id] ? 1 : 0;
+              var done2 = alreadyDoneMap[t2.id] ? 1 : 0;
+              if (done1 !== done2) return done1 - done2;
+
+              // 3. どちらもまだやっていない（午前中など）場合：
+              // 目標人数（minPeople）に対する不足度合いと、利用者ごとの午前/午後ローテーションで決める
+              var h0 = targetHours[0];
+              var cur1 = countTaskInHour(t1.id, h0), min1 = Number(t1.minPeople) || 1;
+              var cur2 = countTaskInHour(t2.id, h0), min2 = Number(t2.minPeople) || 1;
+              var need1 = (cur1 < min1) ? 1 : 0;
+              var need2 = (cur2 < min2) ? 1 : 0;
+              if (need2 !== need1) return need2 - need1;
+
+              // 4. 2時間作業と1時間作業が両方◎で並んだ場合、午前と午後・利用者ごとに交互に優先して偏りを防ぐ
+              var is2h_1 = (t1.durationMode === '2' || t1.durationMode === '2_strict') ? 1 : 0;
+              var is2h_2 = (t2.durationMode === '2' || t2.durationMode === '2_strict') ? 1 : 0;
+              if (is2h_1 !== is2h_2 && TIME_CFG.prefer2h) {
+                // 偶数番目の利用者は午前2h→午後1h、奇数番目の利用者は午前1h→午後2hのように分散（ただし1名しかいない場合は午前2h→午後1h）
+                var prefer2hNow = isAmBlock ? (uIdx % 2 === 0) : (uIdx % 2 === 1);
+                if (users.length === 1) prefer2hNow = isAmBlock;
+                return prefer2hNow ? (is2h_2 - is2h_1) : (is2h_1 - is2h_2);
+              }
+
+              // 5. その日の累計回数が少ない方
+              var cnt1 = countUserTaskToday(u.id, t1.id);
+              var cnt2 = countUserTaskToday(u.id, t2.id);
+              if (cnt1 !== cnt2) return cnt1 - cnt2;
+
+              return cur1 - cur2;
+            });
+          }
+
+          // まずこのブロックで一番優先すべきタスクを決定
+          var topRankedForBlock = rankTasksForUser(availPair || [emptyInBlock[0]], false);
+          if (topRankedForBlock.length > 0 && availPair) {
+            var bestTask = topRankedForBlock[0];
+            // もし最優先タスクが「2時間作業」なら、2コマ連続で割り当てる
+            if (TIME_CFG.prefer2h && (bestTask.durationMode === '2' || bestTask.durationMode === '2_strict')) {
+              daySched[u.id][availPair[0]] = { type: 'task', taskId: bestTask.id, spanTag: '2h-1' };
+              daySched[u.id][availPair[1]] = { type: 'task', taskId: bestTask.id, spanTag: '2h-2' };
+            }
+          }
+        });
+
+        // Step B: このブロック内の残りの空きコマ（1時間作業や端数のコマ）を1時間ずつ順番に埋める
+        blockHours.forEach(function(h) {
+          users.forEach(function(u, uIdx) {
+            var cell = daySched[u.id][h];
+            if (!cell || cell.type !== 'empty') return;
+
+            // 午前中にやったタスクMap（午後ブロックでは午前と違う作業を優先するため、別ブロックの履歴を参照）
+            var otherBlockDoneMap = {};
+            var otherHours = isAmBlock ? pmHours : amHours;
+            otherHours.forEach(function(oh) {
+              var oc = daySched[u.id][oh];
+              if (oc && oc.type === 'task' && oc.taskId) {
+                otherBlockDoneMap[oc.taskId] = (otherBlockDoneMap[oc.taskId] || 0) + 1;
+              }
+            });
+
+            var avail1h = TASKS.filter(function(t) {
+              if (t.durationMode === '2_strict') return false;
+              if (!isTaskAllowedInHour(t, h)) return false;
+              if (getProfLevel(u.id, t.id) <= 0) return false;
+              var maxP = Number(t.maxPeople) || 99;
+              return countTaskInHour(t.id, h) < maxP;
+            });
+
+            if (avail1h.length > 0) {
+              avail1h.sort(function(t1, t2) {
+                var lv1 = getProfLevel(u.id, t1.id);
+                var lv2 = getProfLevel(u.id, t2.id);
+                if (lv2 !== lv1) return lv2 - lv1;
+
+                // 午前（別ブロック）でやった得意作業とは違う得意作業を最優先！
+                var inOther1 = otherBlockDoneMap[t1.id] ? 1 : 0;
+                var inOther2 = otherBlockDoneMap[t2.id] ? 1 : 0;
+                if (inOther1 !== inOther2) return inOther1 - inOther2;
+
+                // 同じブロック内でも、ローテーション設定がONなら今日回数が少ない作業を優先
+                if (TIME_CFG.rotateTasks) {
+                  var u1 = countUserTaskToday(u.id, t1.id);
+                  var u2 = countUserTaskToday(u.id, t2.id);
+                  if (u1 !== u2) return u1 - u2;
+                }
+
+                // 目標人数（minPeople）に満たない作業を優先
+                var cur1 = countTaskInHour(t1.id, h), min1 = Number(t1.minPeople) || 1;
+                var cur2 = countTaskInHour(t2.id, h), min2 = Number(t2.minPeople) || 1;
+                var need1 = (cur1 < min1) ? 1 : 0;
+                var need2 = (cur2 < min2) ? 1 : 0;
+                if (need2 !== need1) return need2 - need1;
+
+                return cur1 - cur2;
+              });
+
+              daySched[u.id][h] = { type: 'task', taskId: avail1h[0].id, spanTag: '1h' };
+            }
+          });
+        });
+      }
+
+      // 午前ブロックを割り当て → 続いて午後ブロックを（午前と異なる得意作業が優先されるように）割り当て
+      assignHalfDayBlock(amHours, true);
+      assignHalfDayBlock(pmHours, false);
+
+      // 連続する同じタスクのラベル整備（2時間連続表示用）
+      users.forEach(function(u) {
+        for (var i = 0; i < hours.length; i++) {
+          var h = hours[i];
+          var cur = daySched[u.id][h];
+          if (!cur || cur.type !== 'task') continue;
+          var prevH = i > 0 ? hours[i - 1] : null;
+          var nextH = i + 1 < hours.length ? hours[i + 1] : null;
+          var prev = prevH !== null ? daySched[u.id][prevH] : null;
+          var next = nextH !== null ? daySched[u.id][nextH] : null;
+
+          if (next && next.type === 'task' && next.taskId === cur.taskId && nextH === h + 1) {
+            cur.spanTag = '2h-1';
+            next.spanTag = '2h-2';
+          } else if (!(prev && prev.type === 'task' && prev.taskId === cur.taskId && prevH === h - 1)) {
+            cur.spanTag = '1h';
+          }
+        }
+      });
+
+      SAVED_SCHEDULES[dateStr] = daySched;
+      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
+      syncScheduleDayToSupabase(dateStr, false);
+      renderScheduleView();
+      showToast('✨ 午前・午後で得意作業をバランスよく自動割り当てしました');
+    }
+
+    function clearDaySchedule() {
+      var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      if (!confirm(formatJpDateWithDow(dateStr) + ' のスケジュール割り当てをクリアしますか？')) return;
+      delete SAVED_SCHEDULES[dateStr];
+      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
+      syncScheduleDayToSupabase(dateStr, true);
+      renderScheduleView();
+      showToast('スケジュールをクリアしました');
+    }
+
+    // =========================================================================
+    // スケジュール画面の描画
+    // =========================================================================
+    function renderScheduleView() {
+      var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      var isClosedDay = isFacilityClosedDate(dateStr);
+      var hours = getHourList();
+      var breakH = Number(TIME_CFG.breakHour);
+      var users = getUsersForDate(dateStr);
+      var daySched = SAVED_SCHEDULES[dateStr] || {};
+
+      document.getElementById('print-title-date').textContent = '🗓️ 作業スケジュール表 — ' + formatJpDateWithDow(dateStr) + (isClosedDay ? ' 【休所日】' : '');
+      document.getElementById('sched-sub-heading').innerHTML = formatJpDateWithDow(dateStr) + ' の作業スケジュール（対象: ' + users.length + '名）' +
+        (isClosedDay ? ' <span style="background:#fee2e2;color:#dc2626;padding:3px 10px;border-radius:999px;font-size:12.5px;margin-left:8px;">☕ 休所日（Porteカレンダー設定）</span>' : '');
+
+      // Thead
+      var theadHtml = '<tr><th style="min-width:170px;text-align:left;padding-left:12px;">メンバーさん名 / 通所時間</th>';
+      hours.forEach(function(h) {
+        var isBrk = (h === breakH);
+        var label = h + ':00 〜 ' + (h + 1) + ':00';
+        theadHtml += '<th class="' + (isBrk ? 'break-col' : '') + '">' + label + (isBrk ? '<br><span style="font-size:10.5px;">🍱 休憩時間</span>' : '') + '</th>';
+      });
+      theadHtml += '</tr>';
+      document.getElementById('sched-thead').innerHTML = theadHtml;
+
+      // Tbody
+      var tbodyEl = document.getElementById('sched-tbody');
+      if (isClosedDay && users.length === 0) {
+        tbodyEl.innerHTML = '<tr><td colspan="' + (hours.length + 1) + '" style="padding:44px;color:#b91c1c;background:#fef2f2;font-weight:800;font-size:15px;">☕ ' + formatJpDateWithDow(dateStr) + ' は Porte で「休所日」に設定されているため、通所予定はありません。</td></tr>';
+        renderSummaryBar({}, hours);
+        return;
+      }
+      if (users.length === 0) {
+        tbodyEl.innerHTML = '<tr><td colspan="' + (hours.length + 1) + '" style="padding:36px;color:var(--sub);font-weight:700;">この日に通所予定のメンバーさんがいません（「予定外のメンバーさんも表示」にチェックを入れると全員表示できます）</td></tr>';
+        renderSummaryBar(daySched, hours);
+        return;
+      }
+
+      var rowsHtml = '';
+      users.forEach(function(u) {
+        var uSched = daySched[u.id] || {};
+        var statusColor = u.isAbsent ? 'background:#fee2e2;color:#dc2626;' : (u.status === '出席' ? 'background:#dcfce7;color:#15803d;' : 'background:#e0f2fe;color:#0369a1;');
+
+        rowsHtml += '<tr>';
+        rowsHtml += '<td class="user-cell">' +
+          '<div class="user-name-row">' +
+            '<span class="user-name">' + esc(u.name) + '</span>' +
+            '<span class="user-status-tag" style="' + statusColor + '">' + esc(u.status) + '</span>' +
+          '</div>' +
+          '<div class="user-time-badge">🕒 ' + esc(u.startTime) + ' 〜 ' + esc(u.endTime) + '</div>' +
+        '</td>';
+
+        hours.forEach(function(h) {
+          var cell = uSched[h];
+          if (!cell) {
+            if (h === breakH) cell = { type: 'break' };
+            else if (!u.isScheduled || u.isAbsent || !isUserPresentInHour(u, h)) cell = { type: 'off' };
+            else cell = { type: 'empty' };
+          }
+
+          if (cell.type === 'break') {
+            rowsHtml += '<td class="slot-cell slot-break" onclick="openSlotModal(\'' + u.id + '\',' + h + ')">🍱 休憩</td>';
+          } else if (cell.type === 'off') {
+            rowsHtml += '<td class="slot-cell slot-off" onclick="openSlotModal(\'' + u.id + '\',' + h + ')">時間外</td>';
+          } else if (cell.type === 'task' && cell.taskId) {
+            var task = TASKS.find(function(t){ return t.id === cell.taskId; });
+            if (task) {
+              var lv = getProfLevel(u.id, task.id);
+              var durBadge = (cell.spanTag === '2h-1') ? '【2時間①】' : (cell.spanTag === '2h-2') ? '【2時間②】' : '';
+              rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + u.id + '\',' + h + ')">' +
+                '<div class="slot-task-box" style="background:' + esc(task.color || '#e0f2fe') + ';">' +
+                  '<div class="slot-task-name">' + esc(task.icon || '') + ' ' + esc(task.name) + '</div>' +
+                  '<div class="slot-task-sub">' +
+                    '<span>熟練:' + profSymbol(lv) + '</span>' +
+                    (durBadge ? '<span>' + durBadge + '</span>' : '') +
+                  '</div>' +
+                '</div>' +
+              '</td>';
+            } else {
+              rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + u.id + '\',' + h + ')"><div class="slot-empty-box">未割当</div></td>';
+            }
+          } else {
+            rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + u.id + '\',' + h + ')"><div class="slot-empty-box">＋ 割当</div></td>';
+          }
+        });
+
+        rowsHtml += '</tr>';
+      });
+
+      // 最下部に時間帯ごとの合計稼働人数行を追加
+      rowsHtml += '<tr style="background:#f8fafc;font-weight:800;font-size:12px;">';
+      rowsHtml += '<td class="user-cell" style="background:#f8fafc;color:var(--sub);">📊 時間帯別 稼働人数</td>';
+      hours.forEach(function(h) {
+        if (h === breakH) {
+          rowsHtml += '<td style="color:#b45309;background:var(--break-bg);">休憩</td>';
+        } else {
+          var activeCount = 0;
+          users.forEach(function(u) {
+            var c = (daySched[u.id] && daySched[u.id][h]) ? daySched[u.id][h] : null;
+            if (c && c.type === 'task' && c.taskId) activeCount++;
+          });
+          rowsHtml += '<td style="color:var(--pri);">' + activeCount + ' 名</td>';
+        }
+      });
+      rowsHtml += '</tr>';
+
+      tbodyEl.innerHTML = rowsHtml;
+      renderSummaryBar(daySched, hours);
+    }
+
+    function renderSummaryBar(daySched, hours) {
+      var bar = document.getElementById('task-summary-bar');
+      if (!bar) return;
+      var counts = {};
+      TASKS.forEach(function(t){ counts[t.id] = 0; });
+      Object.keys(daySched).forEach(function(uid) {
+        hours.forEach(function(h) {
+          var c = daySched[uid][h];
+          if (c && c.type === 'task' && c.taskId && counts[c.taskId] !== undefined) {
+            counts[c.taskId]++;
+          }
+        });
+      });
+
+      bar.innerHTML = TASKS.map(function(t) {
+        var durText = (t.durationMode === '2' || t.durationMode === '2_strict') ? '2時間枠' : '1時間枠';
+        var req = Number(t.requiredDailySlots) || 0;
+        var cur = counts[t.id] || 0;
+        var countBadge = '';
+        if (req > 0) {
+          var isMet = cur >= req;
+          var badgeStyle = isMet
+            ? 'color:#15803d;background:#dcfce7;border:1px solid #86efac;'
+            : 'color:#dc2626;background:#fee2e2;border:1px solid #fca5a5;';
+          countBadge = '<span style="' + badgeStyle + 'padding:2px 8px;border-radius:999px;font-weight:800;">計 ' + cur + ' / 必須 ' + req + ' コマ' + (isMet ? ' ✓' : ' (不足)') + '</span>';
+        } else {
+          countBadge = '<span style="color:var(--pri);background:var(--pri-light);padding:2px 8px;border-radius:999px;">計 ' + cur + ' コマ</span>';
+        }
+        return '<div class="summary-chip">' +
+          '<span class="dot" style="background:' + esc(t.color) + ';border:1px solid rgba(0,0,0,0.2);"></span>' +
+          '<span>' + esc(t.icon) + ' ' + esc(t.name) + ' <small style="color:var(--sub);">(' + durText + ')</small></span>' +
+          countBadge +
+        '</div>';
+      }).join('');
+    }
+
+    // =========================================================================
+    // コマの手動クリック変更モーダル
+    // =========================================================================
+    var _editingSlot = null;
+
+    function openSlotModal(userId, hour) {
+      var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      var users = getUsersForDate(dateStr);
+      var user = users.find(function(u){ return u.id === userId; });
+      if (!user) return;
+
+      _editingSlot = { dateStr: dateStr, userId: userId, hour: hour };
+      document.getElementById('slot-modal-title').textContent = user.name + ' さんの作業割当';
+      document.getElementById('slot-modal-info').textContent =
+        formatJpDateWithDow(dateStr) + ' 【' + hour + ':00 〜 ' + (hour + 1) + ':00】';
+
+      var optsEl = document.getElementById('slot-modal-options');
+      var html = '';
+
+      // 登録タスク一覧（熟練度順に表示）
+      var sortedTasks = TASKS.slice().sort(function(a, b) {
+        return getProfLevel(userId, b.id) - getProfLevel(userId, a.id);
+      });
+
+      sortedTasks.forEach(function(t) {
+        var lv = getProfLevel(userId, t.id);
+        var nextHour = hour + 1;
+        var can2h = (nextHour < Number(TIME_CFG.dayEnd) && nextHour !== Number(TIME_CFG.breakHour));
+
+        html += '<div style="display:flex;gap:6px;align-items:center;">' +
+          '<button class="btn" style="flex:1;justify-content:space-between;background:' + esc(t.color) + ';border-color:rgba(0,0,0,0.15);" onclick="applySlotChoice(\'task\', \'' + t.id + '\', 1)">' +
+            '<span>' + esc(t.icon) + ' ' + esc(t.name) + ' <small>(1時間)</small></span>' +
+            '<span class="badge-pill prof-lv-' + lv + '">' + profBadgeText(lv) + '</span>' +
+          '</button>' +
+          (can2h ? '<button class="btn" style="background:' + esc(t.color) + ';border-color:rgba(0,0,0,0.2);font-size:12px;" onclick="applySlotChoice(\'task\', \'' + t.id + '\', 2)" title="このコマと次のコマの2時間連続で割り当てます">2時間連続</button>' : '') +
+        '</div>';
+      });
+
+      html += '<hr style="border:none;border-top:1px solid var(--bdr);margin:6px 0;">';
+      html += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+        '<button class="btn" style="justify-content:center;background:var(--break-bg);color:#b45309;border-color:var(--break-bdr);" onclick="applySlotChoice(\'break\', null, 1)">🍱 休憩にする</button>' +
+        '<button class="btn" style="justify-content:center;background:#f1f5f9;color:#64748b;" onclick="applySlotChoice(\'off\', null, 1)">時間外にする</button>' +
+        '<button class="btn btn-danger" style="justify-content:center;" onclick="applySlotChoice(\'empty\', null, 1)">未割当に戻す</button>' +
+      '</div>';
+
+      optsEl.innerHTML = html;
+      document.getElementById('slot-modal').classList.add('show');
+    }
+
+    function closeSlotModal() {
+      document.getElementById('slot-modal').classList.remove('show');
+      _editingSlot = null;
+    }
+
+    function applySlotChoice(type, taskId, spanHours) {
+      if (!_editingSlot) return;
+      var d = _editingSlot.dateStr;
+      var uid = _editingSlot.userId;
+      var h = _editingSlot.hour;
+
+      if (!SAVED_SCHEDULES[d]) SAVED_SCHEDULES[d] = {};
+      if (!SAVED_SCHEDULES[d][uid]) SAVED_SCHEDULES[d][uid] = {};
+
+      if (type === 'task' && spanHours === 2) {
+        SAVED_SCHEDULES[d][uid][h] = { type: 'task', taskId: taskId, spanTag: '2h-1' };
+        SAVED_SCHEDULES[d][uid][h + 1] = { type: 'task', taskId: taskId, spanTag: '2h-2' };
+      } else if (type === 'task') {
+        SAVED_SCHEDULES[d][uid][h] = { type: 'task', taskId: taskId, spanTag: '1h' };
+      } else {
+        SAVED_SCHEDULES[d][uid][h] = { type: type, taskId: null };
+      }
+
+      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
+      syncScheduleDayToSupabase(d, false);
+      closeSlotModal();
+      renderScheduleView();
+    }
+
+    // =========================================================================
+    // 熟練度設定マトリクスの描画
+    // =========================================================================
+    function renderProficiencyTable() {
+      var kw = (document.getElementById('prof-search') ? document.getElementById('prof-search').value : '').trim();
+      var thead = document.getElementById('prof-thead');
+      var tbody = document.getElementById('prof-tbody');
+      if (!thead || !tbody) return;
+
+      var hHtml = '<tr><th style="min-width:160px;text-align:left;padding-left:12px;">メンバーさん名</th>';
+      TASKS.forEach(function(t) {
+        var durLabel = (t.durationMode === '2' || t.durationMode === '2_strict') ? '2時間' : '1時間';
+        hHtml += '<th>' + esc(t.icon) + ' ' + esc(t.name) + '<br><span style="font-size:10.5px;color:var(--sub);font-weight:600;">(' + durLabel + ')</span></th>';
+      });
+      hHtml += '</tr>';
+      thead.innerHTML = hHtml;
+
+      var filteredUsers = PORTE_USERS.filter(function(u) {
+        if (!kw) return true;
+        return (u.name || '').indexOf(kw) >= 0 || (u.furigana || '').indexOf(kw) >= 0 || (u.kana || '').indexOf(kw) >= 0;
+      });
+
+      if (filteredUsers.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="' + (TASKS.length + 1) + '" style="padding:30px;color:var(--sub);">該当するメンバーさんがいません</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filteredUsers.map(function(u) {
+        var uid = String(u.id).trim();
+        var row = '<tr><td style="text-align:left;padding-left:12px;font-weight:800;">' + esc(u.name) + '</td>';
+        TASKS.forEach(function(t) {
+          var lv = getProfLevel(uid, t.id);
+          row += '<td><button class="prof-btn prof-lv-' + lv + '" onclick="cycleProficiency(\'' + uid + '\',\'' + t.id + '\')">' + profBadgeText(lv) + '</button></td>';
+        });
+        row += '</tr>';
+        return row;
+      }).join('');
+    }
+
+    function cycleProficiency(userId, taskId) {
+      var cur = getProfLevel(userId, taskId);
+      // 3(◎) -> 2(〇) -> 1(△) -> 0(✕) -> 3(◎)
+      var next = (cur === 3) ? 2 : (cur === 2) ? 1 : (cur === 1) ? 0 : 3;
+      setProfLevel(userId, taskId, next);
+      renderProficiencyTable();
+    }
+
+    function setAllProficiency(lv) {
+      if (!confirm('全員の熟練度を「' + profBadgeText(lv) + '」に一括設定しますか？')) return;
+      PORTE_USERS.forEach(function(u) {
+        var uid = String(u.id).trim();
+        if (!PROFICIENCY[uid]) PROFICIENCY[uid] = {};
+        TASKS.forEach(function(t) {
+          PROFICIENCY[uid][t.id] = lv;
+        });
+      });
+      saveLocal(STORAGE_KEYS.PROF, PROFICIENCY);
+      renderProficiencyTable();
+      showToast('全員の熟練度を更新しました');
+    }
+
+    // =========================================================================
+    // 作業種別マスタ設定・時間枠設定
+    // =========================================================================
+    function renderTaskMasterList() {
+      var listEl = document.getElementById('task-master-list');
+      if (!listEl) return;
+
+      if (TASKS.length === 0) {
+        listEl.innerHTML = '<div style="padding:24px;text-align:center;color:var(--sub);">作業種別がありません。「＋ 新しい作業を追加」から登録してください。</div>';
+        return;
+      }
+
+      listEl.innerHTML = TASKS.map(function(t) {
+        var durLabel = t.durationMode === '2_strict' ? '⏱️ 2時間連続のみ' : (t.durationMode === '2' ? '⏱️ 2時間連続優先' : '⏱️ 1時間単位');
+        var perLabel = t.period === 'am' ? '🌅 午前のみ' : (t.period === 'pm' ? '🌇 午後のみ' : '☀️ 終日');
+        var req = Number(t.requiredDailySlots) || 0;
+        var reqBadge = req > 0
+          ? '<span class="badge-pill" style="background:#fef3c7;color:#b45309;border:1px solid #f59e0b;">🚨 1日必須: ' + req + ' コマ</span>'
+          : '<span class="badge-pill">1日必須: 指定なし</span>';
+        return '<div class="task-item">' +
+          '<div class="task-color-swatch" style="background:' + esc(t.color) + ';"></div>' +
+          '<div class="task-info">' +
+            '<div class="task-title"><span>' + esc(t.icon) + '</span><span>' + esc(t.name) + '</span></div>' +
+            '<div class="task-meta">' +
+              reqBadge +
+              '<span class="badge-pill">' + durLabel + '</span>' +
+              '<span class="badge-pill">👥 1枠目標 ' + (t.minPeople || 0) + '名 / 上限 ' + (t.maxPeople || 10) + '名</span>' +
+              '<span class="badge-pill">' + perLabel + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button class="btn" onclick="openTaskModal(\'' + t.id + '\')" style="padding:6px 10px;">✏️ 編集</button>' +
+              '<button class="btn btn-danger" onclick="deleteTaskMaster(\'' + t.id + '\')" style="padding:6px 10px;">🗑</button>' +
+            '</div>' +
+            '<label style="font-size:11.5px;font-weight:700;color:var(--sub);display:inline-flex;align-items:center;gap:4px;background:#faf6f0;padding:4px 8px;border-radius:8px;border:1px solid var(--bdr);" title="1日に最低限確保したい合計コマ数（0で指定なし）">' +
+              '<span>必須コマ:</span>' +
+              '<input type="number" min="0" max="100" value="' + req + '" onchange="quickChangeRequiredSlots(\'' + t.id + '\', this.value)" style="width:48px;padding:3px 4px;border:1px solid var(--bdr);border-radius:5px;font-weight:800;text-align:center;">' +
+            '</label>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function quickChangeRequiredSlots(taskId, val) {
+      var t = TASKS.find(function(x){ return x.id === taskId; });
+      if (!t) return;
+      t.requiredDailySlots = Math.max(0, parseInt(val, 10) || 0);
+      saveLocal(STORAGE_KEYS.TASKS, TASKS);
+      renderTaskMasterList();
+      renderScheduleView();
+      showToast('「' + t.name + '」の1日必須コマ数を ' + t.requiredDailySlots + ' コマに設定しました');
+    }
+
+    function openTaskModal(taskId) {
+      var t = taskId ? TASKS.find(function(x){ return x.id === taskId; }) : null;
+      document.getElementById('task-modal-title').textContent = t ? '作業種別の編集' : '新しい作業種別を追加';
+      document.getElementById('tm-id').value = t ? t.id : '';
+      document.getElementById('tm-name').value = t ? t.name : '';
+      document.getElementById('tm-icon').value = t ? (t.icon || '📦') : '📦';
+      document.getElementById('tm-color').value = t ? (t.color || '#dcfce7') : '#dcfce7';
+      document.getElementById('tm-duration').value = t ? (t.durationMode || '1') : '1';
+      document.getElementById('tm-req-daily').value = t ? (t.requiredDailySlots != null ? t.requiredDailySlots : 0) : 0;
+      document.getElementById('tm-min').value = t ? (t.minPeople != null ? t.minPeople : 2) : 2;
+      document.getElementById('tm-max').value = t ? (t.maxPeople != null ? t.maxPeople : 6) : 6;
+      document.getElementById('tm-period').value = t ? (t.period || 'all') : 'all';
+      document.getElementById('task-modal').classList.add('show');
+    }
+
+    function closeTaskModal() {
+      document.getElementById('task-modal').classList.remove('show');
+    }
+
+    function saveTaskModal() {
+      var id = document.getElementById('tm-id').value;
+      var name = document.getElementById('tm-name').value.trim();
+      var icon = document.getElementById('tm-icon').value.trim() || '📦';
+      var color = document.getElementById('tm-color').value || '#dcfce7';
+      var durationMode = document.getElementById('tm-duration').value;
+      var requiredDailySlots = Math.max(0, parseInt(document.getElementById('tm-req-daily').value, 10) || 0);
+      var minPeople = Math.max(0, parseInt(document.getElementById('tm-min').value, 10) || 0);
+      var maxPeople = Math.max(1, parseInt(document.getElementById('tm-max').value, 10) || 6);
+      var period = document.getElementById('tm-period').value;
+
+      if (!name) {
+        alert('作業名を入力してください');
+        return;
+      }
+
+      if (id) {
+        var idx = TASKS.findIndex(function(x){ return x.id === id; });
+        if (idx >= 0) {
+          TASKS[idx] = { id: id, name: name, icon: icon, color: color, durationMode: durationMode, requiredDailySlots: requiredDailySlots, minPeople: minPeople, maxPeople: maxPeople, period: period };
+        }
+      } else {
+        var newId = 't_' + Date.now();
+        TASKS.push({ id: newId, name: name, icon: icon, color: color, durationMode: durationMode, requiredDailySlots: requiredDailySlots, minPeople: minPeople, maxPeople: maxPeople, period: period });
+      }
+
+      saveLocal(STORAGE_KEYS.TASKS, TASKS);
+      closeTaskModal();
+      renderTaskMasterList();
+      renderProficiencyTable();
+      renderScheduleView();
+      showToast('作業種別を保存しました');
+    }
+
+    function deleteTaskMaster(taskId) {
+      var t = TASKS.find(function(x){ return x.id === taskId; });
+      if (!t) return;
+      if (!confirm('作業「' + t.name + '」を削除しますか？')) return;
+      TASKS = TASKS.filter(function(x){ return x.id !== taskId; });
+      saveLocal(STORAGE_KEYS.TASKS, TASKS);
+      renderTaskMasterList();
+      renderProficiencyTable();
+      renderScheduleView();
+      showToast('作業種別を削除しました');
+    }
+
+    function saveTimeConfig() {
+      TIME_CFG.dayStart = parseInt(document.getElementById('cfg-day-start').value, 10) || 9;
+      TIME_CFG.dayEnd = parseInt(document.getElementById('cfg-day-end').value, 10) || 16;
+      TIME_CFG.breakHour = parseInt(document.getElementById('cfg-break-hour').value, 10);
+      TIME_CFG.prefer2h = document.getElementById('cfg-prefer-2h').checked;
+      TIME_CFG.rotateTasks = document.getElementById('cfg-rotate-tasks').checked;
+
+      if (TIME_CFG.dayEnd <= TIME_CFG.dayStart) {
+        TIME_CFG.dayEnd = TIME_CFG.dayStart + 1;
+        document.getElementById('cfg-day-end').value = String(TIME_CFG.dayEnd);
+      }
+
+      saveLocal(STORAGE_KEYS.CFG, TIME_CFG);
+      renderScheduleView();
+      showToast('⏰ 時間枠・休憩時間の設定を反映しました');
+    }
+
+    // =========================================================================
+    // ナビゲーション・日付切り替え
+    // =========================================================================
+    function switchView(viewName) {
+      ['schedule', 'prof', 'tasks'].forEach(function(v) {
+        document.getElementById('view-' + v).style.display = (v === viewName) ? 'block' : 'none';
+        var btn = document.getElementById('tab-btn-' + v);
+        if (btn) {
+          if (v === viewName) btn.classList.add('active');
+          else btn.classList.remove('active');
+        }
+      });
+      if (viewName === 'prof') renderProficiencyTable();
+      if (viewName === 'tasks') renderTaskMasterList();
+      if (viewName === 'schedule') renderScheduleView();
+    }
+
+    async function onDateChange() {
+      var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      await ensureDateLoaded(dateStr);
+      renderScheduleView();
+    }
+
+    function shiftDate(delta) {
+      var inp = document.getElementById('sched-date');
+      var cur = inp.value || getTodayStr();
+      var p = cur.split('-');
+      var dt = new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
+      dt.setDate(dt.getDate() + delta);
+      inp.value = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+      onDateChange();
+    }
+
+    function setToday() {
+      document.getElementById('sched-date').value = getTodayStr();
+      onDateChange();
+    }
+
+    // 起動
+    window.addEventListener('DOMContentLoaded', initApp);
+  </script>
+</body>
+</html>

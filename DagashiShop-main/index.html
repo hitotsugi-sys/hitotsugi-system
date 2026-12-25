@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>HITOTSUGI SHOP STORIES</title>
+    <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
+    <link rel="apple-touch-icon" href="favicon-kuma.jpg">
+    <style>
+        * { touch-action: manipulation; }
+        :root {
+            --text-main: #3d4036; 
+            --text-sub: #696b60; 
+            --card-bg: rgba(255, 255, 255, 0.95);
+            --accent-color: #f49576;
+            --font-family: 'Hiragino Maru Gothic ProN', 'Rounded Mplus 1c', 'Meiryo', sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--font-family); touch-action: manipulation; }
+
+        body {
+            touch-action: manipulation;
+            background-image: url('Gemini_Generated_Image_b52deb52deb52deb.png');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+            background-repeat: no-repeat;
+            background-color: #fcf8f2;
+            color: var(--text-main);
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            min-height: 100vh;
+            padding: 40px 20px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            cursor: pointer;
+        }
+
+        .container { width: 100%; max-width: 1100px; z-index: 1; }
+
+        header { margin-bottom: 45px; text-align: left; padding-left: 10px; }
+        .logo { font-weight: bold; line-height: 1.1; color: var(--text-main); text-transform: uppercase; }
+        .logo .brand-name { display: block; font-size: 44px; letter-spacing: 2px; }
+        .logo .sub-name { display: block; font-size: 34px; letter-spacing: 1px; }
+
+        .grid { 
+            display: grid; 
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); 
+            gap: 30px; 
+        }
+
+        .card {
+            background-color: var(--card-bg);
+            border-radius: 40px;
+            padding: 40px 20px;
+            text-align: center;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-decoration: none;
+            color: inherit;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            border: none;
+            cursor: pointer;
+        }
+
+        .card:hover { transform: translateY(-12px); box-shadow: 0 20px 45px rgba(0,0,0,0.12); background-color: #ffffff; }
+
+        .icon-wrap { width: 160px; height: 160px; margin-bottom: 20px; display: flex; justify-content: center; align-items: center; }
+        .icon-wrap img { width: 100%; height: 100%; object-fit: contain; }
+
+        .card h2 { font-size: 26px; margin-bottom: 12px; font-weight: bold; }
+        .card p { font-size: 15px; color: var(--text-sub); line-height: 1.6; }
+
+        /* --- アプリ表示（iframe）エリア --- */
+        #appViewer {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #fff; z-index: 2000;
+        }
+        iframe { width: 100%; height: 100%; border: none; }
+
+        .back-btn {
+            position: fixed; bottom: 20px; right: 20px; z-index: 3000;
+            background: var(--accent-color); color: white; border: none;
+            padding: 15px 25px; border-radius: 50px; cursor: pointer; font-weight: bold;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            opacity: 0.85; transition: 0.3s;
+        }
+        .back-btn:hover { opacity: 1; transform: scale(1.05); }
+
+        /* --- 全画面復帰オーバーレイ --- */
+        #fsOverlay {
+            display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(61,64,54,0.88);
+            z-index: 9999; cursor: pointer;
+            justify-content: center; align-items: center;
+            flex-direction: column; gap: 16px;
+        }
+        #fsOverlay.show { display: flex; }
+        .fs-restore-icon { font-size: 4rem; animation: fsPulse 1.5s ease-in-out infinite; }
+        .fs-restore-text { color: white; font-size: 1.4rem; font-weight: 800; }
+        .fs-restore-sub  { color: rgba(255,255,255,0.5); font-size: 0.85rem; }
+        @keyframes fsPulse {
+            0%,100% { transform: scale(1); opacity: 0.8; }
+            50%     { transform: scale(1.15); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 全画面復帰オーバーレイ -->
+    <div id="fsOverlay" onclick="restoreFS()">
+        <div class="fs-restore-icon">⛶</div>
+        <div class="fs-restore-text">タップして全画面に戻る</div>
+        <div class="fs-restore-sub">印刷等により全画面が解除されました</div>
+    </div>
+
+    <div id="main-ui" class="container">
+        <header style="display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px;">
+            <div class="logo">
+                <span class="brand-name">HITOTSUGI</span>
+                <span class="sub-name">SHOP STORIES</span>
+            </div>
+            <a href="mobile_top.html" style="background: rgba(255,255,255,0.85); backdrop-filter: blur(8px); padding: 10px 20px; border-radius: 50px; text-decoration: none; color: var(--text-main); font-weight: bold; font-size: 14px; box-shadow: 0 4px 15px rgba(0,0,0,0.06); display: inline-flex; align-items: center; gap: 6px; margin-bottom: 5px;">📱 スマホ版TOP</a>
+        </header>
+
+        <div class="grid">
+            <div class="card" onclick="openApp('regi.html')">
+                <div class="icon-wrap"><img src="icon-pos.png" alt="レジ"></div>
+                <h2>レジシステム</h2>
+                <p>新規注文へ</p>
+            </div>
+            <div class="card" onclick="openApp('regi2.html')">
+                <div class="icon-wrap"><img src="icon-pos2.png" alt="レジスキャナー"></div>
+                <h2>レジスキャナー</h2>
+                <p>スマホでバーコード<br>スキャン会計</p>
+            </div>
+            <div class="card" onclick="openApp('admin.html')">
+                <div class="icon-wrap"><img src="icon-management.png" alt="売上管理"></div>
+                <h2>売上管理・日計表</h2>
+                <p>本日の売上表示・各種帳票</p>
+            </div>
+            <div class="card" onclick="openApp('analytics.html')">
+                <div class="icon-wrap"><img src="icon-sales.png" alt="売上分析"></div>
+                <h2>売上分析</h2>
+                <p>売上推移・ランキング<br>値段別・時間帯別分析</p>
+            </div>
+            <div class="card" onclick="openApp('purchase-log.html')">
+                <div class="icon-wrap"><img src="icon-stock.png" alt="仕入れ・賞味期限"></div>
+                <h2>仕入れ・賞味期限</h2>
+                <p>仕入れ値・店舗比較<br>賞味期限ロット管理</p>
+            </div>
+            <div class="card" onclick="openApp('https://tomoda-dot.github.io/Porte/')">
+                <div class="icon-wrap"><img src="kuma.png" alt="Porte"></div>
+                <h2>Porte</h2>
+                <p>ひとつぎ豊中小曽根<br>管理ソフトへのログイン</p>
+            </div>
+            <div class="card" onclick="openApp('https://tomoda-dot.github.io/Porte/timecard.html')">
+                <div class="icon-wrap"><img src="timecard.png" alt="タイムカード"></div>
+                <h2>タイムカード</h2>
+                <p>出勤・退勤の打刻</p>
+            </div>
+            <div class="card" onclick="openApp('https://tomoda-dot.github.io/Porte/tablet.html')">
+                <div class="icon-wrap"><img src="kiroku.jpg" alt="タブレットの記録" style="border-radius: 20px;"></div>
+                <h2>タブレットの記録</h2>
+                <p>作業日誌・出欠の記録</p>
+            </div>
+            <div class="card" onclick="openApp('https://tomoda-dot.github.io/Porte/haccp.html')">
+                <div class="icon-wrap"><img src="icon-coffee.jpg" alt="珈琲HACCP" style="border-radius: 20px;"></div>
+                <h2>珈琲HACCP</h2>
+                <p>衛生チェック・焙煎ロット<br>日々の記録管理</p>
+            </div>
+            <div class="card" onclick="openApp('https://tomoda-dot.github.io/Porte/training.html')">
+                <div class="icon-wrap"><img src="icon-training.jpg" alt="研修アカデミー" style="border-radius: 20px;"></div>
+                <h2>研修アカデミー</h2>
+                <p>法定研修eラーニング<br>受講・AI作成・実地指導</p>
+            </div>
+            <div class="card" onclick="openApp('https://tomoda-dot.github.io/Porte/bento/index.html')">
+                <div class="icon-wrap"><img src="obentou.jpg" alt="お弁当システム" style="border-radius: 20px;"></div>
+                <h2>お弁当システム</h2>
+                <p>お弁当の注文・集計</p>
+            </div>
+            <div class="card" onclick="openApp('https://tomoda-dot.github.io/Porte/work-schedule.html')">
+                <div class="icon-wrap"><img src="icon-schedule.png" alt="作業スケジュール" style="border-radius: 20px;"></div>
+                <h2>作業スケジュール</h2>
+                <p>熟練度優先の自動割当<br>1時間単位の作業予定表</p>
+            </div>
+        </div>
+    </div>
+    <script>
+        document.addEventListener('dblclick', function(e) {
+            e.preventDefault();
+        }, { passive: false });
+
+        function openApp(url) {
+            if(event) event.stopPropagation();
+            location.href = url;
+        }
+    </script>
+</body>
+</html>
