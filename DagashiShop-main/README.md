@@ -8,7 +8,6 @@
 ├── index.html          ランチャー（キオスク画面）
 ├── regi.html           レジシステム
 ├── admin.html          売上管理
-├── inventory.html      在庫管理
 ├── supabase-config.js  接続設定（URL / anon key）
 └── supabase-adapter.js GAS互換アダプター
 ```
