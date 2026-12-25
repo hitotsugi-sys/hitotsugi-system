@@ -1,0 +1,26 @@
+name: Delete specified files
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete files and commit
+        run: |
+          git rm -f --ignore-unmatch Porte/bento.html DagashiShop-main/migrate-images.html Porte/test.html DagashiShop-main/regi-offline.html DagashiShop-main/regi-standalone.html .github/workflows/delete-files.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "Delete bento, migrate-images, test, regi-offline and regi-standalone"
+          git push
