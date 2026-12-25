@@ -74,6 +74,18 @@ async function requireRole(min,opt){hide();opt=opt||{};if(!configured()){block('
  try{var p=await current();if(!p){redirect(opt.loginPage,'login');return null}
   if(expired(p.role)){await signOut();redirect(opt.loginPage,'expired');return null}
   if((ROLE[p.role]||0)<(ROLE[min]||99)){redirect(opt.loginPage,'forbidden');return null}
+  /* 管理設定 第1段階: メニューで非表示にした画面は直接URLでも止める。
+     管理者は締め出され防止のため止めない。設定が読めないときは
+     今の権限判定だけで通す（業務を止めない）。 */
+  if(opt.screen&&p.role!=='admin'&&global.HitotsugiMenuSettings){
+   try{
+    var ms=global.HitotsugiMenuSettings;
+    var loaded=await ms.loadSettings(getClient(),p);
+    if(!ms.canAccess({role:p.role,device:ms.detectDevice(),screenKey:opt.screen,
+                      loaded:!!loaded.loaded,rows:loaded.rows||[]})){
+     redirect(opt.loginPage,'menu_hidden');return null}
+   }catch(e){/* 設定確認に失敗したら通す */}
+  }
   watch(p.role,opt.loginPage);show();global.dispatchEvent(new CustomEvent('hitotsugi-auth-ready',{detail:p}));return p}
  catch(e){console.error(e);redirect(opt.loginPage,'error');return null}}
 function clearPin(){['porte_session','tb_me','mp','porte_training_admin_auth'].forEach(function(k){try{sessionStorage.removeItem(k)}catch(e){}});

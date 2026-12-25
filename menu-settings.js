@@ -1,0 +1,245 @@
+/* menu-settings.js - 管理設定 第1段階（メニュー表示・並び替え＋画面アクセス）
+   データの読み書き権限は変更しない。設定は menu_settings テーブルに保存する想定で、
+   テーブルが無い・読めない・空のときは初期メニュー（このカタログの既定値）を使う。
+   安全の線:
+   - 設定で権限の上限は超えられない（レジ用に職員画面、職員一般に管理設定は出せない）
+   - スタッフ勤怠・打刻はスマホだけ固定（PCには出せない）
+   - 管理設定カード自体は設定対象にしない（締め出され防止）
+   - 管理者は画面アクセスで止めない（締め出され防止） */
+(function (global) {
+  'use strict';
+
+  var ROLE_LEVEL = { register: 1, staff: 2, admin: 3 };
+  var ROLES = ['register', 'staff', 'admin'];
+  var DEVICES = ['pc', 'mobile'];
+
+  /* 画面カタログ。key は安定した識別子（URLをキーにしない）。
+     minRole = 開ける最低権限、devices = 出せる端末、
+     pcOrder / mobileOrder = 初期の並び順（今のメニューの並びをそのまま写したもの）。
+     menu:false の画面はメニューに出さず、設定対象にもしない（旧店舗TOP）。 */
+  var SCREENS = [
+    { key: 'pos_register',     name: '駄菓子POSレジ',       url: 'DagashiShop-main/regi.html',          minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-pos.png',        desc: '新規注文へ',                         pcOrder: 1,  mobileOrder: 7,    rounded: false },
+    { key: 'register_scanner', name: 'レジスキャナー',       url: 'DagashiShop-main/regi2.html',         minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-pos2.png',       desc: 'スマホでバーコード<br>スキャン会計',   pcOrder: 2,  mobileOrder: 8,    rounded: false },
+    { key: 'timecard',         name: 'タイムカード',         url: 'Porte/timecard.html',                 minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/timecard.png',        desc: '出勤・退勤の打刻',                   pcOrder: 3,  mobileOrder: 4,    rounded: false },
+    { key: 'staff_attendance', name: 'スタッフ勤怠・打刻',   url: 'Porte/mypage.html',                   minRole: 'staff',    devices: ['mobile'],       icon: 'DagashiShop-main/kuma.png',            desc: '出退勤タイムカード<br>シフト確認・有給申請', pcOrder: 99, mobileOrder: 4.5,  rounded: false },
+    { key: 'coffee_haccp',     name: '珈琲HACCP',           url: 'Porte/haccp.html',                    minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-coffee.jpg',     desc: '衛生チェック・焙煎ロット<br>日々の記録管理', pcOrder: 4,  mobileOrder: 5,    rounded: true },
+    { key: 'bento_menu',       name: 'お弁当メニュー',       url: 'Porte/bento/menu_only.html',          minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/obentou.jpg',         desc: 'お弁当の注文',                       pcOrder: 5,  mobileOrder: 6,    rounded: true },
+    { key: 'barcode_scanner',  name: 'バーコードスキャナー', url: 'DagashiShop-main/scanner.html',       minRole: 'register', devices: ['mobile'],       icon: 'DagashiShop-main/icon-pos2.png',       desc: 'スマホカメラで<br>バーコード読み込み', pcOrder: 99, mobileOrder: 1,    rounded: false },
+    { key: 'inventory_mobile', name: '在庫管理（スマホ版）', url: 'DagashiShop-main/mobile.html',        minRole: 'register', devices: ['mobile'],       icon: 'DagashiShop-main/icon-stock.png',      desc: 'スマホで在庫確認・管理',             pcOrder: 99, mobileOrder: 3,    rounded: false },
+    { key: 'porte',            name: 'Porte本体',           url: 'Porte/index.html',                    minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kuma.png',            desc: 'ひとつぎ豊中小曽根<br>管理ソフトへのログイン', pcOrder: 6,  mobileOrder: 15,   rounded: false },
+    { key: 'tablet_record',    name: 'タブレットの記録',     url: 'Porte/tablet.html',                   minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kiroku.jpg',          desc: '作業日誌・出欠の記録',               pcOrder: 7,  mobileOrder: 10,   rounded: true },
+    { key: 'training',         name: '研修アカデミー',       url: 'Porte/training.html',                 minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-training.jpg',   desc: '法定研修eラーニング<br>受講・AI作成・実地指導', pcOrder: 8,  mobileOrder: 11,   rounded: true },
+    { key: 'sales_admin',      name: '売上管理・日計表',     url: 'DagashiShop-main/admin.html',         minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-management.png', desc: '本日の売上表示・各種帳票',           pcOrder: 9,  mobileOrder: 14,   rounded: false },
+    { key: 'sales_analytics',  name: '売上分析',             url: 'DagashiShop-main/analytics.html',     minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-sales.png',      desc: '売上推移・ランキング<br>値段別・時間帯別分析', pcOrder: 10, mobileOrder: 16,   rounded: false },
+    { key: 'purchase_expiry',  name: '仕入れ・賞味期限',     url: 'DagashiShop-main/purchase-log.html',  minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-stock.png',      desc: '仕入れ値・店舗比較<br>賞味期限ロット管理', pcOrder: 11, mobileOrder: 13,   rounded: false },
+    { key: 'support_plan',     name: '個別支援計画',         url: 'Porte/support-plan-builder.html',     minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kiroku.jpg',          desc: '個別支援計画の作成支援',             pcOrder: 12, mobileOrder: 17,   rounded: true },
+    { key: 'bento_admin',      name: 'お弁当（管理・集計）', url: 'Porte/bento/index.html',              minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/obentou.jpg',         desc: 'お弁当の注文・集計',                 pcOrder: 13, mobileOrder: 18,   rounded: true },
+    { key: 'work_schedule',    name: '作業スケジュール',     url: 'Porte/work-schedule.html',            minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-schedule.png',   desc: '熟練度優先の自動割当<br>1時間単位の作業予定表', pcOrder: 14, mobileOrder: 12,   rounded: true },
+    /* 旧店舗TOP。メニューからは外し済みで、設定対象にもしない。
+       直接URLでも管理者以外はTOPメニューへ戻す（重複メニューを残さない）。 */
+    { key: 'store_top',        name: '店舗TOP',             url: 'DagashiShop-main/index.html',         minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-home.png',       desc: '',                                   pcOrder: 99, mobileOrder: 99,   rounded: false, menu: false }
+  ];
+
+  var ADMIN_SETTINGS_SCREEN = {
+    key: 'admin_settings', name: '管理設定', url: '#admin-settings',
+    minRole: 'admin', devices: ['pc', 'mobile'],
+    icon: 'DagashiShop-main/icon-management.png',
+    desc: 'メニュー表示・並び替え', pcOrder: 999, mobileOrder: 999, rounded: false
+  };
+
+  function screenByKey(key) {
+    for (var i = 0; i < SCREENS.length; i++) if (SCREENS[i].key === key) return SCREENS[i];
+    return null;
+  }
+
+  /* その権限・端末にその画面を出してよいか（設定で超えられない上限） */
+  function eligible(screen, role, device) {
+    if (!screen || screen.menu === false) return false;
+    if (!ROLE_LEVEL[role] || DEVICES.indexOf(device) < 0) return false;
+    if (ROLE_LEVEL[role] < ROLE_LEVEL[screen.minRole]) return false;
+    if (screen.devices.indexOf(device) < 0) return false;
+    return true;
+  }
+
+  function defaultOrder(screen, device) {
+    return device === 'mobile' ? screen.mobileOrder : screen.pcOrder;
+  }
+
+  /* 初期メニュー（設定が無い・読めないときの表示）。全件 visible:true */
+  function defaultItems(role, device) {
+    return SCREENS.filter(function (s) { return eligible(s, role, device); })
+      .map(function (s) {
+        return { key: s.key, name: s.name, url: s.url, icon: s.icon, desc: s.desc,
+                 rounded: !!s.rounded, visible: true, sortOrder: defaultOrder(s, device),
+                 defaultOrder: defaultOrder(s, device) };
+      })
+      .sort(function (a, b) { return a.sortOrder - b.sortOrder; });
+  }
+
+  /* 保存済み設定行を初期メニューへ重ねる。
+     上限を超える行・未知の画面・管理設定の行は無視する。 */
+  function mergeSettings(rows, role, device) {
+    var items = defaultItems(role, device);
+    var byKey = {};
+    items.forEach(function (it) { byKey[it.key] = it; });
+    (rows || []).forEach(function (row) {
+      if (!row || row.role !== role || row.device !== device) return;
+      var it = byKey[row.screen_key];
+      if (!it) return; /* 上限超え・未知・管理設定・端末固定に反する行は効かせない */
+      if (typeof row.visible === 'boolean') it.visible = row.visible;
+      var order = Number(row.sort_order);
+      if (isFinite(order)) it.sortOrder = order;
+    });
+    items.sort(function (a, b) {
+      return (a.sortOrder - b.sortOrder) || (a.defaultOrder - b.defaultOrder);
+    });
+    return items;
+  }
+
+  function visibleItems(rows, role, device) {
+    return mergeSettings(rows, role, device).filter(function (it) { return it.visible; });
+  }
+
+  /* 画面アクセス判定。
+     loaded=false（設定が読めない）ときは今の権限判定だけで通す（業務を止めない）。
+     管理者は止めない。 */
+  function canAccess(opts) {
+    opts = opts || {};
+    var role = opts.role, device = opts.device, screen = screenByKey(opts.screenKey);
+    if (role === 'admin') return true;
+    if (!screen) return true; /* カタログ外の画面は今の権限判定に任せる */
+    if (!ROLE_LEVEL[role] || ROLE_LEVEL[role] < ROLE_LEVEL[screen.minRole]) return false;
+    if (screen.menu === false) return false; /* 旧店舗TOPは直接URLでも戻す */
+    if (DEVICES.indexOf(device) >= 0 && screen.devices.indexOf(device) < 0) return false;
+    if (!opts.loaded) return true;
+    var rows = opts.rows || [];
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (row && row.role === role && row.device === device && row.screen_key === screen.key) {
+        return row.visible !== false;
+      }
+    }
+    return true; /* 行が無ければ初期値（表示） */
+  }
+
+  /* 実端末の判定（手動メニュー切替とは別。直接URLの判定に使う） */
+  function detectDevice() {
+    try {
+      var ua = (global.navigator && global.navigator.userAgent) || '';
+      if (/iPhone|iPod|Android.*Mobile|Windows Phone/i.test(ua)) return 'mobile';
+      if (global.matchMedia && global.matchMedia('(max-width: 767px)').matches) return 'mobile';
+    } catch (e) {}
+    return 'pc';
+  }
+
+  function withTimeout(promise, ms) {
+    return Promise.race([
+      promise,
+      new Promise(function (_, reject) {
+        setTimeout(function () { reject(new Error('timeout')); }, ms || 5000);
+      })
+    ]);
+  }
+
+  async function authUserId(client) {
+    try {
+      var r = await client.auth.getSession();
+      var sess = r && r.data ? r.data.session : null;
+      return sess && sess.user ? sess.user.id : null;
+    } catch (e) { return null; }
+  }
+
+  /* 所属店舗を決める。staff_stores（自分の所属）→ stores の store1 の順。
+     どちらも読めなければ null（保存はできないが、参照はRLSの範囲で試す）。 */
+  async function resolveStoreId(client, uid) {
+    if (uid) {
+      try {
+        var r = await client.from('staff_stores').select('store_id')
+          .eq('staff_id', uid).limit(1).maybeSingle();
+        if (!r.error && r.data && r.data.store_id) return r.data.store_id;
+      } catch (e) {}
+    }
+    try {
+      var s = await client.from('stores').select('id')
+        .eq('code', 'store1').limit(1).maybeSingle();
+      if (!s.error && s.data && s.data.id) return s.data.id;
+    } catch (e) {}
+    return null;
+  }
+
+  /* 設定を読む。失敗しても例外にせず {loaded:false} を返し、呼び出し側は初期表示にする。 */
+  async function loadSettings(client, profile) {
+    if (!client) return { loaded: false, rows: [], storeId: null, reason: 'no-client' };
+    try {
+      var uid = await authUserId(client);
+      var storeId = await resolveStoreId(client, uid);
+      var query = client.from('menu_settings')
+        .select('store_id,role,device,screen_key,visible,sort_order');
+      if (storeId) query = query.eq('store_id', storeId);
+      var res = await withTimeout(query, 5000);
+      if (res.error) return { loaded: false, rows: [], storeId: storeId, reason: 'error', error: res.error };
+      var rows = res.data || [];
+      if (!storeId && rows.length && rows[0].store_id) storeId = rows[0].store_id;
+      return { loaded: true, rows: rows, storeId: storeId, uid: uid };
+    } catch (e) {
+      return { loaded: false, rows: [], storeId: null, reason: 'exception', error: e };
+    }
+  }
+
+  /* 保存する項目を安全な範囲へ絞る（上限超え・管理設定・端末固定違反を落とす） */
+  function sanitizeItems(items, role, device) {
+    var seen = {};
+    return (items || []).filter(function (it) {
+      if (!it || seen[it.key]) return false;
+      seen[it.key] = true;
+      return eligible(screenByKey(it.key), role, device);
+    }).map(function (it, idx) {
+      return { screen_key: it.key, visible: it.visible !== false, sort_order: idx + 1 };
+    });
+  }
+
+  async function saveSettings(client, profile, storeId, role, device, items, action) {
+    if (!profile || profile.role !== 'admin') throw new Error('管理者だけが保存できます');
+    if (!client) throw new Error('接続設定がありません');
+    if (ROLES.indexOf(role) < 0 || DEVICES.indexOf(device) < 0) throw new Error('権限・端末の指定が不正です');
+    var uid = await authUserId(client);
+    if (!storeId) storeId = await resolveStoreId(client, uid);
+    if (!storeId) throw new Error('所属店舗を確認できませんでした');
+    var clean = sanitizeItems(items, role, device);
+    if (!clean.length) throw new Error('保存する項目がありません');
+    var now = new Date().toISOString();
+    var rows = clean.map(function (it) {
+      return {
+        store_id: storeId, role: role, device: device,
+        screen_key: it.screen_key, visible: it.visible, sort_order: it.sort_order,
+        updated_by: uid, updated_at: now
+      };
+    });
+    var res = await client.from('menu_settings')
+      .upsert(rows, { onConflict: 'store_id,role,device,screen_key' });
+    if (res.error) throw res.error;
+    /* 操作ログ（失敗しても保存自体は止めない） */
+    try {
+      await client.from('operation_logs').insert({
+        store_id: storeId, actor_id: uid,
+        action: action || 'menu_settings_update',
+        target: 'menu_settings:' + role + '/' + device,
+        detail: { items: clean }
+      });
+    } catch (e) {}
+    return { storeId: storeId, rows: rows };
+  }
+
+  var api = {
+    ROLE_LEVEL: ROLE_LEVEL, ROLES: ROLES, DEVICES: DEVICES,
+    SCREENS: SCREENS, ADMIN_SETTINGS_SCREEN: ADMIN_SETTINGS_SCREEN,
+    screenByKey: screenByKey, eligible: eligible,
+    defaultItems: defaultItems, mergeSettings: mergeSettings,
+    visibleItems: visibleItems, canAccess: canAccess,
+    detectDevice: detectDevice, loadSettings: loadSettings,
+    sanitizeItems: sanitizeItems, saveSettings: saveSettings
+  };
+
+  global.HitotsugiMenuSettings = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
