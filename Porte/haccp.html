@@ -15,8 +15,8 @@
     href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap"
     rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="supabase-config.js?v=20261113"></script>
-  <script src="supabase-adapter.js?v=20261113"></script>
+  <script src="supabase-config.js?v=20261227"></script>
+  <script src="supabase-adapter.js?v=20261227"></script>
 
   <style>
     * {
@@ -1398,10 +1398,10 @@
         </div>
 
         <div class="name-category-title">👥 利用者さん</div>
-        <div class="name-grid" id="grid-active-users"></div>
+        <div class="name-grid" id="grid-active-users"><div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--sub);font-weight:800;">読み込み中...</div></div>
 
         <div class="name-category-title" style="margin-top:24px;">👔 スタッフ</div>
-        <div class="name-grid" id="grid-active-staff"></div>
+        <div class="name-grid" id="grid-active-staff"><div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--sub);font-weight:800;">読み込み中...</div></div>
       </div>
 
       <!-- Step 2: 4大作業メニューカード（作業者選択後に表示） -->
@@ -1946,18 +1946,25 @@
     window.addEventListener('DOMContentLoaded', async function () {
       _adminMonth = curYmStr();
       buildAdminMonthSelect();
-      try {
-        if (window.HitotsugiAuth && HitotsugiAuth.getCurrentProfile) {
-          var prof = await HitotsugiAuth.getCurrentProfile();
-          if (prof && prof.role) _authRole = prof.role;
-        }
-      } catch (e) { }
-      applyRoleVisibility();
-
-      await loadBeanOrigins();
-      await loadSuppliers();
-      await loadTodayHygieneStatus();
-      await loadUsersAndStaff();
+      // 名簿を最優先で読み込む。マスタ・衛生状態・プロフィール確認の
+      // 遅延や失敗で名前ボタンが空のままにならないよう並行実行する。
+      var rosterP = loadUsersAndStaff();
+      var profileP = (async function () {
+        try {
+          if (window.HitotsugiAuth && HitotsugiAuth.getCurrentProfile) {
+            var prof = await HitotsugiAuth.getCurrentProfile();
+            if (prof && prof.role) _authRole = prof.role;
+          }
+        } catch (e) { }
+        applyRoleVisibility();
+      })();
+      var mastersP = (async function () {
+        await loadBeanOrigins();
+        await loadSuppliers();
+        await loadTodayHygieneStatus();
+        renderWorkerSelectionGrid(); // 衛生済バッジを反映
+      })();
+      await Promise.allSettled([rosterP, profileP, mastersP]);
 
       var p = new URLSearchParams(window.location.search);
       if (p.get('tab') === 'admin' || p.get('view') === 'admin') {
@@ -1968,17 +1975,18 @@
     });
 
     // ─── 在籍中判定（辞めた人・管理者アカウントを除外） ───
+    function normDateStr(v) { return String(v || '').replace(/\//g, '-').slice(0, 10); }
     function isUserActive(u, targetDate) {
       if (!u) return false;
       var d = targetDate || todayStr();
       d = String(d).slice(0, 10);
       var st = String(u.status || u.userStatus || '').trim();
       if (['利用終了', '退所', '終了', '契約終了', '非アクティブ', '無効', '削除'].indexOf(st) >= 0) {
-        if (!u.endDate || u.endDate <= d) return false;
+        if (!u.endDate || normDateStr(u.endDate) <= d) return false;
       }
       if (u.isArchived === true || u.active === false) return false;
-      if (u.enrollDate && u.enrollDate > d) return false;
-      if (u.endDate && u.endDate < d) return false;
+      if (u.enrollDate && normDateStr(u.enrollDate) > d) return false;
+      if (u.endDate && normDateStr(u.endDate) < d) return false;
       return true;
     }
 
@@ -1992,45 +2000,75 @@
       d = String(d).slice(0, 10);
       var st = String(s.status || s.userStatus || '').trim();
       if (['無効', '非表示', '削除', '退職', '退職済', '離職', '利用終了', '退所'].indexOf(st) >= 0 || s.isRetired === true) {
-        if (!s.endDate || s.endDate <= d) return false;
+        if (!s.endDate || normDateStr(s.endDate) <= d) return false;
       }
       if (s.isArchived === true || s.active === false) return false;
-      if (s.startDate && s.startDate > d) return false;
-      if (s.endDate && s.endDate < d) return false;
+      if (s.startDate && normDateStr(s.startDate) > d) return false;
+      if (s.endDate && normDateStr(s.endDate) < d) return false;
       return true;
     }
 
     var _rosterLoadError = '';
+    var _rosterUserError = '';
+    var _rosterStaffError = '';
+    var _rosterLoading = false;
+    function withRosterTimeout(promise, label) {
+      return Promise.race([
+        promise,
+        new Promise(function (_, reject) {
+          setTimeout(function () { reject(new Error(label + 'の取得がタイムアウトしました')); }, 20000);
+        })
+      ]);
+    }
     async function loadUsersAndStaff() {
       // 名簿が取れないときは固定人物一覧を出さない。保存も止める。
+      // 利用者・スタッフは個別に取得し、片方が失敗しても取れた方は表示する。
+      // 失敗した側は理由を表示し、空のままにしない。
       _rosterLoadError = '';
-      var users = null, staff = null;
+      _rosterUserError = '';
+      _rosterStaffError = '';
+      _rosterLoading = true;
+      renderWorkerSelectionGrid();
+      var users = [], staff = [], errors = [];
       try {
-        if (typeof gas !== 'function') throw new Error('名簿を取得できませんでした');
-        var res = await Promise.all([
-          gas('getUsers'),
-          gas('getStaffNames')
+        if (typeof gas !== 'function') throw new Error('名簿の取得機能を読み込めませんでした');
+        var res = await Promise.allSettled([
+          withRosterTimeout(gas('getUsers'), '利用者名簿'),
+          withRosterTimeout(gas('getStaffNames'), 'スタッフ名簿')
         ]);
-        if (!Array.isArray(res[0]) || !Array.isArray(res[1])) throw new Error('名簿を取得できませんでした');
-        users = res[0].filter(function (u) { return isUserActive(u); });
-        staff = res[1].filter(function (s) { return isStaffActive(s); });
-        var roleOrder = { 'サービス管理責任者': 1, '生活支援員': 2, '職業指導員': 3, '管理者': 4 };
-        staff.sort(function (a, b) {
-          return (roleOrder[a.role] || 99) - (roleOrder[b.role] || 99);
-        });
+        if (res[0].status === 'fulfilled' && Array.isArray(res[0].value)) {
+          users = res[0].value.filter(function (u) { return isUserActive(u); });
+        } else {
+          var e0 = res[0].status === 'rejected' ? res[0].reason : new Error('利用者名簿の形式が不正です');
+          _rosterUserError = '利用者名簿を取得できませんでした（' + (e0 && e0.message ? e0.message : e0) + '）。再読み込みしてください。';
+          errors.push(_rosterUserError);
+        }
+        if (res[1].status === 'fulfilled' && Array.isArray(res[1].value)) {
+          staff = res[1].value.filter(function (x) { return isStaffActive(x); });
+          var roleOrder = { 'サービス管理責任者': 1, '生活支援員': 2, '職業指導員': 3, '管理者': 4 };
+          staff.sort(function (a, b) {
+            return (roleOrder[a.role] || 99) - (roleOrder[b.role] || 99);
+          });
+        } else {
+          var e1 = res[1].status === 'rejected' ? res[1].reason : new Error('スタッフ名簿の形式が不正です');
+          _rosterStaffError = 'スタッフ名簿を取得できませんでした（' + (e1 && e1.message ? e1.message : e1) + '）。再読み込みしてください。';
+          errors.push(_rosterStaffError);
+        }
       } catch (e) {
         console.warn('loadUsersAndStaff error:', e);
-        _rosterLoadError = '名簿を取得できませんでした。通信・ログインを確認して再読み込みしてください。名簿が取れるまで記録の保存はできません。';
-        USERS = [];
-        STAFF = [];
-        _worker = null;
-        renderWorkerSelectionGrid();
-        return;
+        _rosterUserError = _rosterStaffError =
+          '名簿を取得できませんでした（' + (e && e.message ? e.message : e) + '）。通信・ログインを確認して再読み込みしてください。';
+        errors.push(_rosterUserError);
       }
+      _rosterLoading = false;
       USERS = users;
       STAFF = staff;
-      if (USERS.length === 0 && STAFF.length === 0) {
+      if (errors.length > 0) {
+        _rosterLoadError = errors.join(' ') + ' 名簿が取れるまで記録の保存はできません。';
+        _worker = null;
+      } else if (USERS.length === 0 && STAFF.length === 0) {
         _rosterLoadError = '在籍中の利用者・スタッフが登録されていません。記録の保存はできません。';
+        _rosterUserError = _rosterStaffError = _rosterLoadError;
         _worker = null;
       } else if (_worker) {
         var stillThere = USERS.concat(STAFF).some(function (x) { return String(x.id) === String(_worker.id); });
@@ -2062,14 +2100,18 @@
       var sGrid = el('grid-active-staff');
       if (!uGrid || !sGrid) return;
 
-      if (_rosterLoadError) {
-        var errHtml = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:#c62828;font-weight:800;line-height:1.7;">' + esc(_rosterLoadError) + '</div>';
-        uGrid.innerHTML = errHtml;
-        sGrid.innerHTML = '';
+      var loadingHtml = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--sub);font-weight:800;">読み込み中...</div>';
+      function rosterErrHtml(msg) {
+        return '<div style="grid-column:1/-1;text-align:center;padding:24px;color:#c62828;font-weight:800;line-height:1.7;">' + esc(msg) + '</div>';
+      }
+      if (_rosterLoading && USERS.length === 0 && STAFF.length === 0) {
+        uGrid.innerHTML = loadingHtml;
+        sGrid.innerHTML = loadingHtml;
         return;
       }
       // 利用者さん
-      uGrid.innerHTML = USERS.map(function (u) {
+      uGrid.innerHTML = _rosterUserError ? rosterErrHtml(_rosterUserError)
+        : (USERS.length === 0 ? rosterErrHtml('在籍中の利用者さんが登録されていません。') : USERS.map(function (u) {
         var init = u.name ? u.name.charAt(0) : '☕';
         var isSel = (_worker && _worker.id === u.id) ? ' selected-active' : '';
         var hasHyg = hasWorkerDoneTodayHygiene(u);
@@ -2080,10 +2122,11 @@
           (u.furigana ? '<div class="name-ruby">' + esc(u.furigana) + '</div>' : '') +
           badgeHyg +
           '</div>';
-      }).join('');
+      }).join(''));
 
       // スタッフ
-      sGrid.innerHTML = STAFF.map(function (s) {
+      sGrid.innerHTML = _rosterStaffError ? rosterErrHtml(_rosterStaffError)
+        : (STAFF.length === 0 ? rosterErrHtml('在籍中のスタッフが登録されていません。') : STAFF.map(function (s) {
         var init = s.name ? s.name.charAt(0) : '👔';
         var isSel = (_worker && _worker.id === s.id) ? ' selected-active' : '';
         var hasHyg = hasWorkerDoneTodayHygiene(s);
@@ -2094,7 +2137,7 @@
           '<div class="name-ruby">' + esc(s.role || 'スタッフ') + '</div>' +
           badgeHyg +
           '</div>';
-      }).join('');
+      }).join(''));
     }
 
     function selectWorker(type, id, name) {
@@ -2533,7 +2576,7 @@
           if (SUPPLIERS && SUPPLIERS.length > 0) {
             h += '    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">';
             SUPPLIERS.forEach(function (s) {
-              h += '    <button type="button" class="quick-num-btn" style="width:auto;padding:5px 12px;font-size:12px;font-weight:800;border-radius:14px;border:1px solid #d7ccc8;background:#fff;" onclick="el('f-recv-supplier').value=' + jsq(s) + '">' + esc(s) + '</button>';
+              h += '    <button type="button" class="quick-num-btn" style="width:auto;padding:5px 12px;font-size:12px;font-weight:800;border-radius:14px;border:1px solid #d7ccc8;background:#fff;" onclick="el(\'f-recv-supplier\').value=' + jsq(s) + '">' + esc(s) + '</button>';
             });
             h += '    </div>';
           }

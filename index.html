@@ -1014,8 +1014,8 @@ function renderTopMenu() {
   if (!_topProfile) return;
   if (!_topMenuView) _topMenuView = detectTopMenuView();
   var view = _topMenuView;
-  var who = 'ログイン中：' + (_topProfile.role === 'register' ? 'レジ用（閲覧者）'
-    : (_topProfile.displayName || '') + '（' + (_topProfile.role === 'admin' ? '職員・管理者' : '職員・一般') + '）');
+  var who = 'ログイン中：' + (_topProfile.role === 'register' ? 'レジ用'
+    : (_topProfile.displayName || ''));
   document.querySelectorAll('#home .who').forEach(function (el) { el.textContent = who; });
   document.body.classList.add('top-menu-open');
   document.body.classList.toggle('menu-pc', view === 'pc');
