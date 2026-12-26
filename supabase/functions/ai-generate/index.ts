@@ -14,6 +14,9 @@
 //       対象者情報の外部送信の入口が広がるため）
 //   reflection
 //     … hq / store_admin / staff（本人の所感下書き用途。出力上限も小さく抑える）
+//   eval_sheet / trial_report
+//     … hq / store_admin / staff（Porte本体は職員画面で、評価・引き継ぎシートと
+//       体験利用報告書は職員一般の日常業務のため。氏名は画面側で伏せて送る前提）
 //   register（レジ用）・退職者（is_active=false）・未ログインは全用途で拒否。
 //   役職（管理者・サビ管など）での判定は staff_profiles.role に無いため行わない。
 //   サビ管が role=staff の場合は研修生成を呼べない。その場合は role の見直しが要る。
@@ -50,7 +53,9 @@ type Purpose =
   | "reflection"
   | "support_plan_policy"
   | "support_plan_goals"
-  | "support_plan_detail";
+  | "support_plan_detail"
+  | "eval_sheet"
+  | "trial_report";
 
 interface Profile {
   id: string;
@@ -193,6 +198,27 @@ export const PURPOSE_RESPONSE_SCHEMAS: Partial<Record<Purpose, Record<string, un
       ["goal", "role", "support"],
     ), 1, 10),
   }, ["plans"]),
+  eval_sheet: objSchema({
+    rhythmText: str,
+    skills: arrSchema(objSchema(
+      { item: str, rank: str, detail: str },
+      ["item", "rank", "detail"],
+    ), 5, 5),
+    cautionText: str,
+    accommodationsText: str,
+    selfAdvocacyText: str,
+    overallText: str,
+  }, ["rhythmText", "skills", "cautionText", "accommodationsText",
+      "selfAdvocacyText", "overallText"]),
+  trial_report: objSchema({
+    accuracyRank: str, accuracyText: str,
+    speedRank: str, speedText: str,
+    autonomyRank: str, autonomyText: str,
+    commRank: str, commText: str,
+    summary: str, futurePlan: str,
+  }, ["accuracyRank", "accuracyText", "speedRank", "speedText",
+      "autonomyRank", "autonomyText", "commRank", "commText",
+      "summary", "futurePlan"]),
 };
 
 export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
@@ -312,6 +338,36 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     allowStaff: false,
     defaultJson: true,
     responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.support_plan_detail,
+  },
+  // 評価・引き継ぎシートのAI下書き（Porte本体・職員一般の日常業務）
+  // 氏名は画面側で伏せ（ご本人様）、日報抜粋も氏名を除いて送る前提。
+  eval_sheet: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "LOW",
+    timeoutMs: 60000,
+    retryTimeoutMs: 30000,
+    temperature: 0.4,
+    defaultMaxOutputTokens: 6144,
+    maxMaxOutputTokens: 8192,
+    maxPromptChars: 20000,
+    allowStaff: true,
+    defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.eval_sheet,
+  },
+  // 体験利用報告書のAI生成（Porte本体・職員一般の日常業務）
+  // 対象者名は画面側で伏せ、経過記録中の氏名も除いて送る前提。
+  trial_report: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "LOW",
+    timeoutMs: 60000,
+    retryTimeoutMs: 30000,
+    temperature: 0.3,
+    defaultMaxOutputTokens: 6144,
+    maxMaxOutputTokens: 8192,
+    maxPromptChars: 10000,
+    allowStaff: true,
+    defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.trial_report,
   },
 };
 

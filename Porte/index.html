@@ -4278,6 +4278,140 @@
     }
 
     // ═══ 評価・引き継ぎシート（一般就労・ナビゲーションブック） ═══
+
+    // ─── AI中継（Edge Function「ai-generate」経由）共通 ───
+    // APIキーはサーバー側だけに置く。旧方式（端末保存キーでGemini直接呼び出し）は廃止。
+    // 端末に残った旧キーはここで消す。
+    try { localStorage.removeItem('porte_gemini_api_key'); } catch (e) { }
+    var PORTE_AI_TIMEOUT_MS = 120000;
+    function _porteAiScrubName(text, name) {
+      var t = String(text || '');
+      var n = String(name || '').trim();
+      if (n) {
+        t = t.split(n + '様').join('ご本人様').split(n + 'さん').join('ご本人様').split(n).join('ご本人');
+        var parts = n.split(/[\s　]+/).filter(function (p) { return p.length >= 2; });
+        parts.forEach(function (p) { t = t.split(p + '様').join('ご本人様').split(p + 'さん').join('ご本人様').split(p).join('ご本人'); });
+      }
+      return t;
+    }
+    function _porteAiRestoreName(value, name) {
+      var label = name ? (name + '様') : 'ご本人様';
+      if (typeof value === 'string') return value.split('ご本人様').join(label);
+      if (Array.isArray(value)) return value.map(function (v) { return _porteAiRestoreName(v, name); });
+      if (value && typeof value === 'object') {
+        var out = {};
+        Object.keys(value).forEach(function (k) { out[k] = _porteAiRestoreName(value[k], name); });
+        return out;
+      }
+      return value;
+    }
+    function _porteAiExtractJson(raw) {
+      if (!raw) return null;
+      var text = String(raw).replace(/^\uFEFF/, '');
+      try { return JSON.parse(text.trim()); } catch (e) { }
+      var cleaned = text.replace(/```[a-zA-Z]*/g, '');
+      for (var start = 0; start < cleaned.length; start++) {
+        var open = cleaned[start];
+        if (open !== '{' && open !== '[') continue;
+        var depth = 0, inStr = false, esc = false, end = -1;
+        for (var i = start; i < cleaned.length; i++) {
+          var ch = cleaned[i];
+          if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+            continue;
+          }
+          if (ch === '"') inStr = true;
+          else if (ch === '{' || ch === '[') depth++;
+          else if (ch === '}' || ch === ']') {
+            depth--;
+            if (depth === 0) { end = i; break; }
+            if (depth < 0) break;
+          }
+        }
+        if (end < 0) continue;
+        var candidate = cleaned.slice(start, end + 1);
+        try { return JSON.parse(candidate); } catch (e) { }
+        try { return JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch (e) { }
+      }
+      return null;
+    }
+    // 成功: { text, model } / 失敗: { error, message }（例外は投げない）
+    async function _porteAiCall(purpose, promptText) {
+      var cfg = (typeof window !== 'undefined' && window.HITOTSUGI_AUTH_CONFIG) || {};
+      if (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.isDummyMode && HitotsugiAuth.isDummyMode()) {
+        return { error: '未接続', message: 'ダミーモードのためAIに接続していません' };
+      }
+      if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+        return { error: '未接続', message: '接続設定（auth-config.js）が不足しているためAIに接続できません' };
+      }
+      var token = null;
+      try {
+        token = (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.getAccessToken)
+          ? await HitotsugiAuth.getAccessToken() : null;
+      } catch (e) { token = null; }
+      if (!token) return { error: 'ログイン切れ', message: 'ログインの有効期限が切れています。再度ログインしてください' };
+      var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, PORTE_AI_TIMEOUT_MS) : null;
+      var res;
+      try {
+        res = await fetch(String(cfg.supabaseUrl).replace(/\/+$/, '') + '/functions/v1/ai-generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': cfg.supabaseAnonKey, 'Authorization': 'Bearer ' + token },
+          body: JSON.stringify({ purpose: purpose, prompt: String(promptText || ''), json: true }),
+          signal: ctrl ? ctrl.signal : undefined
+        });
+      } catch (e) {
+        if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))) {
+          return { error: 'タイムアウト', message: 'AIの応答が' + Math.round(PORTE_AI_TIMEOUT_MS / 1000) + '秒以内に返らなかったため打ち切りました' };
+        }
+        return { error: '通信エラー', message: 'AI機能に接続できませんでした（通信エラー）。接続を確認して再度お試しください' };
+      } finally { if (timer) clearTimeout(timer); }
+      var data = null;
+      try { data = await res.json(); } catch (e) { }
+      if (!res.ok || !data || typeof data.text !== 'string' || !data.text.trim()) {
+        var serverMsg = (data && data.error && data.error.message) ? String(data.error.message) : '';
+        var serverCode = (data && data.error && data.error.code) ? String(data.error.code) : null;
+        if (res.status === 404) return { error: '未接続', message: 'AI機能（Edge Function「ai-generate」）がまだ公開されていません' };
+        if (res.status === 503) return { error: 'キー未設定', message: serverMsg || 'AIの接続キー（サーバー側）が未設定です' };
+        if (res.status === 401) return { error: 'ログイン切れ', message: serverMsg || 'ログインの有効期限が切れています。再度ログインしてください' };
+        if (res.status === 403) return { error: '権限なし', message: serverMsg || 'このアカウントではAI生成を使えません' };
+        if (res.ok) return { error: '応答不正', message: 'AIから本文が返りませんでした' };
+        return { error: 'AIエラー', message: (serverMsg || 'AI生成でエラーが発生しました') + '（HTTP ' + res.status + (serverCode ? ' / ' + serverCode : '') + '）' };
+      }
+      return { text: data.text, model: data.model || '' };
+    }
+    // JSON生成＋検証。内容不足のときだけ不足点を添えて1回再生成する。
+    // 戻り値: { ok, parsed, model, res }
+    async function _porteAiCallJson(purpose, promptText, validateFn) {
+      var res = await _porteAiCall(purpose, promptText);
+      if (!res || res.error) return { ok: false, parsed: null, res: res };
+      var parsed = _porteAiExtractJson(res.text);
+      var problems = validateFn(parsed);
+      if (!problems.length) return { ok: true, parsed: parsed, model: res.model, res: res };
+      var retryPrompt = promptText +
+        '\n\n【再生成のお願い】前回の出力は次の点で不足していました：\n' +
+        problems.map(function (p) { return '・' + p; }).join('\n') +
+        '\n不足点をすべて直し、指定のJSON形式のみで最初から出力し直してください。' +
+        '出力は { で始めて } で終えるJSONオブジェクトだけにし、説明文・前置き・コードフェンス（```）は付けないでください。' +
+        '各項目は短めにし、途中で切れないようにしてください。';
+      var res2 = await _porteAiCall(purpose, retryPrompt);
+      if (!res2 || res2.error) return { ok: false, parsed: null, res: res2 };
+      var parsed2 = _porteAiExtractJson(res2.text);
+      var problems2 = validateFn(parsed2);
+      if (!problems2.length) return { ok: true, parsed: parsed2, model: res2.model, res: res2 };
+      return { ok: false, parsed: null, res: { error: '生成内容不足', message: problems2.join('／') } };
+    }
+    function _porteAiFallbackNotice(res) {
+      if (res && res.error === '生成内容不足') {
+        return '⚠️ AI生成の内容が要件を満たさなかったため定型文で作成しました（AI生成完了ではありません）。理由：' + (res.message || '内容が不足しています') + '。内容を確認して編集してください。';
+      }
+      var label = (res && res.error) || '未接続';
+      var message = (res && res.message) || 'AIに接続できませんでした';
+      return '⚠️ AI未接続のため定型文です（AI生成完了ではありません）。理由：' + label + '（' + message + '）。内容を確認して編集してください。';
+    }
+
     var _evalSheetsCache = {};
     var _evalSkillRows = [];
 
@@ -4591,18 +4725,8 @@
           user: u, targetJob: targetJob, purpose: purpose, aiMemo: aiMemo
         };
 
-        var apiKey = localStorage.getItem('porte_gemini_api_key') || '';
-        var aiRes = null;
-        if (apiKey) {
-          try {
-            aiRes = await _callGeminiForEvalSheet(apiKey, statsObj);
-          } catch (err) {
-            console.warn('Gemini API eval sheet failed, falling back to local AI:', err);
-          }
-        }
-        if (!aiRes) {
-          aiRes = _generateEvalSheetLocalAI(statsObj);
-        }
+        var aiOutcome = await _callAiForEvalSheet(statsObj);
+        var aiRes = aiOutcome.ok ? aiOutcome.parsed : _generateEvalSheetLocalAI(statsObj);
 
         if (aiRes) {
           if (document.getElementById('ev-att-summary')) document.getElementById('ev-att-summary').value = summaryBadge;
@@ -4616,7 +4740,11 @@
           if (document.getElementById('ev-accomm') && aiRes.accommodationsText) document.getElementById('ev-accomm').value = aiRes.accommodationsText;
           if (document.getElementById('ev-selfadv') && aiRes.selfAdvocacyText) document.getElementById('ev-selfadv').value = aiRes.selfAdvocacyText;
           if (document.getElementById('ev-overall') && aiRes.overallText) document.getElementById('ev-overall').value = aiRes.overallText;
-          toast('✨ AI自動下書きを作成しました！内容を確認して必要に応じて微調整してください。');
+          if (aiOutcome.ok) {
+            toast('✨ AI自動下書きを作成しました（' + (aiOutcome.model || 'AI') + '）。内容を確認して必要に応じて微調整してください。');
+          } else {
+            toast(_porteAiFallbackNotice(aiOutcome.res));
+          }
         }
       } catch (e) {
         await cAlert('AI下書き生成中にエラーが発生しました: ' + e);
@@ -4625,21 +4753,31 @@
       }
     }
 
-    async function _callGeminiForEvalSheet(apiKey, st) {
+    async function _callAiForEvalSheet(st) {
       var facName = (S.settings && S.settings.facilityName) ? S.settings.facilityName : 'ひとつぎ豊中小曽根';
+      var name = (st.user && st.user.name) || '';
+      var scrub = function (t) { return _porteAiScrubName(t, name); };
+      var snippets = (st.dailySnippets || []).slice(0, 15).map(function (s) {
+        var t = scrub(s);
+        return t.length > 200 ? t.slice(0, 200) + '…' : t;
+      });
       var prompt =
         'あなたは就労継続支援B型事業所（' + facName + '）の経験豊富なサービス管理責任者です。\n' +
         '一般就労へ移行される（または振り返りを行う）利用者様ご本人にお渡しし、新しい職場でも自己説明や合理的配慮の相談に活用できる「評価・引き継ぎシート（ナビゲーションブック）」の文章を作成してください。\n' +
         'ご本人が読んで自信を持てる温かく丁寧な敬語表現にしつつ、職場の担当者が見ても具体的で分かりやすい内容にしてください。\n\n' +
-        '【対象者情報】\n' +
-        '・氏名: ' + (st.user.name || '') + ' 様\n' +
+        '【厳守事項】\n' +
+        '・対象者の氏名は伏せてあります。本文で対象者を指すときは必ず「ご本人様」と書き、実名・イニシャルを推測して書かないこと。\n' +
+        '・入力記録に無い事実・数値・エピソードを作らないこと。記録が薄い項目は一般的な言い回しに留め、断定しないこと。\n' +
+        '・障害種別から特性を決めつけず、記録にある実際の様子を根拠に書くこと。\n' +
+        '・医療的な診断・服薬・治療に関する助言を書かないこと。\n\n' +
+        '【対象者情報（氏名は伏せてあります）】\n' +
         '・シート種別: ' + st.purpose + '\n' +
-        (st.targetJob ? '・就職先・希望職種: ' + st.targetJob + '\n' : '') +
+        (st.targetJob ? '・就職先・希望職種: ' + scrub(st.targetJob) + '\n' : '') +
         (st.user.disability ? '・障害種別: ' + st.user.disability + '\n' : '') +
         '・出欠集計: ' + st.summaryBadge + '\n' +
         (st.topWorks.length ? '・主な担当作業: ' + st.topWorks.join('、') + '\n' : '') +
-        (st.aiMemo ? '・担当スタッフからの重点メモ: ' + st.aiMemo + '\n' : '') +
-        (st.dailySnippets.length ? '・直近の日報記録（抜粋）:\n' + st.dailySnippets.slice(0, 20).join('\n') + '\n' : '') +
+        (st.aiMemo ? '・担当スタッフからの重点メモ: ' + scrub(st.aiMemo) + '\n' : '') +
+        (snippets.length ? '・直近の日報記録（抜粋・氏名伏せ）:\n' + snippets.join('\n') + '\n' : '') +
         '\n【出力JSONフォーマット（厳守・マークダウン装飾なし）】\n' +
         '{\n' +
         '  "rhythmText": "通所ペース・生活リズム・作業体力に関する具体的な所見（120〜180文字）",\n' +
@@ -4655,31 +4793,27 @@
         '  "selfAdvocacyText": "ご本人が職場へ自分の特性や配慮を伝えるときの具体的なフレーズ例（2〜3例）",\n' +
         '  "overallText": "これまでの努力の振り返りと、新しい職場に向けた温かい応援メッセージ（160〜240文字）"\n' +
         '}\n' +
-        '※rankは必ず「◎ 非常に良好」「○ 良好」「△ 配慮・サポートありで可能」「― 評価対象外」のいずれかを使用してください。';
-
-      var models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
-      var lastErr = null;
-      for (var i = 0; i < models.length; i++) {
-        try {
-          var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent?key=' + encodeURIComponent(apiKey);
-          var res = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: prompt }] }],
-              generationConfig: { responseMimeType: 'application/json' }
-            })
+        '※rankは必ず「◎ 非常に良好」「○ 良好」「△ 配慮・サポートありで可能」「― 評価対象外」のいずれかを使用してください。' +
+        '記録から判断できない項目は無理に高評価にせず「― 評価対象外」または控えめな評価にしてください。';
+      var ranks = ['◎ 非常に良好', '○ 良好', '△ 配慮・サポートありで可能', '― 評価対象外'];
+      var outcome = await _porteAiCallJson('eval_sheet', prompt, function (parsed) {
+        var problems = [];
+        if (!parsed || typeof parsed !== 'object') return ['JSONとして読み取れませんでした'];
+        ['rhythmText', 'cautionText', 'accommodationsText', 'selfAdvocacyText', 'overallText'].forEach(function (k) {
+          if (!String(parsed[k] || '').trim()) problems.push('「' + k + '」が空です');
+        });
+        if (!Array.isArray(parsed.skills) || parsed.skills.length !== 5) {
+          problems.push('技能評価が5項目ではなく' + (Array.isArray(parsed.skills) ? parsed.skills.length : 0) + '項目です');
+        } else {
+          parsed.skills.forEach(function (s, i) {
+            if (!s || !String(s.item || '').trim() || !String(s.detail || '').trim()) problems.push('技能評価' + (i + 1) + '項目目の項目名または詳細が空です');
+            else if (ranks.indexOf(String(s.rank || '').trim()) < 0) problems.push('技能評価' + (i + 1) + '項目目のrankが指定の4種にありません');
           });
-          if (!res.ok) { lastErr = new Error('HTTP ' + res.status); continue; }
-          var data = await res.json();
-          var txt = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] ? data.candidates[0].content.parts[0].text : '';
-          if (!txt) continue;
-          var cleaned = txt.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
-          var parsed = JSON.parse(cleaned);
-          if (parsed && parsed.overallText) return parsed;
-        } catch (e) { lastErr = e; }
-      }
-      throw lastErr || new Error('Gemini API unavailable');
+        }
+        return problems;
+      });
+      if (outcome.ok) outcome.parsed = _porteAiRestoreName(outcome.parsed, name);
+      return outcome;
     }
 
     function _generateEvalSheetLocalAI(st) {
@@ -7344,19 +7478,6 @@
       if (tbody) _enableScheduleTableDrag(tbody);
     }
 
-    function setGeminiApiKey() {
-      var current = localStorage.getItem('porte_gemini_api_key') || '';
-      var key = prompt('Google Gemini APIキーを入力してください。\n（※APIキー未設定の場合は、組み込みの高精度AIエンジンが即座に使用されます）', current);
-      if (key !== null) {
-        localStorage.setItem('porte_gemini_api_key', key.trim());
-        if (key.trim()) {
-          alert('Gemini APIキーを保存しました。AI生成時にGemini Live APIを使用します。');
-        } else {
-          alert('APIキーの設定を解除しました。組み込み高精度AIエンジンを使用します。');
-        }
-      }
-    }
-
     async function generateTrialReportWithAI() {
       var btn = document.getElementById('tr-ai-btn');
       var name = (document.getElementById('tr-name') ? document.getElementById('tr-name').value : '').trim() || 'ご利用者';
@@ -7389,20 +7510,8 @@
       }
 
       try {
-        var apiKey = localStorage.getItem('porte_gemini_api_key') || '';
-        var aiResult = null;
-
-        if (apiKey) {
-          try {
-            aiResult = await _callGeminiApiForReport(apiKey, name, type, rows);
-          } catch (err) {
-            console.warn('Gemini API call failed, using built-in AI engine:', err);
-          }
-        }
-
-        if (!aiResult) {
-          aiResult = _generateReportWithLocalAI(name, type, rows);
-        }
+        var aiOutcome = await _callAiForTrialReport(name, type, rows);
+        var aiResult = aiOutcome.ok ? aiOutcome.parsed : _generateReportWithLocalAI(name, type, rows);
 
         if (aiResult) {
           if (document.getElementById('tr-eval-accuracy-rank') && aiResult.accuracyRank) document.getElementById('tr-eval-accuracy-rank').value = aiResult.accuracyRank;
@@ -7425,7 +7534,11 @@
             sec3.closest('div').scrollIntoView({ behavior: 'smooth', block: 'center' });
           }
 
-          alert('✨ AIによる「評価・振り返り項目」および「総合所見・今後の支援方針」の自動生成が完了しました！\n生成された内容をご確認いただき、必要に応じて編集のうえ保存してください。');
+          if (aiOutcome.ok) {
+            alert('✨ AIによる「評価・振り返り項目」および「総合所見・今後の支援方針」の自動生成が完了しました（' + (aiOutcome.model || 'AI') + '）！\n生成された内容をご確認いただき、必要に応じて編集のうえ保存してください。');
+          } else {
+            alert(_porteAiFallbackNotice(aiOutcome.res) + '\n生成された内容をご確認いただき、必要に応じて編集のうえ保存してください。');
+          }
         }
       } catch (e) {
         alert('AI生成処理中にエラーが発生しました: ' + e.message);
@@ -7437,46 +7550,50 @@
       }
     }
 
-    async function _callGeminiApiForReport(apiKey, name, type, rows) {
+    async function _callAiForTrialReport(name, type, rows) {
       var schedText = rows.map(function (r) {
         return (r.time ? '[' + r.time + '] ' : '') + (r.item ? r.item + ': ' : '') + (r.detail || '');
       }).join('\n');
-
+      schedText = _porteAiScrubName(schedText, name);
+      if (schedText.length > 6000) schedText = schedText.slice(0, 6000) + '…';
       var prompt = 'あなたは障害福祉（就労継続支援B型事業所）のプロのサービス管理責任者です。\n' +
         '以下の体験利用者の当日のタイムスケジュール・支援経過記録を元に、体験利用報告書のアセスメント評価（4項目）と総合所見、今後の支援方針を作成し、指定のJSONフォーマットのみで返答してください。\n\n' +
-        '【対象者名】: ' + name + '（種別: ' + type + '）\n' +
-        '【当日の経過記録】:\n' + schedText + '\n\n' +
+        '【厳守事項】\n' +
+        '・対象者の氏名は伏せてあります。本文で対象者を指すときは必ず「ご本人様」と書き、実名・イニシャルを推測して書かないこと。\n' +
+        '・経過記録に無い事実・数値・エピソードを作らないこと。記録から判断できない項目は控えめな評価にし、その旨が分かる書き方にすること。\n' +
+        '・医療的な診断・服薬・治療に関する助言を書かないこと。\n' +
+        '・評価は記録の具体的な様子を根拠にし、根拠のない高評価を並べないこと。\n\n' +
+        '【対象者（氏名は伏せてあります）】種別: ' + type + '\n' +
+        '【当日の経過記録（氏名伏せ）】:\n' + schedText + '\n\n' +
         '【出力JSONフォーマット】:\n' +
         '{\n' +
         '  "accuracyRank": "非常に良好（優）",\n' +
-        '  "accuracyText": "作業精度・手先の器用さについての具体的内容",\n' +
+        '  "accuracyText": "作業精度・手先の器用さについての具体的内容（80〜140文字）",\n' +
         '  "speedRank": "良好（良）",\n' +
-        '  "speedText": "作業速度・持続力についての具体的内容",\n' +
+        '  "speedText": "作業速度・持続力についての具体的内容（80〜140文字）",\n' +
         '  "autonomyRank": "良好（良）",\n' +
-        '  "autonomyText": "自律性・自己管理についての具体的内容",\n' +
+        '  "autonomyText": "自律性・自己管理についての具体的内容（80〜140文字）",\n' +
         '  "commRank": "順調（良）",\n' +
-        '  "commText": "コミュニケーション・環境適応についての具体的内容",\n' +
+        '  "commText": "コミュニケーション・環境適応についての具体的内容（80〜140文字）",\n' +
         '  "summary": "本日の体験利用の総括（200文字程度）",\n' +
         '  "futurePlan": "今後の支援・ステップアップの方向性提案（1. ..., 2. ..., 3. ...）"\n' +
-        '}';
-
-      var url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=' + encodeURIComponent(apiKey);
-      var res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json' }
-        })
+        '}\n' +
+        '※各Rankは必ず「非常に良好（優）」「良好（良）」「順調（良）」「課題あり」のいずれかを使用してください。';
+      var ranks = ['非常に良好（優）', '良好（良）', '順調（良）', '課題あり'];
+      var outcome = await _porteAiCallJson('trial_report', prompt, function (parsed) {
+        var problems = [];
+        if (!parsed || typeof parsed !== 'object') return ['JSONとして読み取れませんでした'];
+        [['accuracyRank', 'accuracyText'], ['speedRank', 'speedText'],
+         ['autonomyRank', 'autonomyText'], ['commRank', 'commText']].forEach(function (pair) {
+          if (ranks.indexOf(String(parsed[pair[0]] || '').trim()) < 0) problems.push('「' + pair[0] + '」が指定の4種にありません');
+          if (!String(parsed[pair[1]] || '').trim()) problems.push('「' + pair[1] + '」が空です');
+        });
+        if (!String(parsed.summary || '').trim()) problems.push('「summary」が空です');
+        if (!String(parsed.futurePlan || '').trim()) problems.push('「futurePlan」が空です');
+        return problems;
       });
-
-      if (!res.ok) {
-        throw new Error('Gemini API Error: HTTP ' + res.status);
-      }
-
-      var data = await res.json();
-      var text = data.candidates[0].content.parts[0].text;
-      return JSON.parse(text);
+      if (outcome.ok) outcome.parsed = _porteAiRestoreName(outcome.parsed, name === 'ご利用者' ? '' : name);
+      return outcome;
     }
 
     function _generateReportWithLocalAI(name, type, rows) {
@@ -20265,20 +20382,7 @@
           '<div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="bp" onclick="openStaffRoleModal()" style="font-size:12px">＋ 追加</button></div>' +
           '<p style="font-size:11px;color:var(--sub);margin-bottom:8px">スタッフ登録・編集画面の「役職」プルダウンに表示する選択肢を追加・編集・並び替えできます。<br><span style="color:#888">※「管理者」「サービス管理責任者」は管理者権限の判定に使用されます。</span></p>' +
           '<table><thead><tr><th style="width:76px">順序</th><th>役職名</th><th style="width:130px">操作</th></tr></thead><tbody id="sr-tb"></tbody></table>', false) + '<div id="sr-modal"></div>' : '') +
-        (admin ? settingsSection('s-gps', '📍', 'GPS打刻エリア制限設定（個人マイページ用）', gpsHtml, false) : '') +
-        (admin ? settingsSection('s-ai-key', '🤖', 'AI機能・Gemini APIキー設定',
-          '<p style="font-size:11px;color:var(--sub);margin-bottom:12px;line-height:1.5">' +
-          '体験利用報告書などのAI自動文章生成で使用するGoogle Gemini APIキーを設定します。<br>' +
-          '※APIキーが未設定の場合でも、組み込みのスマートAIエンジンが自動使用されます。' +
-          '</p>' +
-          '<div class="field" style="max-width:460px;margin-bottom:10px">' +
-          '<label style="font-weight:600">Google Gemini API Key</label>' +
-          '<input type="password" id="s-gemini-key" value="' + esc(localStorage.getItem('porte_gemini_api_key') || '') + '" placeholder="AIzaSy..." style="width:100%;font-family:monospace">' +
-          '</div>' +
-          '<div style="display:flex;gap:8px;align-items:center">' +
-          '<button class="bp" onclick="saveGeminiApiKeyInSettings()">APIキーを保存</button>' +
-          '<button class="bg" onclick="clearGeminiApiKeyInSettings()">消去</button>' +
-          '</div>', false) : '');
+        (admin ? settingsSection('s-gps', '📍', 'GPS打刻エリア制限設定（個人マイページ用）', gpsHtml, false) : '');
 
       // 作業種別テーブル
       if (document.getElementById('wt-tb')) {
@@ -20381,25 +20485,6 @@
         renderStaffRoleTable();
       } catch (e) { await cAlert('削除に失敗しました: ' + e); }
       finally { unlockUI(); }
-    }
-
-    function saveGeminiApiKeyInSettings() {
-      var keyEl = document.getElementById('s-gemini-key');
-      if (!keyEl) return;
-      var key = keyEl.value.trim();
-      localStorage.setItem('porte_gemini_api_key', key);
-      if (key) {
-        alert('✨ Gemini APIキーを保存しました。AI自動生成時にGemini Live APIを使用します。');
-      } else {
-        alert('APIキーを空にして保存しました。組み込みスマートAIエンジンを使用します。');
-      }
-    }
-
-    function clearGeminiApiKeyInSettings() {
-      var keyEl = document.getElementById('s-gemini-key');
-      if (keyEl) keyEl.value = '';
-      localStorage.removeItem('porte_gemini_api_key');
-      alert('Gemini APIキーを消去しました。組み込みスマートAIエンジンを使用します。');
     }
 
     // ─── 開所日カレンダー ───
