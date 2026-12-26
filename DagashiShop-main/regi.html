@@ -750,7 +750,7 @@
         }
 
         .cart-row {
-            display: flex; align-items: center; gap: 5px;
+            display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
             background: white; border-radius: 10px;
             padding: 8px 11px; margin-bottom: 5px;
             animation: popIn 0.18s ease;
@@ -759,19 +759,33 @@
         .cart-row.discount-row { background:#fdf6e3; border:1.5px solid var(--mustard); }
         .cart-row.free-row     { background:#fdf0e0; border:1.5px solid var(--coral); }
         .cart-row-emoji { font-size: 1.3rem; flex-shrink: 0; }
-        .cart-row-name  { font-size: 1rem; font-weight: 700; color: var(--brown); flex: 1; }
+        .cart-row-name  { font-size: 1rem; font-weight: 700; color: var(--brown); flex: 1; min-width: 0; overflow-wrap: anywhere; }
         .cart-row-ctrl  { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-        .cart-row-qty   { font-size: 1rem; font-weight: 800; min-width: 32px; text-align: center; }
+        .cart-row-qty   { font-size: 1.1rem; font-weight: 800; min-width: 40px; text-align: center; }
         .cart-row-sub   { font-size: 1rem; font-weight: 800; color: var(--coral); min-width: 52px; text-align: right; flex-shrink: 0; }
         .qty-btn {
             background: var(--light); border: 1.5px solid #e0d8cc;
-            border-radius: 6px; width: 30px; height: 30px;
-            font-size: 1.1rem; font-weight: 800; cursor: pointer;
+            border-radius: 8px; width: 42px; height: 42px;
+            font-size: 1.25rem; font-weight: 800; cursor: pointer;
+            touch-action: manipulation;
             font-family: 'M PLUS Rounded 1c', sans-serif;
             display: flex; align-items: center; justify-content: center;
             color: var(--brown);
         }
         .qty-btn:active { background: #e0d8cc; }
+        /* 個数をまとめて増減する大きなボタン（通常商品の行だけ） */
+        .cart-row-bulk {
+            flex-basis: 100%;
+            display: flex; gap: 6px; margin-top: 4px;
+        }
+        .qty-bulk-btn {
+            flex: 1; width: auto; min-height: 50px; height: 50px;
+            border-radius: 10px; font-size: 1.1rem;
+        }
+        .qty-bulk-btn.qty-bulk-add {
+            background: var(--sage); border-color: var(--sage); color: #fff;
+        }
+        .qty-bulk-btn.qty-bulk-add:active { background: var(--coral); border-color: var(--coral); }
 
         @keyframes popIn {
             from { transform: scale(0.7); opacity: 0; }
@@ -2533,7 +2547,9 @@ function addCartBreakButton(e) {
     triggerCartBreak();
 }
 
-function updateDisplay() {
+function updateDisplay(keepScroll) {
+    var _cartWrapBefore = document.querySelector('.cart-section');
+    var _scrollBefore = _cartWrapBefore ? _cartWrapBefore.scrollTop : 0;
     const wrap = document.getElementById('cart-items-wrap');
     wrap.innerHTML = '';
     const validCart = cart.filter(item => !item.isBreak);
@@ -2630,6 +2646,22 @@ function updateDisplay() {
                 ctrl.appendChild(decBtn);
                 ctrl.appendChild(qtySpan);
                 ctrl.appendChild(incBtn);
+                // 通常商品だけ、個数をまとめて増減できる大きなボタンを付ける
+                // （割引・当たり無料は誤操作防止のため付けない）
+                if (!entry.isDiscount && !entry.isFree && entry.price > 0) {
+                    const bulk = document.createElement('div');
+                    bulk.className = 'cart-row-bulk';
+                    [-10, -5, 5, 10].forEach(function(delta) {
+                        const b = document.createElement('button');
+                        b.type = 'button';
+                        b.className = 'qty-btn qty-bulk-btn' + (delta > 0 ? ' qty-bulk-add' : '');
+                        b.textContent = (delta > 0 ? '＋' : '－') + Math.abs(delta);
+                        b.setAttribute('aria-label', entry.label + 'を' + Math.abs(delta) + '個' + (delta > 0 ? '増やす' : '減らす'));
+                        bindFastTap(b, () => changeGroupQty(gIdx, delta));
+                        bulk.appendChild(b);
+                    });
+                    row.appendChild(bulk);
+                }
                 wrap.appendChild(row);
             }
         });
@@ -2642,27 +2674,37 @@ function updateDisplay() {
     el.classList.add('bump');
     document.getElementById('item-count').textContent = validCart.length > 0 ? `${validCart.length}点` : '';
 
-    // 新しく追加した商品が見えるよう一番下にスクロール
+    // 新しく追加した商品が見えるよう一番下にスクロール（個数変更時は位置を保つ）
     var cartWrap = document.querySelector('.cart-section');
-    if (cartWrap) cartWrap.scrollTop = cartWrap.scrollHeight;
+    if (cartWrap) cartWrap.scrollTop = keepScroll ? _scrollBefore : cartWrap.scrollHeight;
 }
-function decrementGroup(gid) {
+// 個数をまとめて増減する。カートは1個=1要素のままなので、
+// 合計・在庫・会計保存の既存ロジックはそのまま使える。
+// 減らす場合は今の個数まで（0個で行が消えるのは従来通り）。
+// 増やす上限は1商品999個まで（誤操作で際限なく増えないため）。
+function changeGroupQty(gid, delta) {
     const groups = window._cartGroups;
-    if (!groups || !groups[gid]) return;
+    if (!groups || !groups[gid] || !delta) return;
     const g = groups[gid];
-    const lastIdx = g.indices[g.indices.length - 1];
-    cart.splice(lastIdx, 1);
-    updateDisplay();
+    if (delta > 0) {
+        const addCount = Math.min(delta, 999 - g.qty);
+        if (addCount <= 0) { showRegiToast('これ以上増やせません（最大999個）'); return; }
+        const lastIdx = g.indices[g.indices.length - 1];
+        const src = cart[lastIdx];
+        if (!src) return;
+        const copies = [];
+        for (let i = 0; i < addCount; i++) copies.push({...src});
+        cart.splice(lastIdx + 1, 0, ...copies);
+    } else {
+        const removeCount = Math.min(-delta, g.qty);
+        // 後ろの要素から消す（区切り行や他の商品に影響しない）
+        const targets = g.indices.slice(-removeCount).sort((a, b) => b - a);
+        targets.forEach(idx => cart.splice(idx, 1));
+    }
+    updateDisplay(true);
 }
-function incrementGroup(gid) {
-    const groups = window._cartGroups;
-    if (!groups || !groups[gid]) return;
-    const g = groups[gid];
-    const lastIdx = g.indices[g.indices.length - 1];
-    const src = cart[lastIdx];
-    if (src) cart.splice(lastIdx + 1, 0, {...src});
-    updateDisplay();
-}
+function decrementGroup(gid) { changeGroupQty(gid, -1); }
+function incrementGroup(gid) { changeGroupQty(gid, 1); }
 function clearCart() { cancelAtariMode(); cart = []; updateDisplay(); }
 
 // ═══ お会計モーダル（テンキー） ═══════════════════
