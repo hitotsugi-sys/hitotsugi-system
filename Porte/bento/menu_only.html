@@ -541,6 +541,17 @@
       { id: 'b30', name: '牛肉きのこの甘辛炒め弁当', category: '牛肉', icon: '🐂', stock: 0, desc: 'たっぷりのきのこ風味と牛肉の甘辛和風炒め。' }
     ];
 
+
+    function escHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+    function escJsAttr(v){return escHtml(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'"));}
+    function isAbsentStatus(status){const x=String(status||'');return ['欠席','通院','体調不良','公休','調整休','欠勤','お休み','キャンセル','利用曜日外'].includes(x)||x.includes('欠')||x.includes('休')||x.includes('通院')||x.includes('体調')||x.includes('利用曜日外');}
+    function isUserAbsent(u){return !!u&&isAbsentStatus(u.status);}
+    function applyAbsentFinal(users){(users||[]).forEach(u=>{if(isUserAbsent(u)){u.wantsBento=false;u.bentoCount=0;u.selectedBentoIds=[];u.selectedBentoId='';u.selectionDate='';}});return users;}
+    function getBentoPrice(item){const p=item?parseInt(item.price,10):NaN;return p>0?p:500;}
+    let _bentoSyncBase={};
+    function mergeOrderHistory(remoteHist,localHist){const merged=[...(remoteHist||[])];const keys=new Set(merged.map(o=>o.id||`${o.dateKey}_${o.userId}_${o.bentoId}_${o.slotIndex||0}`));(localHist||[]).forEach(o=>{const k=o.id||`${o.dateKey}_${o.userId}_${o.bentoId}_${o.slotIndex||0}`;if(!keys.has(k)){keys.add(k);merged.push(o);}});return merged;}
+    function mergeBentoMaster(remote,local,baseArr){if(!Array.isArray(remote)||!remote.length)return local;if(!Array.isArray(local)||!local.length)return remote;const baseMap={},localMap={};(baseArr||[]).forEach(b=>{if(b&&b.id)baseMap[b.id]=b;});local.forEach(b=>{if(b&&b.id)localMap[b.id]=b;});const merged=remote.map(rb=>{const lb=localMap[rb.id];if(!lb)return rb;const bb=baseMap[rb.id];const out=Object.assign({},rb);['name','category','icon','desc','price','isHidden'].forEach(k=>{if(!bb||JSON.stringify(lb[k])!==JSON.stringify(bb[k]))out[k]=lb[k];});const lotMap={},baseLots={};(rb.lots||[]).forEach(l=>{lotMap[l.id||(l.type+'_'+l.expDate)]=Object.assign({},l);});((bb&&bb.lots)||[]).forEach(l=>{baseLots[l.id||(l.type+'_'+l.expDate)]=l;});(lb.lots||[]).forEach(l=>{const k=l.id||(l.type+'_'+l.expDate),bl=baseLots[k];if(lotMap[k]){lotMap[k].qty=Math.max(0,(parseInt(lotMap[k].qty,10)||0)+(parseInt(l.qty,10)||0)-(bl?(parseInt(bl.qty,10)||0):0));if(!bl||l.expDate!==bl.expDate)lotMap[k].expDate=l.expDate;}else if(!bl)lotMap[k]=Object.assign({},l);});Object.keys(baseLots).forEach(k=>{const inLocal=(lb.lots||[]).some(l=>(l.id||(l.type+'_'+l.expDate))===k);if(!inLocal&&lotMap[k]&&(parseInt(lotMap[k].qty,10)||0)===(parseInt(baseLots[k].qty,10)||0))delete lotMap[k];});out.lots=Object.values(lotMap).filter(l=>(parseInt(l.qty,10)||0)>0);recalculateBentoTotalStock(out);return out;});local.forEach(lb=>{if(lb&&lb.id&&!merged.some(b=>b.id===lb.id)&&!baseMap[lb.id])merged.push(lb);});return merged;}
+
     let bentoMaster = [];
     let todaysMenuIds = [];
     let porteUsers = [];
@@ -552,6 +563,8 @@
       renderClientView();
 
       // LocalStorage変更のリアルタイム検知
+      const _loadedDateKey = getTodayKey();
+      setInterval(() => { if (getTodayKey() !== _loadedDateKey) location.reload(); }, 30000);
       window.addEventListener('storage', () => {
         loadClientData();
         renderClientView();
@@ -691,20 +704,35 @@
       try {
         const SB = await getAuthenticatedSupabaseClient();
         if (!SB) throw new Error('接続を確認してください');
-        const checkRes = await SB.from('設定').select('key').eq('key', keyName);
+        const checkRes = await SB.from('設定').select('key,value').eq('key', keyName);
         if (checkRes.error) throw checkRes.error;
-        let res;
-        if (checkRes.data && checkRes.data.length > 0) {
-          res = await SB.from('設定').update({ value: jsonValueStr }).eq('key', keyName).select();
-        } else {
-          res = await SB.from('設定').insert({ key: keyName, value: jsonValueStr }).select();
+        let valueToSave = jsonValueStr;
+        const remoteValue = (checkRes.data && checkRes.data.length > 0) ? checkRes.data[checkRes.data.length - 1].value : null;
+        const baseValue = _bentoSyncBase[keyName];
+        if (remoteValue && baseValue !== undefined && remoteValue !== baseValue && remoteValue !== jsonValueStr) {
+          try {
+            const remote = JSON.parse(remoteValue), local = JSON.parse(jsonValueStr), baseParsed = baseValue ? JSON.parse(baseValue) : null;
+            let merged = null;
+            if (keyName === 'bento_daily_orders') merged = mergeDailyOrders(remote, local);
+            else if (keyName === 'bento_order_history') merged = mergeOrderHistory(remote, local);
+            else if (keyName === 'bento_porte_users') merged = applyAbsentFinal(mergePorteUsers(remote, local));
+            else if (keyName === 'bento_master') merged = mergeBentoMaster(remote, local, baseParsed);
+            if (merged !== null) {
+              valueToSave = JSON.stringify(merged);
+              localStorage.setItem(keyName, valueToSave);
+              if (keyName === 'bento_porte_users') porteUsers = merged;
+              if (keyName === 'bento_master') { bentoMaster = merged; bentoMaster.forEach(b => ensureBentoLots(b)); }
+            }
+          } catch(e) { console.warn('bento merge before save:', e); }
         }
+        let res;
+        if (checkRes.data && checkRes.data.length > 0) res = await SB.from('設定').update({ value: valueToSave }).eq('key', keyName).select();
+        else res = await SB.from('設定').insert({ key: keyName, value: valueToSave }).select();
         if (res.error) throw res.error;
         if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
-      } catch(e) {
-        notifyBentoSaveFailure(e);
-        throw e;
-      }
+        _bentoSyncBase[keyName] = valueToSave;
+        return valueToSave;
+      } catch(e) { notifyBentoSaveFailure(e); throw e; }
     }
 
     async function saveMasterToSupabase() {
@@ -745,7 +773,7 @@
       const currentOrders = [];
       porteUsers.forEach(u => {
         normalizeUserData(u);
-        if (u.wantsBento !== false && Array.isArray(u.selectedBentoIds)) {
+        if (!isUserAbsent(u) && u.wantsBento !== false && Array.isArray(u.selectedBentoIds)) {
           u.selectedBentoIds.forEach((bId, idx) => {
             if (bId) {
               const b = bentoMaster.find(item => item.id === bId);
@@ -756,28 +784,20 @@
                 slotName: u.bentoCount > 1 ? `${idx + 1}食目` : '1食目',
                 bentoId: bId,
                 bentoName: b ? b.name : '不明なお弁当',
-                category: b ? b.category : ''
+                category: b ? b.category : '',
+                price: getBentoPrice(b)
               });
             }
           });
         }
       });
 
-      const existingConfirmedAt = (dailyOrders[todayKey] && dailyOrders[todayKey].confirmedAt) ? dailyOrders[todayKey].confirmedAt : new Date().toLocaleString('ja-JP');
-
-      if (currentOrders.length > 0) {
-        dailyOrders[todayKey] = {
-          status: 'CONFIRMED',
-          confirmedAt: existingConfirmedAt,
-          orders: currentOrders
-        };
-      } else {
-        dailyOrders[todayKey] = {
-          status: 'DRAFT',
-          confirmedAt: null,
-          orders: []
-        };
-      }
+      const _prev = dailyOrders[todayKey] || {};
+      const _prevOrders = Array.isArray(_prev.orders) ? _prev.orders : [];
+      const _curKeys = new Set(currentOrders.map(o => `${o.userId || o.userName}_${o.slotIndex || 0}`));
+      const _deletedKeys = Array.from(new Set([].concat(_prev.deletedKeys || [], _prevOrders.filter(o => !_curKeys.has(`${o.userId || o.userName}_${o.slotIndex || 0}`)).map(o => `${o.userId || o.userName}_${o.slotIndex || 0}`)))).filter(k => !_curKeys.has(k));
+      const _confirmed = _prev.status === 'CONFIRMED' && currentOrders.length > 0;
+      dailyOrders[todayKey] = { status: _confirmed ? 'CONFIRMED' : 'DRAFT', confirmedAt: _confirmed ? _prev.confirmedAt : null, orders: currentOrders, deletedKeys: _deletedKeys };
 
       await saveDailyOrdersToSupabase(dailyOrders);
 
@@ -792,6 +812,7 @@
           orderHistory[existingIndex].bentoId = o.bentoId;
           orderHistory[existingIndex].bentoName = o.bentoName;
           orderHistory[existingIndex].category = o.category;
+          orderHistory[existingIndex].price = o.price;
         } else {
           orderHistory.unshift({
             id: 'ord_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
@@ -803,7 +824,8 @@
             slotName: o.slotName,
             bentoId: o.bentoId,
             bentoName: o.bentoName,
-            category: o.category
+            category: o.category,
+            price: o.price
           });
         }
       });
@@ -814,97 +836,43 @@
     function mergeDailyOrders(remoteOrders, localOrders) {
       const merged = Object.assign({}, remoteOrders || {});
       if (!localOrders || typeof localOrders !== 'object') return merged;
-
       Object.keys(localOrders).forEach(dateKey => {
-        const localRecord = localOrders[dateKey];
-        const remoteRecord = merged[dateKey];
-
-        if (!remoteRecord) {
-          merged[dateKey] = localRecord;
-        } else {
-          if (remoteRecord.status === 'CONFIRMED' && localRecord.status !== 'CONFIRMED') {
-            // Prefer remote confirmed record
-          } else if (localRecord.status === 'CONFIRMED' && remoteRecord.status !== 'CONFIRMED') {
-            merged[dateKey] = localRecord;
-          } else {
-            const remoteList = Array.isArray(remoteRecord.orders) ? remoteRecord.orders : [];
-            const localList = Array.isArray(localRecord.orders) ? localRecord.orders : [];
-            const orderMap = {};
-
-            remoteList.forEach(o => {
-              if (!o) return;
-              const k = `${o.userId || o.userName}_${o.slotIndex || 0}`;
-              orderMap[k] = o;
-            });
-            localList.forEach(o => {
-              if (!o) return;
-              const k = `${o.userId || o.userName}_${o.slotIndex || 0}`;
-              if (!orderMap[k]) orderMap[k] = o;
-            });
-
-            merged[dateKey] = {
-              status: (remoteRecord.status === 'CONFIRMED' || localRecord.status === 'CONFIRMED') ? 'CONFIRMED' : 'DRAFT',
-              confirmedAt: remoteRecord.confirmedAt || localRecord.confirmedAt,
-              orders: Object.values(orderMap)
-            };
-          }
-        }
+        const localRecord = localOrders[dateKey], remoteRecord = merged[dateKey];
+        if (!remoteRecord) { merged[dateKey] = localRecord; return; }
+        const deleted = new Set([].concat(remoteRecord.deletedKeys || [], localRecord.deletedKeys || []));
+        const orderMap = {};
+        (Array.isArray(remoteRecord.orders) ? remoteRecord.orders : []).forEach(o => { if (!o) return; const k = `${o.userId || o.userName}_${o.slotIndex || 0}`; if (!deleted.has(k)) orderMap[k] = o; });
+        (Array.isArray(localRecord.orders) ? localRecord.orders : []).forEach(o => { if (!o) return; const k = `${o.userId || o.userName}_${o.slotIndex || 0}`; if (!deleted.has(k)) orderMap[k] = o; });
+        const orders = Object.values(orderMap);
+        const confirmed = orders.length > 0 && (remoteRecord.status === 'CONFIRMED' || localRecord.status === 'CONFIRMED');
+        merged[dateKey] = { status: confirmed ? 'CONFIRMED' : 'DRAFT', confirmedAt: confirmed ? (localRecord.confirmedAt || remoteRecord.confirmedAt) : null, orders, deletedKeys: Array.from(deleted).filter(k => !orderMap[k]) };
       });
       return merged;
     }
 
     function mergePorteUsers(remoteUsers, localUsers) {
-      if (!Array.isArray(remoteUsers) || remoteUsers.length === 0) return localUsers || [];
-      if (!Array.isArray(localUsers) || localUsers.length === 0) return remoteUsers;
-
-      const localMap = {};
-      localUsers.forEach(u => {
-        if (u && (u.id || u.name)) {
-          const key = String(u.id || u.name).trim();
-          localMap[key] = u;
-        }
-      });
-
+      if (!Array.isArray(remoteUsers) || remoteUsers.length === 0) return applyAbsentFinal(localUsers || []);
+      if (!Array.isArray(localUsers) || localUsers.length === 0) return applyAbsentFinal(remoteUsers);
       const todayKey = getTodayKey();
+      const localMap = {};
+      localUsers.forEach(u => { if (u && (u.id || u.name)) localMap[String(u.id || u.name).trim()] = u; });
       const merged = remoteUsers.map(ru => {
         if (!ru) return ru;
-        const key = String(ru.id || ru.name || '').trim();
-        const lu = localMap[key];
+        const lu = localMap[String(ru.id || ru.name || '').trim()];
         if (!lu) return ru;
-
         const res = Object.assign({}, lu, ru);
-        
-        const isLuToday = lu.selectionDate === todayKey;
-        const isRuToday = ru.selectionDate === todayKey;
-
-        const luIds = (isLuToday && Array.isArray(lu.selectedBentoIds)) ? lu.selectedBentoIds : ((isLuToday && lu.selectedBentoId) ? [lu.selectedBentoId] : []);
-        const ruIds = (isRuToday && Array.isArray(ru.selectedBentoIds)) ? ru.selectedBentoIds : ((isRuToday && ru.selectedBentoId) ? [ru.selectedBentoId] : []);
-        const maxLen = Math.max(luIds.length, ruIds.length, res.bentoCount || 1);
+        if (isUserAbsent(res)) return res;
+        const luIds = (lu.selectionDate === todayKey && Array.isArray(lu.selectedBentoIds)) ? lu.selectedBentoIds : ((lu.selectionDate === todayKey && lu.selectedBentoId) ? [lu.selectedBentoId] : []);
+        const ruIds = (ru.selectionDate === todayKey && Array.isArray(ru.selectedBentoIds)) ? ru.selectedBentoIds : ((ru.selectionDate === todayKey && ru.selectedBentoId) ? [ru.selectedBentoId] : []);
+        const maxLen = Math.max(luIds.length, ruIds.length, res.bentoCount || 0);
         const mergedIds = [];
-        for (let i = 0; i < maxLen; i++) {
-          const rVal = (ruIds[i] !== undefined && ruIds[i] !== null) ? ruIds[i] : '';
-          const lVal = (luIds[i] !== undefined && luIds[i] !== null) ? luIds[i] : '';
-          mergedIds[i] = rVal || lVal;
-        }
+        for (let i = 0; i < maxLen; i++) mergedIds[i] = ruIds[i] || luIds[i] || '';
         res.selectedBentoIds = mergedIds;
         res.selectedBentoId = mergedIds[0] || '';
-        if (mergedIds.some(Boolean)) {
-          res.wantsBento = true;
-          res.selectionDate = todayKey;
-        }
+        if (mergedIds.some(Boolean)) { res.wantsBento = true; res.selectionDate = todayKey; if (!res.bentoCount) res.bentoCount = mergedIds.filter(Boolean).length; }
         return res;
       });
-
-      localUsers.forEach(lu => {
-        if (lu && (lu.id || lu.name)) {
-          const key = String(lu.id || lu.name).trim();
-          if (!merged.some(ru => String(ru.id || ru.name || '').trim() === key)) {
-            merged.push(lu);
-          }
-        }
-      });
-
-      return merged;
+      return applyAbsentFinal(merged);
     }
 
     function cleanupAutoAttOrders(dailyOrdersObj) {
@@ -950,21 +918,7 @@
           (ord.userId && String(item.id).trim() === String(ord.userId).trim()) ||
           (ord.userName && String(item.name).trim() === String(ord.userName).trim())
         );
-        const isUserAbsent = u && (
-          u.status === '欠席' || 
-          u.status === '通院' || 
-          u.status === '体調不良' || 
-          u.status === '公休' || 
-          u.status === '調整休' || 
-          u.status === '欠勤' || 
-          u.status === 'お休み' || 
-          u.status === 'キャンセル' ||
-          String(u.status || '').includes('欠') ||
-          String(u.status || '').includes('休') ||
-          String(u.status || '').includes('通院') ||
-          String(u.status || '').includes('体調')
-        );
-        if (u && !isUserAbsent) {
+        if (u && !isUserAbsent(u)) {
           normalizeUserData(u);
           u.wantsBento = true;
           u.selectionDate = todayKey;
@@ -979,20 +933,21 @@
           }
         }
       });
-      return usersArray;
+      return applyAbsentFinal(usersArray);
     }
 
     async function syncFromSupabase() {
       try {
         const SB = await getAuthenticatedSupabaseClient();
         if (!SB) return;
-        const keysToFetch = ['bento_master', 'bento_todays_menu', 'bento_order_history', 'bento_daily_orders', 'bento_porte_users', 'bento_porte_users_date'];
+        const keysToFetch = ['bento_master', 'bento_todays_menu', 'bento_todays_menu_date', 'bento_order_history', 'bento_daily_orders', 'bento_porte_users', 'bento_porte_users_date'];
         const settingsRes = await SB.from('設定').select('*').in('key', keysToFetch);
         if (settingsRes.data && settingsRes.data.length > 0) {
           const latestByKey = {};
           settingsRes.data.forEach(item => {
             if (item.key && item.value) {
               latestByKey[item.key] = item.value;
+              _bentoSyncBase[item.key] = item.value;
             }
           });
           if (latestByKey['bento_master']) {
@@ -1005,10 +960,13 @@
               }
             } catch(e) {}
           }
-          if (latestByKey['bento_todays_menu']) {
+          if (latestByKey['bento_todays_menu_date'] && latestByKey['bento_todays_menu_date'] !== getTodayKey()) {
+            todaysMenuIds = [];
+            localStorage.removeItem('bento_todays_menu');
+          } else if (latestByKey['bento_todays_menu']) {
             try {
               const parsed = JSON.parse(latestByKey['bento_todays_menu']);
-              if (Array.isArray(parsed) && parsed.length >= 5) {
+              if (Array.isArray(parsed) && parsed.length >= 1) {
                 todaysMenuIds = parsed;
                 localStorage.setItem('bento_todays_menu', JSON.stringify(todaysMenuIds));
               }
@@ -1051,7 +1009,7 @@
                     u.selectionDate = '';
                   });
                 }
-                porteUsers = mergePorteUsers(parsed, porteUsers);
+                porteUsers = applyAbsentFinal(mergePorteUsers(parsed, porteUsers));
                 if (isBentoSameDay) {
                   applyDailyOrdersToPorteUsers(currentDailyOrders, porteUsers);
                 }
@@ -1074,11 +1032,13 @@
       }
       bentoMaster.forEach(b => ensureBentoLots(b));
 
+      const _md = localStorage.getItem('bento_todays_menu_date');
+      if (_md && _md !== getTodayKey()) localStorage.removeItem('bento_todays_menu');
       const savedTodays = localStorage.getItem('bento_todays_menu');
       if (savedTodays) {
-        try { todaysMenuIds = JSON.parse(savedTodays); } catch(e) { todaysMenuIds = bentoMaster.slice(0, 5).map(b => b.id); }
+        try { todaysMenuIds = JSON.parse(savedTodays); } catch(e) { todaysMenuIds = []; }
       } else {
-        todaysMenuIds = bentoMaster.slice(0, 5).map(b => b.id);
+        todaysMenuIds = [];
       }
 
       const savedUsers = localStorage.getItem('bento_porte_users');
@@ -1093,19 +1053,12 @@
       localDailyOrders = cleanupAutoAttOrders(localDailyOrders);
       localStorage.setItem('bento_daily_orders', JSON.stringify(localDailyOrders));
       applyDailyOrdersToPorteUsers(localDailyOrders, porteUsers);
+      applyAbsentFinal(porteUsers);
 
       syncFromSupabase();
     }
 
-    function getFallbackUsers() {
-      return [
-        { id: 'P001', name: '岡村 芽衣', kana: 'オカムラ メイ', wantsBento: true, selectedBentoId: '' },
-        { id: 'P002', name: '高島 直樹', kana: 'タカシマ ナオキ', wantsBento: false, selectedBentoId: '' },
-        { id: 'P003', name: '佐藤 花子', kana: 'サトウ ハナコ', wantsBento: true, selectedBentoId: '' },
-        { id: 'P004', name: '鈴木 一郎', kana: 'スズキ イチロウ', wantsBento: true, selectedBentoId: '' },
-        { id: 'P005', name: '高橋 恵子', kana: 'タカハシ ケイコ', wantsBento: true, selectedBentoId: '' }
-      ];
-    }
+    function getFallbackUsers() { return []; }
 
     function autoReplaceSoldOutMenu() {
       // ご利用者様注文画面では第1案〜第5案のカード位置を自動入替・変動させない
@@ -1127,6 +1080,7 @@
 
     function normalizeUserData(u) {
       if (!u) return;
+      if (isUserAbsent(u)) { u.wantsBento = false; u.bentoCount = 0; u.selectedBentoIds = []; u.selectedBentoId = ''; u.selectionDate = ''; return; }
       if ((Array.isArray(u.selectedBentoIds) && u.selectedBentoIds.some(Boolean)) || u.selectedBentoId) {
         u.wantsBento = true;
       }
@@ -1199,12 +1153,12 @@
         Object.values(userPillsMap).forEach(entry => {
           const u = entry.user;
           if (entry.count > 1) {
-            usersHtml += `<span class="user-pill">👤 ${u.name} 様 ×${entry.count}</span>`;
+            usersHtml += `<span class="user-pill">👤 ${escHtml(u.name)} 様 ×${entry.count}</span>`;
           } else if (u.bentoCount > 1) {
             const slotName = (entry.slots[0] + 1) + '食目';
-            usersHtml += `<span class="user-pill">👤 ${u.name} 様 (${slotName})</span>`;
+            usersHtml += `<span class="user-pill">👤 ${escHtml(u.name)} 様 (${slotName})</span>`;
           } else {
-            usersHtml += `<span class="user-pill">👤 ${u.name} 様</span>`;
+            usersHtml += `<span class="user-pill">👤 ${escHtml(u.name)} 様</span>`;
           }
         });
 
@@ -1212,15 +1166,15 @@
         card.className = `menu-card ${isSoldOut ? 'sold-out' : ''}`;
         card.innerHTML = `
           <span class="card-num-badge">第 ${index + 1} 案</span>
-          <span class="card-cat-badge">${item.category}</span>
-          <h2 class="bento-title"><span class="bento-title-icon">${item.icon}</span> ${item.name}</h2>
-          <p class="bento-desc">${item.desc || ''}</p>
+          <span class="card-cat-badge">${escHtml(item.category)}</span>
+          <h2 class="bento-title"><span class="bento-title-icon">${escHtml(item.icon)}</span> ${escHtml(item.name)}</h2>
+          <p class="bento-desc">${escHtml(item.desc || '')}</p>
 
           <div class="selected-users-list">
             ${usersHtml || '<span style="font-size:0.8rem; color:#adb5bd;">まだ選ばれていません</span>'}
           </div>
 
-          <button class="btn-choose" ${isSoldOut ? 'disabled' : ''} onclick="onChooseBento('${item.id}')">
+          <button class="btn-choose" ${isSoldOut ? 'disabled' : ''} onclick="onChooseBento('${escJsAttr(item.id)}')">
             ${isSoldOut ? '売り切れ' : 'これにする！ 🎯'}
           </button>
 
@@ -1287,10 +1241,7 @@
         users = porteUsers.filter(u => u.type !== '👔 スタッフ' && !String(u.name).includes('👔'));
       } else {
         // bentoOnly
-        users = porteUsers.filter(u => (u.type !== '👔 スタッフ' && !String(u.name).includes('👔')) && (u.wantsBento !== false || (u.selectedBentoIds && u.selectedBentoIds.some(Boolean)) || u.selectedBentoId));
-        if (users.length === 0) {
-          users = porteUsers.filter(u => u.type !== '👔 スタッフ' && !String(u.name).includes('👔'));
-        }
+        users = porteUsers.filter(u => (u.type !== '👔 スタッフ' && !String(u.name).includes('👔')) && !isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0);
       }
 
       if (users.length === 0) {
@@ -1327,7 +1278,7 @@
 
         btn.innerHTML = `
           <div style="text-align:left; width:100%; display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-weight:800; font-size:1.1rem;">${displayName} ${subText}</span>
+            <span style="font-weight:800; font-size:1.1rem;">${escHtml(displayName)} ${subText}</span>
             ${hasChosenThis ? '<span style="font-size:0.85rem; font-weight:800; color:#2b8a3e; background:#d3f9d8; padding:3px 10px; border-radius:10px;">✅ 選択中</span>' : (orderedCount > 0 ? `<span style="font-size:0.85rem; opacity:0.8;">(${orderedCount}/${targetCount}食済)</span>` : '')}
           </div>
         `;
@@ -1337,6 +1288,15 @@
     }
 
     function selectUserOrder(userId) {
+      try {
+        const _d = JSON.parse(localStorage.getItem('bento_daily_orders')) || {};
+        const _rec = _d[getTodayKey()];
+        if (_rec && _rec.status === 'CONFIRMED' && Array.isArray(_rec.orders) && _rec.orders.length > 0) {
+          document.getElementById('successMsg').textContent = '本日の注文は確定済みです。職員に知らせてください';
+          const _t = document.getElementById('successToast'); _t.classList.add('show'); setTimeout(() => _t.classList.remove('show'), 2500);
+          return;
+        }
+      } catch(e) {}
       let userIndex = porteUsers.findIndex(u => u.id === userId || u.name === userId);
       if (userIndex < 0) {
         const userObj = {
@@ -1356,6 +1316,7 @@
 
       const user = porteUsers[userIndex];
       normalizeUserData(user);
+      if (isUserAbsent(user)) return;
 
       const bento = bentoMaster.find(b => b.id === currentBentoId);
 
@@ -1440,6 +1401,7 @@
 
       user.selectedBentoIds[slotIndex] = newBentoId;
       user.selectedBentoId = user.selectedBentoIds[0] || '';
+      user.selectionDate = user.selectedBentoIds.some(Boolean) ? getTodayKey() : '';
 
       localStorage.setItem('bento_porte_users', JSON.stringify(porteUsers));
       savePorteUsersToSupabase();

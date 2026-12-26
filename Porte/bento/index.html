@@ -41,7 +41,7 @@
       <div class="header-stats">
         <div class="stat-badge date-badge" id="currentDateBadge">2026年8月5日(水)</div>
         <div class="stat-badge user-count-badge">
-          <span>本日のご利用者数:</span>
+          <span>本日のお弁当対象:</span>
           <strong id="headerUserCount">0名</strong>
         </div>
         <div class="stat-badge order-count-badge">
@@ -135,8 +135,12 @@
             <p>本日のご利用者様のご注文登録および過去の注文履歴ログを管理できます。</p>
           </div>
           <div>
-            <div style="background:#e6fcf5; border:1.5px solid #63e6be; color:#0ca678; padding:8px 16px; border-radius:12px; font-weight:800; font-size:0.9rem; display:flex; align-items:center; gap:8px;">
-              <span>🔄 自動保存・全端末同期中</span>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <span id="summaryConfirmStatus" style="font-weight:800; font-size:0.9rem;">✏️ 本日未確定</span>
+              <button type="button" class="btn btn-sm btn-outline" id="confirmOrderBtn" onclick="toggleConfirmDailyOrder()" style="font-weight:800;">🔒 本日の注文を確定</button>
+              <div id="bentoSyncStatusBox" style="background:#e6fcf5; border:1.5px solid #63e6be; padding:8px 16px; border-radius:12px; font-weight:800; font-size:0.9rem; display:flex; align-items:center; gap:8px;">
+                <span id="bentoSyncStatus">🔄 同期状態を確認中…</span>
+              </div>
             </div>
           </div>
         </div>
@@ -365,6 +369,10 @@
             </div>
           </div>
 
+          <div class="form-group" style="margin-top:12px;">
+            <label for="bentoPriceInput" style="font-weight:800;">単価（円）</label>
+            <input type="number" id="bentoPriceInput" min="0" step="10" value="500" style="font-size:1rem; max-width:180px;">
+          </div>
           <div style="display:none;">
             <input type="number" id="bentoStockInput" value="0">
             <input type="text" id="bentoIconInput" value="🍱">

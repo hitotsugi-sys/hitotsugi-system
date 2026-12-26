@@ -30,6 +30,59 @@ function getUserScheduleForDate(user, dateStr) {
   return def;
 }
 
+
+// ─── 共通ヘルパー（エスケープ・欠席判定・単価・同期状態） ───
+function escHtml(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function escJsAttr(v){return escHtml(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'"));}
+function csvCell(v){return '"'+String(v==null?'':v).replace(/"/g,'""')+'"';}
+function isAbsentStatus(status){const s=String(status||'');return ['欠席','通院','体調不良','公休','調整休','欠勤','お休み','キャンセル','利用曜日外'].includes(s)||s.includes('欠')||s.includes('休')||s.includes('通院')||s.includes('体調')||s.includes('利用曜日外');}
+function isUserAbsent(u){return !!u && isAbsentStatus(u.status);}
+function applyAbsentFinal(users){(users||[]).forEach(u=>{if(isUserAbsent(u)){u.wantsBento=false;u.bentoCount=0;u.selectedBentoIds=[];u.selectedBentoId='';u.selectionDate='';}});return users;}
+function todayKeyForMenu(){return getTodayKey();}
+function getBentoPrice(item){const p=item?parseInt(item.price,10):NaN;return (p>0)?p:500;}
+let _bentoSyncBase={};
+let _bentoSyncState='idle';
+function setBentoSyncStatus(state,text){
+  _bentoSyncState=state;
+  const el=document.getElementById('bentoSyncStatus');
+  if(el){el.textContent=text;el.style.color=(state==='error')?'#c92a2a':(state==='saving'||state==='loading')?'#e67700':'#0ca678';}
+  const box=document.getElementById('bentoSyncStatusBox');
+  if(box){box.style.background=(state==='error')?'#fff5f5':(state==='saving'||state==='loading')?'#fff9db':'#e6fcf5';box.style.borderColor=(state==='error')?'#ffa8a8':(state==='saving'||state==='loading')?'#ffe066':'#63e6be';}
+}
+function mergeBentoMaster(remote,local,baseArr){
+  if(!Array.isArray(remote)||!remote.length) return local;
+  if(!Array.isArray(local)||!local.length) return remote;
+  const baseMap={};(baseArr||[]).forEach(b=>{if(b&&b.id)baseMap[b.id]=b;});
+  const localMap={};local.forEach(b=>{if(b&&b.id)localMap[b.id]=b;});
+  const merged=remote.map(rb=>{
+    const lb=localMap[rb.id]; if(!lb) return rb;
+    const bb=baseMap[rb.id];
+    // ローカルで変わっていない項目はリモートを正とし、ロット数量は差分で合算する
+    const out=Object.assign({},rb);
+    ['name','category','icon','desc','price','isHidden'].forEach(k=>{
+      if(!bb||JSON.stringify(lb[k])!==JSON.stringify(bb[k])) out[k]=lb[k];
+    });
+    const lotMap={};
+    (rb.lots||[]).forEach(l=>{lotMap[l.id||(l.type+'_'+l.expDate)]=Object.assign({},l);});
+    const baseLots={};((bb&&bb.lots)||[]).forEach(l=>{baseLots[l.id||(l.type+'_'+l.expDate)]=l;});
+    (lb.lots||[]).forEach(l=>{
+      const k=l.id||(l.type+'_'+l.expDate); const bl=baseLots[k];
+      if(lotMap[k]){const delta=(parseInt(l.qty,10)||0)-(bl?(parseInt(bl.qty,10)||0):0);lotMap[k].qty=Math.max(0,(parseInt(lotMap[k].qty,10)||0)+delta);if(!bl||l.expDate!==bl.expDate)lotMap[k].expDate=l.expDate;}
+      else if(!bl){lotMap[k]=Object.assign({},l);}
+    });
+    // ローカルで削除されたロット（baseにありlocalに無い）は除く。ただしリモートで数量が変わっていたら残す
+    Object.keys(baseLots).forEach(k=>{
+      const inLocal=(lb.lots||[]).some(l=>(l.id||(l.type+'_'+l.expDate))===k);
+      if(!inLocal&&lotMap[k]&&(parseInt(lotMap[k].qty,10)||0)===(parseInt(baseLots[k].qty,10)||0)) delete lotMap[k];
+    });
+    out.lots=Object.values(lotMap).filter(l=>(parseInt(l.qty,10)||0)>0);
+    recalculateBentoTotalStock(out);
+    return out;
+  });
+  local.forEach(lb=>{if(lb&&lb.id&&!merged.some(b=>b.id===lb.id)&&!baseMap[lb.id])merged.push(lb);});
+  return merged;
+}
+
 /**
  * ぽかぽか弁当 Web App - Main Logic (Porte integrated)
  */
@@ -81,6 +134,12 @@ let currentSelectingBentoId = null;
 let isOrderHistoryExpanded = true;
 let showStaffInMatrix = false;
 
+window.undoBulkStock = function() {
+  const bak = localStorage.getItem('bento_master_backup_bulk');
+  if (!bak) { showToast('戻せるバックアップがありません', 'info'); return; }
+  if (!confirm('一律10食にする前の在庫に戻しますか？')) return;
+  try { bentoMaster = JSON.parse(bak); bentoMaster.forEach(b => ensureBentoLots(b)); saveMaster(); renderAll(); showToast('在庫を元に戻しました', 'success'); } catch(e) { showToast('復元に失敗しました', 'warning'); }
+};
 window.toggleStaffInMatrix = function(checked) {
   showStaffInMatrix = !!checked;
   renderMonthlyMatrix();
@@ -124,7 +183,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   
   initSupabaseRealtimeApp();
 
+  const _loadedDateKey = getTodayKey();
+  setInterval(() => {
+    if (getTodayKey() !== _loadedDateKey) { location.reload(); }
+  }, 30000);
   window.addEventListener('focus', () => {
+    if (getTodayKey() !== _loadedDateKey) { location.reload(); return; }
     syncFromSupabase();
   });
   document.addEventListener('visibilitychange', () => {
@@ -178,6 +242,7 @@ function ensureBentoLots(bento) {
 // ユーザーデータの正規化 (複数食スロット: 1食, 2食, 3食... 対応)
 function normalizeUserData(u) {
   if (!u) return;
+  if (isUserAbsent(u)) { u.wantsBento = false; u.bentoCount = 0; u.selectedBentoIds = []; u.selectedBentoId = ''; u.selectionDate = ''; return; }
   if ((Array.isArray(u.selectedBentoIds) && u.selectedBentoIds.some(Boolean)) || u.selectedBentoId) {
     u.wantsBento = true;
   }
@@ -462,15 +527,20 @@ function loadData() {
 
   bentoMaster.forEach(b => ensureBentoLots(b));
 
+  const _menuDate = localStorage.getItem('bento_todays_menu_date');
+  if (_menuDate && _menuDate !== getTodayKey()) {
+    localStorage.removeItem('bento_todays_menu');
+    localStorage.setItem('bento_todays_menu_date', getTodayKey());
+  }
   const savedTodays = localStorage.getItem('bento_todays_menu');
   if (savedTodays) {
     try {
       todaysMenuIds = JSON.parse(savedTodays);
     } catch(e) {
-      todaysMenuIds = bentoMaster.slice(0, 5).map(b => b.id);
+      todaysMenuIds = [];
     }
   } else {
-    todaysMenuIds = bentoMaster.slice(0, 5).map(b => b.id);
+    todaysMenuIds = [];
   }
 
   const savedUsers = localStorage.getItem('bento_porte_users');
@@ -514,7 +584,7 @@ function loadData() {
       const snapshot = [];
       porteUsers.forEach(u => {
         normalizeUserData(u);
-        if (u.wantsBento !== false && u.bentoCount > 0) {
+        if (!isUserAbsent(u) && u.wantsBento !== false && u.bentoCount > 0 && u.selectionDate === lastActiveDate) {
           (u.selectedBentoIds || [u.selectedBentoId]).filter(Boolean).forEach((bId, slotIdx) => {
             const bento = bentoMaster.find(b => b.id === bId);
             snapshot.push({
@@ -527,7 +597,7 @@ function loadData() {
               bentoName: bento ? bento.name : '不明なお弁当',
               bentoIcon: bento ? bento.icon : '🍱',
               category: bento ? bento.category : '',
-              price: 500
+              price: getBentoPrice(bento)
             });
           });
         }
@@ -535,8 +605,8 @@ function loadData() {
 
       if (snapshot.length > 0) {
         dailyOrders[lastActiveDate] = {
-          status: 'CONFIRMED',
-          confirmedAt: `${lastActiveDate} 23:59:59 (日付跨ぎ自動保存)`,
+          status: 'DRAFT',
+          confirmedAt: null,
           orders: snapshot
         };
         saveDailyOrders();
@@ -544,8 +614,8 @@ function loadData() {
         // 注文・受付履歴ログ (orderHistory) にも前日分を追加・保存
         const parts = lastActiveDate.split('-');
         const mStr = (parts.length === 3) ? `${parseInt(parts[1], 10)}/${parseInt(parts[2], 10)} 23:59` : lastActiveDate;
-        orderHistory = orderHistory.filter(ord => ord.dateKey !== lastActiveDate);
         snapshot.forEach(s => {
+          if (orderHistory.some(ord => ord.dateKey === lastActiveDate && String(ord.userId) === String(s.userId) && (ord.slotIndex||0) === s.slotIndex)) return;
           orderHistory.unshift({
             id: 'ord_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
             date: mStr,
@@ -556,7 +626,8 @@ function loadData() {
             slotName: s.slotName,
             bentoId: s.bentoId,
             bentoName: s.bentoName,
-            category: s.category
+            category: s.category,
+            price: s.price
           });
         });
         saveOrderHistory();
@@ -607,24 +678,7 @@ function updateAndSaveDailyOrdersAndHistory() {
   const currentOrders = [];
   porteUsers.forEach(u => {
     normalizeUserData(u);
-    // 欠席・通院・体調不良等の利用者は注文から完全除外
-    const isUserAbsent = (
-      u.wantsBento === false ||
-      u.status === '欠席' ||
-      u.status === '通院' ||
-      u.status === '体調不良' ||
-      u.status === '公休' ||
-      u.status === '調整休' ||
-      u.status === '欠勤' ||
-      u.status === 'お休み' ||
-      u.status === 'キャンセル' ||
-      String(u.status || '').includes('欠') ||
-      String(u.status || '').includes('休') ||
-      String(u.status || '').includes('通院') ||
-      String(u.status || '').includes('体調')
-    );
-
-    if (!isUserAbsent && Array.isArray(u.selectedBentoIds)) {
+    if (!isUserAbsent(u) && u.wantsBento !== false && Array.isArray(u.selectedBentoIds)) {
       u.selectedBentoIds.forEach((bId, idx) => {
         if (bId) {
           const b = bentoMaster.find(item => item.id === bId);
@@ -635,7 +689,8 @@ function updateAndSaveDailyOrdersAndHistory() {
             slotName: u.bentoCount > 1 ? `${idx + 1}食目` : '1食目',
             bentoId: bId,
             bentoName: b ? b.name : '不明なお弁当',
-            category: b ? b.category : ''
+            category: b ? b.category : '',
+            price: getBentoPrice(b)
           });
         }
       });
@@ -645,19 +700,16 @@ function updateAndSaveDailyOrdersAndHistory() {
   const isAlreadyConfirmed = (dailyOrders[todayKey] && dailyOrders[todayKey].status === 'CONFIRMED');
   const existingConfirmedAt = (dailyOrders[todayKey] && dailyOrders[todayKey].confirmedAt) ? dailyOrders[todayKey].confirmedAt : (isAlreadyConfirmed ? new Date().toLocaleString('ja-JP') : null);
 
-  if (currentOrders.length > 0) {
-    dailyOrders[todayKey] = {
-      status: isAlreadyConfirmed ? 'CONFIRMED' : 'DRAFT',
-      confirmedAt: existingConfirmedAt,
-      orders: currentOrders
-    };
-  } else {
-    dailyOrders[todayKey] = {
-      status: 'DRAFT',
-      confirmedAt: null,
-      orders: []
-    };
-  }
+  const _prevOrders = (dailyOrders[todayKey] && Array.isArray(dailyOrders[todayKey].orders)) ? dailyOrders[todayKey].orders : [];
+  const _prevDeleted = (dailyOrders[todayKey] && Array.isArray(dailyOrders[todayKey].deletedKeys)) ? dailyOrders[todayKey].deletedKeys : [];
+  const _curKeys = new Set(currentOrders.map(o => `${o.userId || o.userName}_${o.slotIndex || 0}`));
+  const _deletedKeys = Array.from(new Set(_prevDeleted.concat(_prevOrders.filter(o => !_curKeys.has(`${o.userId || o.userName}_${o.slotIndex || 0}`)).map(o => `${o.userId || o.userName}_${o.slotIndex || 0}`)))).filter(k => !_curKeys.has(k));
+  dailyOrders[todayKey] = {
+    status: (isAlreadyConfirmed && currentOrders.length > 0) ? 'CONFIRMED' : 'DRAFT',
+    confirmedAt: (isAlreadyConfirmed && currentOrders.length > 0) ? existingConfirmedAt : null,
+    orders: currentOrders,
+    deletedKeys: _deletedKeys
+  };
 
   saveDailyOrders();
 
@@ -678,6 +730,7 @@ function updateAndSaveDailyOrdersAndHistory() {
       orderHistory[existingIndex].bentoId = o.bentoId;
       orderHistory[existingIndex].bentoName = o.bentoName;
       orderHistory[existingIndex].category = o.category;
+      orderHistory[existingIndex].price = o.price;
     } else {
       orderHistory.unshift({
         id: 'ord_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
@@ -689,7 +742,8 @@ function updateAndSaveDailyOrdersAndHistory() {
         slotName: o.slotName,
         bentoId: o.bentoId,
         bentoName: o.bentoName,
-        category: o.category
+        category: o.category,
+        price: o.price
       });
     }
   });
@@ -717,20 +771,52 @@ function notifyBentoSaveFailure(e) {
 }
 
 async function saveSettingToSupabase(keyName, jsonValueStr) {
+  setBentoSyncStatus('saving', '🔄 保存中…');
   try {
     const SB = await getAuthenticatedSupabaseClient();
     if (!SB) throw new Error('接続を確認してください');
-    const checkRes = await SB.from('設定').select('key').eq('key', keyName);
+    const checkRes = await SB.from('設定').select('key,value').eq('key', keyName);
     if (checkRes.error) throw checkRes.error;
+    let valueToSave = jsonValueStr;
+    const remoteValue = (checkRes.data && checkRes.data.length > 0) ? checkRes.data[checkRes.data.length - 1].value : null;
+    const baseValue = _bentoSyncBase[keyName];
+    // 他端末が先に保存していたら、丸ごと上書きせずマージしてから書く
+    if (remoteValue && baseValue !== undefined && remoteValue !== baseValue && remoteValue !== jsonValueStr) {
+      try {
+        const remote = JSON.parse(remoteValue);
+        const local = JSON.parse(jsonValueStr);
+        const baseParsed = baseValue ? JSON.parse(baseValue) : null;
+        let merged = null;
+        if (keyName === 'bento_daily_orders') merged = mergeDailyOrders(remote, local);
+        else if (keyName === 'bento_order_history') merged = mergeOrderHistory(remote, local);
+        else if (keyName === 'bento_porte_users') merged = applyAbsentFinal(mergePorteUsers(remote, local));
+        else if (keyName === 'bento_master') merged = mergeBentoMaster(remote, local, baseParsed);
+        else if (keyName === 'bento_todays_menu') merged = remote;
+        if (merged !== null) {
+          valueToSave = JSON.stringify(merged);
+          if (keyName === 'bento_daily_orders') { dailyOrders = merged; localStorage.setItem('bento_daily_orders', valueToSave); }
+          if (keyName === 'bento_order_history') { orderHistory = merged; localStorage.setItem('bento_order_history', valueToSave); }
+          if (keyName === 'bento_porte_users') { porteUsers = merged; localStorage.setItem('bento_porte_users', valueToSave); }
+          if (keyName === 'bento_master') { bentoMaster = merged; bentoMaster.forEach(b => ensureBentoLots(b)); localStorage.setItem('bento_master', valueToSave); }
+          if (keyName === 'bento_todays_menu') { todaysMenuIds = merged; localStorage.setItem('bento_todays_menu', valueToSave); }
+        }
+      } catch(e) { console.warn('bento merge before save:', e); }
+    }
     let res;
     if (checkRes.data && checkRes.data.length > 0) {
-      res = await SB.from('設定').update({ value: jsonValueStr }).eq('key', keyName).select();
+      res = await SB.from('設定').update({ value: valueToSave }).eq('key', keyName).select();
     } else {
-      res = await SB.from('設定').insert({ key: keyName, value: jsonValueStr }).select();
+      res = await SB.from('設定').insert({ key: keyName, value: valueToSave }).select();
     }
     if (res.error) throw res.error;
     if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
+    _bentoSyncBase[keyName] = valueToSave;
+    if (valueToSave !== jsonValueStr && typeof renderAll === 'function') { try { renderAll(); } catch(e) {} }
+    const now = new Date();
+    setBentoSyncStatus('ok', `✅ 保存済み ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`);
+    return valueToSave;
   } catch(e) {
+    setBentoSyncStatus('error', '⚠️ 保存失敗（この端末内のみ）');
     notifyBentoSaveFailure(e);
     throw e;
   }
@@ -744,98 +830,58 @@ async function saveDailyOrdersToSupabase() {
 function mergeDailyOrders(remoteOrders, localOrders) {
   const merged = Object.assign({}, remoteOrders || {});
   if (!localOrders || typeof localOrders !== 'object') return merged;
-
   Object.keys(localOrders).forEach(dateKey => {
     const localRecord = localOrders[dateKey];
     const remoteRecord = merged[dateKey];
-
-    if (!remoteRecord) {
-      merged[dateKey] = localRecord;
-    } else {
-      if (remoteRecord.status === 'CONFIRMED' && localRecord.status !== 'CONFIRMED') {
-        // Prefer remote confirmed record
-      } else if (localRecord.status === 'CONFIRMED' && remoteRecord.status !== 'CONFIRMED') {
-        merged[dateKey] = localRecord;
-      } else {
-        const remoteList = Array.isArray(remoteRecord.orders) ? remoteRecord.orders : [];
-        const localList = Array.isArray(localRecord.orders) ? localRecord.orders : [];
-        const orderMap = {};
-
-        remoteList.forEach(o => {
-          if (!o) return;
-          const k = `${o.userId || o.userName}_${o.slotIndex || 0}`;
-          orderMap[k] = o;
-        });
-        localList.forEach(o => {
-          if (!o) return;
-          const k = `${o.userId || o.userName}_${o.slotIndex || 0}`;
-          if (!orderMap[k]) orderMap[k] = o;
-        });
-
-        merged[dateKey] = {
-          status: (remoteRecord.status === 'CONFIRMED' || localRecord.status === 'CONFIRMED') ? 'CONFIRMED' : 'DRAFT',
-          confirmedAt: remoteRecord.confirmedAt || localRecord.confirmedAt,
-          orders: Object.values(orderMap)
-        };
-      }
-    }
+    if (!remoteRecord) { merged[dateKey] = localRecord; return; }
+    const deleted = new Set([].concat(remoteRecord.deletedKeys || [], localRecord.deletedKeys || []));
+    const orderMap = {};
+    (Array.isArray(remoteRecord.orders) ? remoteRecord.orders : []).forEach(o => {
+      if (!o) return; const k = `${o.userId || o.userName}_${o.slotIndex || 0}`;
+      if (!deleted.has(k)) orderMap[k] = o;
+    });
+    (Array.isArray(localRecord.orders) ? localRecord.orders : []).forEach(o => {
+      if (!o) return; const k = `${o.userId || o.userName}_${o.slotIndex || 0}`;
+      if (!deleted.has(k)) orderMap[k] = o;
+    });
+    const orders = Object.values(orderMap);
+    const confirmed = orders.length > 0 && (remoteRecord.status === 'CONFIRMED' || localRecord.status === 'CONFIRMED');
+    merged[dateKey] = {
+      status: confirmed ? 'CONFIRMED' : 'DRAFT',
+      confirmedAt: confirmed ? (localRecord.confirmedAt || remoteRecord.confirmedAt) : null,
+      orders: orders,
+      deletedKeys: Array.from(deleted).filter(k => !orderMap[k])
+    };
   });
   return merged;
 }
 
 function mergePorteUsers(remoteUsers, localUsers) {
-  if (!Array.isArray(remoteUsers) || remoteUsers.length === 0) return localUsers || [];
-  if (!Array.isArray(localUsers) || localUsers.length === 0) return remoteUsers;
-
+  if (!Array.isArray(remoteUsers) || remoteUsers.length === 0) return applyAbsentFinal(localUsers || []);
+  if (!Array.isArray(localUsers) || localUsers.length === 0) return applyAbsentFinal(remoteUsers);
   const todayKey = getTodayKey();
   const localMap = {};
-  localUsers.forEach(u => {
-    if (u && (u.id || u.name)) {
-      const key = String(u.id || u.name).trim();
-      localMap[key] = u;
-    }
-  });
-
+  localUsers.forEach(u => { if (u && (u.id || u.name)) localMap[String(u.id || u.name).trim()] = u; });
   const merged = remoteUsers.map(ru => {
     if (!ru) return ru;
-    const key = String(ru.id || ru.name || '').trim();
-    const lu = localMap[key];
+    const lu = localMap[String(ru.id || ru.name || '').trim()];
     if (!lu) return ru;
-
     const res = Object.assign({}, lu, ru);
-
-    // 今日付の選択のみをマージ対象とする（前日以前の選択が復活するのを防止）
+    if (isUserAbsent(res)) return res;
     const isLuToday = lu.selectionDate === todayKey;
     const isRuToday = ru.selectionDate === todayKey;
-
     const luIds = (isLuToday && Array.isArray(lu.selectedBentoIds)) ? lu.selectedBentoIds : ((isLuToday && lu.selectedBentoId) ? [lu.selectedBentoId] : []);
     const ruIds = (isRuToday && Array.isArray(ru.selectedBentoIds)) ? ru.selectedBentoIds : ((isRuToday && ru.selectedBentoId) ? [ru.selectedBentoId] : []);
-    const maxLen = Math.max(luIds.length, ruIds.length, res.bentoCount || 1);
+    const maxLen = Math.max(luIds.length, ruIds.length, res.bentoCount || 0);
     const mergedIds = [];
-    for (let i = 0; i < maxLen; i++) {
-      const rVal = (ruIds[i] !== undefined && ruIds[i] !== null) ? ruIds[i] : '';
-      const lVal = (luIds[i] !== undefined && luIds[i] !== null) ? luIds[i] : '';
-      mergedIds[i] = rVal || lVal;
-    }
+    for (let i = 0; i < maxLen; i++) mergedIds[i] = ruIds[i] || luIds[i] || '';
     res.selectedBentoIds = mergedIds;
     res.selectedBentoId = mergedIds[0] || '';
-    if (mergedIds.some(Boolean)) {
-      res.wantsBento = true;
-      res.selectionDate = todayKey;
-    }
+    if (mergedIds.some(Boolean)) { res.wantsBento = true; res.selectionDate = todayKey; if (!res.bentoCount) res.bentoCount = mergedIds.filter(Boolean).length; }
     return res;
   });
-
-  localUsers.forEach(lu => {
-    if (lu && (lu.id || lu.name)) {
-      const key = String(lu.id || lu.name).trim();
-      if (!merged.some(ru => String(ru.id || ru.name || '').trim() === key)) {
-        merged.push(lu);
-      }
-    }
-  });
-
-  return merged;
+  // DB（remote）にいない人は足し戻さない（退所・削除者の復活防止）
+  return applyAbsentFinal(merged);
 }
 
 function applyDailyOrdersToPorteUsers(dailyOrdersObj, usersArray) {
@@ -855,22 +901,7 @@ function applyDailyOrdersToPorteUsers(dailyOrdersObj, usersArray) {
       (ord.userId && String(item.id).trim() === String(ord.userId).trim()) ||
       (ord.userName && String(item.name).trim() === String(ord.userName).trim())
     );
-    // 欠席・通院・体調不良の利用者は除外
-    const isUserAbsent = u && (
-      u.status === '欠席' || 
-      u.status === '通院' || 
-      u.status === '体調不良' || 
-      u.status === '公休' || 
-      u.status === '調整休' || 
-      u.status === '欠勤' || 
-      u.status === 'お休み' || 
-      u.status === 'キャンセル' ||
-      String(u.status || '').includes('欠') ||
-      String(u.status || '').includes('休') ||
-      String(u.status || '').includes('通院') ||
-      String(u.status || '').includes('体調')
-    );
-    if (u && !isUserAbsent) {
+    if (u && !isUserAbsent(u)) {
       normalizeUserData(u);
       u.wantsBento = true;
       u.selectionDate = todayKey;
@@ -885,7 +916,7 @@ function applyDailyOrdersToPorteUsers(dailyOrdersObj, usersArray) {
       }
     }
   });
-  return usersArray;
+  return applyAbsentFinal(usersArray);
 }
 
 function mergeOrderHistory(remoteHist, localHist) {
@@ -914,12 +945,13 @@ function warnBentoSyncError(err) {
   }
 }
 async function syncFromSupabase() {
+  setBentoSyncStatus('loading', '🔄 同期中…');
   try {
     const SB = await getAuthenticatedSupabaseClient();
     if (!SB) return;
 
     // 設定テーブルから商品マスター＆入荷ロットデータ＆利用者注文データを一括読み込み（全端末共有）
-    const keysToFetch = ['bento_master', 'bento_todays_menu', 'bento_order_history', 'bento_daily_orders', 'bento_porte_users', 'bento_porte_users_date'];
+    const keysToFetch = ['bento_master', 'bento_todays_menu', 'bento_todays_menu_date', 'bento_order_history', 'bento_daily_orders', 'bento_porte_users', 'bento_porte_users_date'];
     const settingsRes = await SB.from('設定').select('*').in('key', keysToFetch);
     if (settingsRes.error) warnBentoSyncError(settingsRes.error);
     if (settingsRes.data && settingsRes.data.length > 0) {
@@ -932,10 +964,11 @@ async function syncFromSupabase() {
         }
       });
 
-      // 重複行の自動クリーンアップ
+      // 重複行は全行を同じ値に揃える（updateは該当全行に効く）
       keysToFetch.forEach(k => {
+        _bentoSyncBase[k] = latestByKey[k];
         if (countsByKey[k] > 1) {
-          saveSettingToSupabase(k, latestByKey[k]);
+          saveSettingToSupabase(k, latestByKey[k]).catch(()=>{});
         }
       });
 
@@ -950,10 +983,14 @@ async function syncFromSupabase() {
         } catch(e) {}
       }
 
-      if (latestByKey['bento_todays_menu']) {
+      const _remoteMenuDate = latestByKey['bento_todays_menu_date'];
+      if (_remoteMenuDate && _remoteMenuDate !== todayKeyForMenu()) {
+        todaysMenuIds = [];
+        localStorage.removeItem('bento_todays_menu');
+      } else if (latestByKey['bento_todays_menu']) {
         try {
           const parsed = JSON.parse(latestByKey['bento_todays_menu']);
-          if (Array.isArray(parsed) && parsed.length >= 5) {
+          if (Array.isArray(parsed) && parsed.length >= 1) {
             todaysMenuIds = parsed;
             localStorage.setItem('bento_todays_menu', JSON.stringify(todaysMenuIds));
           }
@@ -1027,8 +1064,11 @@ async function syncFromSupabase() {
     }
 
     syncOrderHistoryWithDailyOrders();
+    applyAbsentFinal(porteUsers);
     renderAll();
+    setBentoSyncStatus('ok', '✅ 同期済み');
   } catch (err) {
+    setBentoSyncStatus('error', '⚠️ 取得失敗（この端末内の表示）');
     warnBentoSyncError(err);
   }
 }
@@ -1046,81 +1086,32 @@ function syncOrderHistoryWithDailyOrders() {
   if (!dailyOrders || typeof dailyOrders !== 'object') dailyOrders = {};
   if (!Array.isArray(orderHistory)) orderHistory = [];
   let changed = false;
-
-  // 1. dailyOrders -> orderHistory
+  // dailyOrders -> orderHistory の一方向のみ。履歴から注文を復活させない。
   Object.keys(dailyOrders).forEach(dateKey => {
     const dayRecord = dailyOrders[dateKey];
-    if (dayRecord && Array.isArray(dayRecord.orders) && dayRecord.orders.length > 0) {
-      // 出欠連携による自動レコードは履歴台帳には転記しない
-      if (dayRecord.confirmedAt && String(dayRecord.confirmedAt).includes('出欠連携')) return;
-
-      dayRecord.orders.forEach(s => {
-        if (!s || !s.bentoId) return;
-        if (s.orderId && String(s.orderId).startsWith('ord_att_')) return;
-        if (s.id && String(s.id).startsWith('ord_att_')) return;
-
-        const exists = orderHistory.some(ord => ord.dateKey === dateKey && (
-          (ord.userId && s.userId && String(ord.userId).trim() === String(s.userId).trim()) ||
-          (ord.userName && s.userName && cleanNameForMatch(ord.userName) === cleanNameForMatch(s.userName))
-        ));
-        if (!exists) {
-          orderHistory.unshift({
-            id: 'ord_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-            date: dateKey,
-            dateKey: dateKey,
-            userId: s.userId,
-            userName: s.userName,
-            slotIndex: s.slotIndex || 0,
-            slotName: s.slotName || '1食目',
-            bentoId: s.bentoId,
-            bentoName: s.bentoName,
-            category: s.category || ''
-          });
-          changed = true;
-        }
-      });
-    }
+    if (!dayRecord || !Array.isArray(dayRecord.orders)) return;
+    if (dayRecord.confirmedAt && String(dayRecord.confirmedAt).includes('出欠連携')) return;
+    const deleted = new Set(dayRecord.deletedKeys || []);
+    dayRecord.orders.forEach(s => {
+      if (!s || !s.bentoId) return;
+      if (deleted.has(`${s.userId || s.userName}_${s.slotIndex || 0}`)) return;
+      if ((s.orderId && String(s.orderId).startsWith('ord_att_')) || (s.id && String(s.id).startsWith('ord_att_'))) return;
+      const exists = orderHistory.some(ord => ord.dateKey === dateKey && (ord.slotIndex||0) === (s.slotIndex||0) && (
+        (ord.userId && s.userId && String(ord.userId).trim() === String(s.userId).trim()) ||
+        (ord.userName && s.userName && cleanNameForMatch(ord.userName) === cleanNameForMatch(s.userName))
+      ));
+      if (!exists) {
+        orderHistory.unshift({
+          id: 'ord_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+          date: dateKey, dateKey: dateKey, userId: s.userId, userName: s.userName,
+          slotIndex: s.slotIndex || 0, slotName: s.slotName || '1食目',
+          bentoId: s.bentoId, bentoName: s.bentoName, category: s.category || '', price: s.price
+        });
+        changed = true;
+      }
+    });
   });
-
-  // 2. orderHistory -> dailyOrders
-  orderHistory.forEach(ord => {
-    if (!ord || !ord.dateKey || !ord.bentoId) return;
-    if (ord.orderId && String(ord.orderId).startsWith('ord_att_')) return;
-    if (ord.id && String(ord.id).startsWith('ord_att_')) return;
-    const dateKey = ord.dateKey;
-    if (!dailyOrders[dateKey]) {
-      dailyOrders[dateKey] = {
-        status: 'CONFIRMED',
-        confirmedAt: `${dateKey} (履歴参照)`,
-        orders: []
-      };
-      changed = true;
-    }
-    if (!Array.isArray(dailyOrders[dateKey].orders)) {
-      dailyOrders[dateKey].orders = [];
-    }
-    const exists = dailyOrders[dateKey].orders.some(o => 
-      (o.userId && ord.userId && String(o.userId).trim() === String(ord.userId).trim()) ||
-      (o.userName && ord.userName && cleanNameForMatch(o.userName) === cleanNameForMatch(ord.userName))
-    );
-    if (!exists) {
-      dailyOrders[dateKey].orders.push({
-        userId: ord.userId,
-        userName: ord.userName,
-        slotIndex: ord.slotIndex || 0,
-        slotName: ord.slotName || '1食目',
-        bentoId: ord.bentoId,
-        bentoName: ord.bentoName,
-        category: ord.category || ''
-      });
-      changed = true;
-    }
-  });
-
-  if (changed) {
-    saveOrderHistory();
-    saveDailyOrders();
-  }
+  if (changed) saveOrderHistory();
 }
 
 async function saveMasterToSupabase() {
@@ -1147,7 +1138,9 @@ async function saveMasterToSupabase() {
 async function saveTodaysMenuToSupabase() {
   sortTodaysMenuIdsByExpiration();
   localStorage.setItem('bento_todays_menu', JSON.stringify(todaysMenuIds));
+  localStorage.setItem('bento_todays_menu_date', getTodayKey());
   await saveSettingToSupabase('bento_todays_menu', JSON.stringify(todaysMenuIds));
+  saveSettingToSupabase('bento_todays_menu_date', getTodayKey()).catch(()=>{});
 
   try {
     const SB = await getAuthenticatedSupabaseClient();
@@ -1244,117 +1237,60 @@ function renderAll() {
 
 function confirmDailyOrder() {
   const todayKey = getTodayKey();
+  if (isTodayOrderConfirmed()) { showToast('本日の注文はすでに確定しています', 'info'); return; }
   const snapshot = [];
-
   porteUsers.forEach(u => {
     normalizeUserData(u);
-    if (u.wantsBento !== false && u.bentoCount > 0) {
+    if (!isUserAbsent(u) && u.wantsBento !== false && u.bentoCount > 0) {
       (u.selectedBentoIds || []).forEach((bId, slotIdx) => {
         if (bId) {
           const bento = bentoMaster.find(b => b.id === bId);
-          snapshot.push({
-            userId: u.id,
-            userName: u.name,
-            userKana: u.kana || '',
-            slotIndex: slotIdx,
-            slotName: (slotIdx + 1) + '食目',
-            bentoId: bId,
-            bentoName: bento ? bento.name : '不明なお弁当',
-            bentoIcon: bento ? bento.icon : '🍱',
-            category: bento ? bento.category : '',
-            price: 500
-          });
+          snapshot.push({ userId: u.id, userName: u.name, userKana: u.kana || '', slotIndex: slotIdx, slotName: (slotIdx + 1) + '食目', bentoId: bId, bentoName: bento ? bento.name : '不明なお弁当', bentoIcon: bento ? bento.icon : '🍱', category: bento ? bento.category : '', price: getBentoPrice(bento) });
         }
       });
     }
   });
-
-  if (snapshot.length === 0) {
-    showToast('確定する注文選択がありません。利用者のお弁当を選択してください。', 'info');
-    return;
-  }
-
-  // 注文確定時に各商品の在庫を減算 (FIFO)
-  snapshot.forEach(s => {
-    const b = bentoMaster.find(item => item.id === s.bentoId);
-    if (b && b.stock > 0) {
-      deductBentoStockFIFO(b, 1);
-    }
-  });
-  saveMaster();
-
-  dailyOrders[todayKey] = {
-    status: 'CONFIRMED',
-    confirmedAt: new Date().toLocaleString('ja-JP'),
-    orders: snapshot
-  };
+  if (snapshot.length === 0) { showToast('確定する注文選択がありません。利用者のお弁当を選択してください。', 'info'); return; }
+  // 在庫は選択時点で減算済み。確定では減算しない（二重減算防止）
+  const prevDeleted = (dailyOrders[todayKey] && dailyOrders[todayKey].deletedKeys) || [];
+  dailyOrders[todayKey] = { status: 'CONFIRMED', confirmedAt: new Date().toLocaleString('ja-JP'), orders: snapshot, deletedKeys: prevDeleted };
   saveDailyOrders();
-
-  // 確定タイミングで本日分の注文・受付履歴ログを作成・保存
-  const now = new Date();
-  const mStr = (now.getMonth() + 1) + '/' + now.getDate() + ' ' + now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
-  
-  orderHistory = orderHistory.filter(ord => ord.dateKey !== todayKey);
-
-  snapshot.forEach(s => {
-    orderHistory.unshift({
-      id: 'ord_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-      date: mStr,
-      dateKey: todayKey,
-      userId: s.userId,
-      userName: s.userName,
-      slotIndex: s.slotIndex,
-      slotName: s.slotName,
-      bentoId: s.bentoId,
-      bentoName: s.bentoName,
-      category: s.category
-    });
-  });
-  saveOrderHistory();
-
+  syncOrderHistoryWithDailyOrders();
   renderAll();
-  showToast(`🔒 本日(${todayKey})の注文【計${snapshot.length}食】を確定し、在庫を減算して履歴・マトリクスに反映しました！`, 'success');
+  showToast(`🔒 本日(${todayKey})の注文【計${snapshot.length}食】を確定しました`, 'success');
 }
 
 function unlockDailyOrder() {
   const todayKey = getTodayKey();
+  if (!isTodayOrderConfirmed()) { showToast('本日の注文は確定していません', 'info'); return; }
   if (confirm('本日の注文確定を解除しますか？（未確定状態に戻し編集可能にします）')) {
-    // 確定解除時に、減算されていた確定分の在庫を戻す
-    if (dailyOrders[todayKey] && dailyOrders[todayKey].status === 'CONFIRMED' && Array.isArray(dailyOrders[todayKey].orders)) {
-      dailyOrders[todayKey].orders.forEach(o => {
-        const b = bentoMaster.find(item => item.id === o.bentoId);
-        if (b) {
-          restoreBentoStock(b, 1);
-        }
-      });
-      saveMaster();
-    }
-
-    if (dailyOrders[todayKey]) {
-      dailyOrders[todayKey].status = 'DRAFT';
-      saveDailyOrders();
-    }
-
-    // 未確定にした場合、本日分の注文履歴ログおよびマトリクス表示をクリア
-    orderHistory = orderHistory.filter(ord => ord.dateKey !== todayKey);
-    saveOrderHistory();
-
+    // 在庫は選択時点で減算済みのため、解除では戻さない
+    dailyOrders[todayKey].status = 'DRAFT';
+    dailyOrders[todayKey].confirmedAt = null;
+    saveDailyOrders();
     renderAll();
-    showToast('🔓 本日注文の確定を解除し、在庫を元に戻しました（編集可能状態）', 'info');
+    showToast('🔓 本日注文の確定を解除しました（編集可能状態）', 'info');
   }
 }
 
 function isTodayOrderConfirmed() {
-  return false;
+  const rec = dailyOrders[getTodayKey()];
+  return !!(rec && rec.status === 'CONFIRMED' && Array.isArray(rec.orders) && rec.orders.length > 0);
 }
 
 function updateConfirmStatusUI() {
   const statusEl = document.getElementById('summaryConfirmStatus');
   if (statusEl) {
-    statusEl.textContent = '自動保存中 ⚡';
-    statusEl.style.color = '#2b8a3e';
+    const confirmed = isTodayOrderConfirmed();
+    statusEl.textContent = confirmed ? '🔒 本日確定済み' : '✏️ 本日未確定';
+    statusEl.style.color = confirmed ? '#c2255c' : '#2b8a3e';
   }
+  const btn = document.getElementById('confirmOrderBtn');
+  if (btn) btn.textContent = isTodayOrderConfirmed() ? '🔓 確定を解除' : '🔒 本日の注文を確定';
 }
+window.toggleConfirmDailyOrder = function() {
+  if (isTodayOrderConfirmed()) unlockDailyOrder(); else confirmDailyOrder();
+};
 
 function initMonthlyMatrixMonthSelect() {
   const sel = document.getElementById('monthlyMatrixMonthSelect');
@@ -1516,7 +1452,7 @@ async function syncMonthlyAttendanceToDailyOrders(targetMonth) {
             bentoName: explicitBento.name,
             category: explicitBento.category || 'お弁当',
             bentoIcon: explicitBento.icon || '🍱',
-            price: explicitBento.price || 500
+            price: getBentoPrice(explicitBento)
           });
           modified = true;
         }
@@ -1598,7 +1534,7 @@ function renderMonthlyMatrix() {
 
   let trsHtml = '';
   userList.forEach(u => {
-    let rowHtml = `<tr><td class="sticky-col"><strong>${u.name}</strong></td>`;
+    let rowHtml = `<tr><td class="sticky-col"><strong>${escHtml(u.name)}</strong></td>`;
     let monthTotalCount = 0;
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -1640,11 +1576,11 @@ function renderMonthlyMatrix() {
           const bento = bentoMaster.find(b => b.id === o0.bentoId);
           const icon = bento ? bento.icon : (o0.bentoIcon || '🍱');
           const shortName = (o0.bentoName || '').slice(0, 5);
-          cellContent = `<span class="matrix-cell-chip" title="${namesJoin}">${icon} ${shortName}</span>`;
+          cellContent = `<span class="matrix-cell-chip" title="${escHtml(namesJoin)}">${escHtml(icon)} ${escHtml(shortName)}</span>`;
         } else {
           const firstBento = bentoMaster.find(b => b.id === combinedOrders[0].bentoId);
           const icon = firstBento ? firstBento.icon : '🍱';
-          cellContent = `<span class="matrix-cell-chip" style="background:#fff3bf; color:#f59f00; border:1px solid #ffe066;" title="${namesJoin}">${icon} ×${combinedOrders.length}</span>`;
+          cellContent = `<span class="matrix-cell-chip" style="background:#fff3bf; color:#f59f00; border:1px solid #ffe066;" title="${escHtml(namesJoin)}">${escHtml(icon)} ×${combinedOrders.length}</span>`;
         }
       }
 
@@ -1679,7 +1615,8 @@ function exportMonthlyMatrixCsv() {
     if (record && record.orders && record.orders.length > 0) {
       record.orders.forEach(o => {
         totalCount++;
-        csv += `"${dayKey}","${o.userId}","${o.userName}","${o.slotName || '1食目'}","${o.bentoName}","${o.category || ''}",${o.price || 500}\n`;
+        const _mb = bentoMaster.find(b => b.id === o.bentoId);
+        csv += `${csvCell(dayKey)},${csvCell(o.userId)},${csvCell(o.userName)},${csvCell(o.slotName || '1食目')},${csvCell(o.bentoName)},${csvCell(o.category || '')},${o.price || getBentoPrice(_mb)}\n`;
       });
     }
   }
@@ -1703,7 +1640,7 @@ function renderProgressBar() {
 
   porteUsers.forEach(u => {
     normalizeUserData(u);
-    if (u.wantsBento !== false && u.bentoCount > 0) {
+    if (!isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0) {
       totalMeals += u.bentoCount;
       orderedMeals += (u.selectedBentoIds || []).filter(Boolean).length;
     }
@@ -1753,13 +1690,13 @@ window.openStaffAllMenuModalAdmin = function() {
     card.innerHTML = `
       <div>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-          <span style="font-size:0.75rem; background:#d0ebff; color:#1864ab; padding:2px 8px; border-radius:10px; font-weight:800;">${item.category}</span>
+          <span style="font-size:0.75rem; background:#d0ebff; color:#1864ab; padding:2px 8px; border-radius:10px; font-weight:800;">${escHtml(item.category)}</span>
           <span style="font-size:0.8rem; font-weight:700; color:#495057;">在庫: ${item.stock}</span>
         </div>
-        <div style="font-weight:800; font-size:0.95rem; color:#212529; margin-bottom:4px;">${item.icon} ${item.name}</div>
-        <div style="font-size:0.75rem; color:#666; margin-bottom:8px; line-height:1.3;">${item.desc || ''}</div>
+        <div style="font-weight:800; font-size:0.95rem; color:#212529; margin-bottom:4px;">${escHtml(item.icon)} ${escHtml(item.name)}</div>
+        <div style="font-size:0.75rem; color:#666; margin-bottom:8px; line-height:1.3;">${escHtml(item.desc || '')}</div>
       </div>
-      <button type="button" class="btn btn-sm ${isSoldOut ? 'btn-outline' : 'btn-pop'}" style="width:100%; padding:6px; font-weight:800; font-size:0.85rem;" ${isSoldOut ? 'disabled' : ''} onclick="onChooseStaffSpecialBentoAdmin('${item.id}')">
+      <button type="button" class="btn btn-sm ${isSoldOut ? 'btn-outline' : 'btn-pop'}" style="width:100%; padding:6px; font-weight:800; font-size:0.85rem;" ${isSoldOut ? 'disabled' : ''} onclick="onChooseStaffSpecialBentoAdmin('${escJsAttr(item.id)}')">
         ${isSoldOut ? '完売' : 'このお弁当を選ぶ 🍱'}
       </button>
     `;
@@ -1801,7 +1738,7 @@ window.openStaffSelectForBentoModal = function(bentoItemOrId) {
   currentStaffSelectingBentoId = bentoItem.id;
 
   const titleEl = document.getElementById('selectStaffModalBentoTitle');
-  if (titleEl) titleEl.textContent = `👔 『${bentoItem.name}』をどのスタッフの注文にしますか？`;
+  if (titleEl) titleEl.textContent = `👔 『${escHtml(bentoItem.name)}』をどのスタッフの注文にしますか？`;
 
   const searchEl = document.getElementById('staffSelectModalSearch');
   if (searchEl) {
@@ -1880,8 +1817,8 @@ function renderStaffPickerList(searchQuery) {
     div.style.cssText = 'background:#eef7ff; border:1.5px solid #91c7ff; border-radius:14px; padding:12px 16px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; cursor:pointer;';
     div.innerHTML = `
       <div style="text-align:left;">
-        <div class="user-picker-name" style="color:#1864ab; font-weight:900; font-size:1.05rem;">👔 ${s.name.replace('👔', '').replace('スタッフ', '').trim()}</div>
-        <div class="user-picker-sub" style="font-size:0.8rem; color:#495057;">${currentChoice ? `現在選択: ${currentChoice.icon} ${currentChoice.name}` : '未選択'}</div>
+        <div class="user-picker-name" style="color:#1864ab; font-weight:900; font-size:1.05rem;">👔 ${escHtml(s.name.replace('👔', '').replace('スタッフ', '').trim())}</div>
+        <div class="user-picker-sub" style="font-size:0.8rem; color:#495057;">${currentChoice ? `現在選択: ${escHtml(currentChoice.icon)} ${escHtml(currentChoice.name)}` : '未選択'}</div>
       </div>
       <button class="btn btn-sm btn-pop" style="background:linear-gradient(135deg, #1864ab, #228be6); border:none; font-weight:800;">
         ${isChosenThis ? '✅ 選択中' : '決定'}
@@ -1924,7 +1861,7 @@ window.selectStaffOrder = function(staffIdOrName) {
     const slotIdx = Math.max(0, (user.selectedBentoIds || []).indexOf(currentStaffSelectingBentoId));
     assignUserBentoSlot(userIndex, slotIdx, '');
     closeStaffSelectForBentoModal();
-    showToast(`🔄 ${user.name} スタッフの『${bento.name}』の選択をキャンセル（解除）しました！`, 'info');
+    showToast(`🔄 ${escHtml(user.name)} スタッフの『${bento.name}』の選択をキャンセル（解除）しました！`, 'info');
     return;
   }
 
@@ -1938,7 +1875,7 @@ window.selectStaffOrder = function(staffIdOrName) {
   assignUserBentoSlot(userIndex, 0, bento.id);
 
   closeStaffSelectForBentoModal();
-  showToast(`🎉 ${user.name} スタッフのお弁当を『${bento.name}』に登録しました！`, 'success');
+  showToast(`🎉 ${escHtml(user.name)} スタッフのお弁当を『${bento.name}』に登録しました！`, 'success');
 };
 
 window.addNewStaffUserQuick = function() {
@@ -1992,19 +1929,19 @@ function renderTodaysMenu() {
       const ids = (u.selectedBentoIds && u.selectedBentoIds.length > 0) ? u.selectedBentoIds : (u.selectedBentoId ? [u.selectedBentoId] : []);
       const count = ids.filter(id => id === item.id).length;
       const countBadge = count > 1 ? ` ×${count}` : '';
-      return `<span style="background:#fff0f6; border:1px solid #ffdeeb; color:#c2255c; padding:2px 8px; border-radius:12px; font-size:0.85rem; font-weight:700; display:inline-block; margin:2px; white-space:nowrap !important; word-break:keep-all !important;">${u.name}${countBadge}</span>`;
+      return `<span style="background:#fff0f6; border:1px solid #ffdeeb; color:#c2255c; padding:2px 8px; border-radius:12px; font-size:0.85rem; font-weight:700; display:inline-block; margin:2px; white-space:nowrap !important; word-break:keep-all !important;">${escHtml(u.name)}${countBadge}</span>`;
     }).join(' ');
     if (!userNamesHtml) userNamesHtml = '<span style="color:#adb5bd; font-size:0.85rem; white-space:nowrap !important;">(未選択)</span>';
 
     const orderBtnHtml = isSoldOut 
       ? `<button type="button" class="btn btn-sm btn-outline" style="padding:6px 14px; font-size:0.85rem; font-weight:800; white-space:nowrap !important;" disabled>完売</button>`
-      : `<button type="button" class="btn btn-sm btn-pop" style="padding:6px 14px; font-size:0.85rem; font-weight:800; white-space:nowrap !important;" onclick="quickOrderBento('${item.id}')">注文登録 🍱</button>`;
+      : `<button type="button" class="btn btn-sm btn-pop" style="padding:6px 14px; font-size:0.85rem; font-weight:800; white-space:nowrap !important;" onclick="quickOrderBento('${escJsAttr(item.id)}')">注文登録 🍱</button>`;
 
     tableHtml += `
       <tr style="border-bottom:1px solid #f1f3f5; background:${index % 2 === 0 ? '#fff' : '#fafafa'};">
         <td style="padding:12px 14px; text-align:center; font-weight:800; color:#d9480f; white-space:nowrap !important; word-break:keep-all !important;">第${index + 1}案</td>
-        <td style="padding:12px 14px; text-align:center; white-space:nowrap !important; word-break:keep-all !important;"><span style="background:#e7f5ff; color:#1971c2; padding:4px 12px; border-radius:14px; font-size:0.8rem; font-weight:800; display:inline-block; white-space:nowrap !important; word-break:keep-all !important;">${item.category}</span></td>
-        <td style="padding:12px 14px; font-weight:800; color:#212529; white-space:nowrap !important; word-break:keep-all !important;">${item.icon} ${item.name}</td>
+        <td style="padding:12px 14px; text-align:center; white-space:nowrap !important; word-break:keep-all !important;"><span style="background:#e7f5ff; color:#1971c2; padding:4px 12px; border-radius:14px; font-size:0.8rem; font-weight:800; display:inline-block; white-space:nowrap !important; word-break:keep-all !important;">${escHtml(item.category)}</span></td>
+        <td style="padding:12px 14px; font-weight:800; color:#212529; white-space:nowrap !important; word-break:keep-all !important;">${escHtml(item.icon)} ${escHtml(item.name)}</td>
         <td style="padding:12px 14px; text-align:center; white-space:nowrap !important; word-break:keep-all !important;">
           ${isSoldOut ? '<span style="color:#ff4757; font-weight:900;">完売</span>' : `<span style="font-weight:900; color:#2b8a3e;">${item.stock} 食</span>`}
         </td>
@@ -2047,7 +1984,7 @@ function openUserSelectForBentoModal(bentoItemOrId) {
   currentSelectedBentoId = bentoItem.id;
 
   const titleEl = document.getElementById('selectUserModalBentoTitle');
-  if (titleEl) titleEl.textContent = `🍱 『${bentoItem.name}』を誰の注文にしますか？`;
+  if (titleEl) titleEl.textContent = `🍱 『${escHtml(bentoItem.name)}』を誰の注文にしますか？`;
   
   const searchEl = document.getElementById('userSelectModalSearch');
   if (searchEl) {
@@ -2120,10 +2057,7 @@ function renderUserPickerList(searchQuery) {
     targetList = porteUsers.filter(u => u.type !== '👔 スタッフ' && !String(u.name).includes('👔'));
   } else {
     // bentoOnly
-    targetList = porteUsers.filter(u => (u.type !== '👔 スタッフ' && !String(u.name).includes('👔')) && (modalShowAll || u.wantsBento !== false || (u.selectedBentoIds && u.selectedBentoIds.some(Boolean)) || u.selectedBentoId));
-    if (targetList.length === 0) {
-      targetList = porteUsers.filter(u => u.type !== '👔 スタッフ' && !String(u.name).includes('👔'));
-    }
+    targetList = porteUsers.filter(u => (u.type !== '👔 スタッフ' && !String(u.name).includes('👔')) && !isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0);
   }
 
   const filtered = targetList.filter(u => {
@@ -2183,7 +2117,7 @@ function renderUserPickerList(searchQuery) {
     `;
     btn.innerHTML = `
       <div style="text-align:left; width:100%; display:flex; justify-content:space-between; align-items:center;">
-        <span style="font-weight:900; font-size:1.05rem;">${displayName} ${subText}</span>
+        <span style="font-weight:900; font-size:1.05rem;">${escHtml(displayName)} ${subText}</span>
         ${hasChosenThis ? '<span style="font-size:0.85rem; font-weight:800; color:#2b8a3e; background:#ffffff; padding:3px 10px; border-radius:10px;">✅ 選択中</span>' : (orderedCount > 0 ? `<span style="font-size:0.8rem; opacity:0.8;">(${orderedCount}/${targetCount}食済)</span>` : '')}
       </div>
     `;
@@ -2214,6 +2148,7 @@ window.confirmAssignUserForBento = function(userId) {
 
   const user = porteUsers[userIndex];
   normalizeUserData(user);
+  if (isUserAbsent(user)) { showToast('⚠️ 本日お休み・利用曜日外のため注文できません', 'warning'); return; }
 
   const hasChosenThis = (user.selectedBentoIds || []).includes(currentSelectingBentoId);
   if (hasChosenThis) {
@@ -2221,7 +2156,7 @@ window.confirmAssignUserForBento = function(userId) {
     if (slotIdx >= 0) {
       assignUserBentoSlot(userIndex, slotIdx, '');
       closeUserSelectForBentoModal();
-      showToast(`🔄 ${user.name} 様の『${bentoItem ? bentoItem.name : ''}』の選択をキャンセル（解除）しました！`, 'info');
+      showToast(`🔄 ${escHtml(user.name)} 様の『${bentoItem ? bentoItem.name : ''}』の選択をキャンセル（解除）しました！`, 'info');
       return;
     }
   }
@@ -2237,7 +2172,7 @@ window.confirmAssignUserForBento = function(userId) {
     user.wantsBento = true;
     user.bentoCount = 1;
     normalizeUserData(user);
-    showToast(`⚡ ${user.name} 様のお弁当希望を追加しました！`, 'info');
+    showToast(`⚡ ${escHtml(user.name)} 様のお弁当希望を追加しました！`, 'info');
   }
 
   let targetSlot = user.selectedBentoIds.findIndex(id => !id);
@@ -2248,7 +2183,7 @@ window.confirmAssignUserForBento = function(userId) {
   closeUserSelectForBentoModal();
 
   const slotLabel = user.bentoCount > 1 ? ` (${targetSlot + 1}食目)` : '';
-  showToast(`🎉 ${user.name} 様のお弁当${slotLabel}を『${bentoItem ? bentoItem.name : ''}』に登録しました！`, 'success');
+  showToast(`🎉 ${escHtml(user.name)} 様のお弁当${slotLabel}を『${bentoItem ? bentoItem.name : ''}』に登録しました！`, 'success');
 };
 
 window.closeUserSelectForBentoModal = function() {
@@ -2270,13 +2205,13 @@ function renderPorteSection() {
 
   porteUsers.forEach(u => {
     normalizeUserData(u);
-    if (u.wantsBento !== false && u.bentoCount > 0) {
+    if (!isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0) {
       totalTargetMeals += u.bentoCount;
       orderedMeals += (u.selectedBentoIds || []).filter(Boolean).length;
     }
   });
 
-  const bentoTargetUsers = porteUsers.filter(u => u.wantsBento !== false && u.bentoCount > 0);
+  const bentoTargetUsers = porteUsers.filter(u => !isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0);
   const pendingMeals = totalTargetMeals - orderedMeals;
 
   const elTotal = document.getElementById('summaryTotalUsers');
@@ -2298,7 +2233,7 @@ function renderPorteSection() {
     const todaysBentoList = todaysMenuIds.map(id => bentoMaster.find(b => b.id === id)).filter(Boolean);
     const displayList = porteUsers.filter(u => {
       normalizeUserData(u);
-      return tableShowAll || u.wantsBento !== false || (u.selectedBentoIds || []).some(Boolean);
+      return tableShowAll || (!isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0);
     });
     const isConfirmedToday = isTodayOrderConfirmed();
 
@@ -2338,8 +2273,8 @@ function renderPorteSection() {
           userBentoOptions.forEach(b => {
             const isSoldOut = b.stock <= 0 && currentBentoId !== b.id;
             const isSelected = currentBentoId === b.id;
-            optionsHtml += `<option value="${b.id}" ${isSelected ? 'selected' : ''} ${isSoldOut ? 'disabled' : ''}>
-              ${b.icon} ${b.name} ${isSoldOut ? '(完売)' : ''}
+            optionsHtml += `<option value="${escHtml(b.id)}" ${isSelected ? 'selected' : ''} ${isSoldOut ? 'disabled' : ''}>
+              ${escHtml(b.icon)} ${escHtml(b.name)} ${isSoldOut ? '(完売)' : ''}
             </option>`;
           });
 
@@ -2368,13 +2303,13 @@ function renderPorteSection() {
         statusBadgeHtml = `<span class="badge-status pending">未選択 (0/${targetCount}食)</span>`;
       }
 
-      const kanaHtml = u.kana ? `<span style="font-size:0.75rem; color:#868e96; margin-left:4px;">(${u.kana})</span>` : '';
+      const kanaHtml = u.kana ? `<span style="font-size:0.75rem; color:#868e96; margin-left:4px;">(${escHtml(u.kana)})</span>` : '';
       tr.innerHTML = `
-        <td style="width: 160px;"><strong>${u.name}</strong> ${kanaHtml}</td>
+        <td style="width: 160px;"><strong>${escHtml(u.name)}</strong> ${kanaHtml}</td>
         <td style="width: 140px; text-align: center;">
           ${countSelectHtml}
         </td>
-        <td style="min-width: 160px;"><span style="color:#e64980; font-size:0.85rem; font-weight:700;">${u.note || '-'}</span></td>
+        <td style="min-width: 160px;"><span style="color:#e64980; font-size:0.85rem; font-weight:700;">${escHtml(u.note || '-')}</span></td>
         <td style="width: 280px; padding:8px;">
           ${slotsHtml}
         </td>
@@ -2402,11 +2337,13 @@ window.toggleUserBentoWant = function(userIndex) {
 };
 
 window.changeUserBentoCount = function(userIndex, countVal) {
+  if (isTodayOrderConfirmed()) { showToast('🔒 本日の注文は確定済みです。変更する場合は確定を解除してください', 'warning'); renderAll(); return; }
   const user = porteUsers[userIndex];
   if (!user) return;
   normalizeUserData(user);
 
   const newCount = Math.max(0, parseInt(countVal, 10) || 0);
+  if (newCount > 0 && isUserAbsent(user)) { showToast('⚠️ 本日お休み・利用曜日外のため対象にできません。出欠を先に直してください', 'warning'); renderAll(); return; }
 
   if (newCount <= 0) {
     user.wantsBento = false;
@@ -2428,10 +2365,11 @@ window.changeUserBentoCount = function(userIndex, countVal) {
 
   savePorteUsers();
   renderAll();
-  showToast(`${user.name} 様の希望食数を「${newCount > 0 ? newCount + '食' : '注文なし'}」に変更しました`, 'info');
+  showToast(`${escHtml(user.name)} 様の希望食数を「${newCount > 0 ? newCount + '食' : '注文なし'}」に変更しました`, 'info');
 };
 
 window.assignUserBentoSlot = function(userIndex, slotIndex, newBentoId) {
+  if (isTodayOrderConfirmed()) { showToast('🔒 本日の注文は確定済みです。変更する場合は確定を解除してください', 'warning'); renderAll(); return; }
   const user = porteUsers[userIndex];
   if (!user) return;
   normalizeUserData(user);
@@ -2504,7 +2442,7 @@ function renderCateringOrderTally() {
   const tally = {};
   porteUsers.forEach(u => {
     normalizeUserData(u);
-    if (u.wantsBento !== false) {
+    if (!isUserAbsent(u) && u.wantsBento === true) {
       (u.selectedBentoIds || []).forEach(bId => {
         if (bId) {
           const b = bentoMaster.find(item => item.id === bId);
@@ -2528,7 +2466,7 @@ function renderCateringOrderTally() {
     const itemEl = document.createElement('div');
     itemEl.className = 'tally-item';
     itemEl.innerHTML = `
-      <span class="tally-name">${bentoName}</span>
+      <span class="tally-name">${escHtml(bentoName)}</span>
       <span class="tally-count">${count} 食</span>
     `;
     container.appendChild(itemEl);
@@ -2549,13 +2487,13 @@ function renderStockSection() {
       div.className = 'quick-stock-item';
       div.innerHTML = `
         <div>
-          <strong>${item.icon} ${item.name}</strong>
-          <div style="font-size:0.75rem; color:#747d8c;">${item.category}</div>
+          <strong>${escHtml(item.icon)} ${escHtml(item.name)}</strong>
+          <div style="font-size:0.75rem; color:#747d8c;">${escHtml(item.category)}</div>
         </div>
         <div class="stock-control">
-          <button class="btn-qty" onclick="adjustStock('${item.id}', -1)">-</button>
+          <button class="btn-qty" onclick="adjustStock('${escJsAttr(item.id)}', -1)">-</button>
           <strong style="font-size:1.1rem; color:#d9480f; min-width:32px; text-align:center;">${item.stock}</strong>
-          <button class="btn-qty" onclick="adjustStock('${item.id}', 1)">+</button>
+          <button class="btn-qty" onclick="adjustStock('${escJsAttr(item.id)}', 1)">+</button>
         </div>
       `;
       quickList.appendChild(div);
@@ -2595,15 +2533,15 @@ function renderStockSection() {
           const ts = parseInt(String(ord.id).replace('ord_', ''), 10);
           if (!isNaN(ts) && ts > 1000000000000) {
             const d = new Date(ts);
-            dateDisp = `${d.getMonth() + 1}/${d.getDate()} ${ord.date}`;
+            dateDisp = `${d.getMonth() + 1}/${d.getDate()} ${escHtml(ord.date)}`;
           }
         }
         const tr = document.createElement('tr');
         tr.innerHTML = `
-          <td style="font-size:0.85rem; font-weight:700; color:#495057;">${dateDisp}</td>
-          <td><strong>${ord.userName}</strong></td>
-          <td>${ord.bentoName}</td>
-          <td><span class="pill-btn" style="font-size:0.75rem;">${ord.category || ''}</span></td>
+          <td style="font-size:0.85rem; font-weight:700; color:#495057;">${escHtml(dateDisp)}</td>
+          <td><strong>${escHtml(ord.userName)}</strong></td>
+          <td>${escHtml(ord.bentoName)}</td>
+          <td><span class="pill-btn" style="font-size:0.75rem;">${escHtml(ord.category || '')}</span></td>
         `;
         tbody.appendChild(tr);
       });
@@ -2631,8 +2569,11 @@ window.adjustStock = function(bentoId, delta) {
   if (item) {
     if (delta < 0) {
       deductBentoStockFIFO(item, Math.abs(delta));
+    } else if (item.lots && item.lots.some(l => l.qty > 0)) {
+      restoreBentoStock(item, delta);
     } else {
-      addBentoStockLot(item, delta, getOffsetDateStr(7), 'ARRIVED');
+      showToast('⚠️ 賞味期限が未登録のため、編集画面からロット（期限付き）で追加してください', 'warning');
+      return;
     }
     saveMaster();
     renderAll();
@@ -2647,7 +2588,8 @@ window.setStockDirect = function(bentoId, val) {
     if (diff < 0) {
       deductBentoStockFIFO(item, Math.abs(diff));
     } else if (diff > 0) {
-      addBentoStockLot(item, diff, getOffsetDateStr(7), 'ARRIVED');
+      if (item.lots && item.lots.some(l => l.qty > 0)) restoreBentoStock(item, diff);
+      else { showToast('⚠️ 賞味期限が未登録のため、編集画面からロット（期限付き）で追加してください', 'warning'); renderAll(); return; }
     }
     saveMaster();
     renderAll();
@@ -2661,9 +2603,16 @@ window.adjustMasterStock = function(bentoId, delta) {
 window.cancelOrderHistory = function(index) {
   const removed = orderHistory.splice(index, 1)[0];
   if (removed) {
+    const _dk = removed.dateKey || getTodayKey();
+    if (dailyOrders[_dk] && Array.isArray(dailyOrders[_dk].orders)) {
+      dailyOrders[_dk].orders = dailyOrders[_dk].orders.filter(o => !(String(o.userId||'') === String(removed.userId||'') && (o.slotIndex||0) === (removed.slotIndex||0)));
+      dailyOrders[_dk].deletedKeys = Array.from(new Set([].concat(dailyOrders[_dk].deletedKeys || [], [`${removed.userId || removed.userName}_${removed.slotIndex || 0}`])));
+      if (dailyOrders[_dk].orders.length === 0) { dailyOrders[_dk].status = 'DRAFT'; dailyOrders[_dk].confirmedAt = null; }
+      saveDailyOrders();
+    }
     const item = bentoMaster.find(b => b.id === removed.bentoId);
     if (item) {
-      addBentoStockLot(item, 1, getOffsetDateStr(7), 'STOCK');
+      restoreBentoStock(item, 1);
     }
     if (removed.userId) {
       const user = porteUsers.find(u => u.id === removed.userId || u.name === removed.userName);
@@ -2863,7 +2812,7 @@ function matchCategoryItem(itemCategory, filterCategory) {
 
           lotBadgesHtml += `
             <div class="lot-badge ${statusClass}">
-              <span>📅 ${lot.expDate}</span>
+              <span>📅 ${escHtml(lot.expDate)}</span>
               <strong style="margin-left:6px; font-size:0.88rem; color:#d9480f;">${lot.qty}食</strong>
             </div>
           `;
@@ -2876,13 +2825,13 @@ function matchCategoryItem(itemCategory, filterCategory) {
     }
 
     const nameHtml = isHidden 
-      ? `<strong style="font-size:1.05rem; color:#868e96; text-decoration:line-through;">${item.name}</strong> <span class="badge-status pending" style="background:#fff0f6; color:#e64980; border-color:#ffdeeb; font-size:0.75rem; padding:2px 6px; margin-left:4px;">🙈 非表示中</span>`
-      : `<strong style="font-size:1.05rem; color:#212529;">${item.name}</strong>`;
+      ? `<strong style="font-size:1.05rem; color:#868e96; text-decoration:line-through;">${escHtml(item.name)}</strong> <span class="badge-status pending" style="background:#fff0f6; color:#e64980; border-color:#ffdeeb; font-size:0.75rem; padding:2px 6px; margin-left:4px;">🙈 非表示中</span>`
+      : `<strong style="font-size:1.05rem; color:#212529;">${escHtml(item.name)}</strong>`;
 
     rowsHtml += `
       <tr style="${isHidden ? 'background:#f8f9fa; opacity:0.75;' : ''}">
         <td style="width: 120px;">
-          <span class="cat-pill">${item.category}</span>
+          <span class="cat-pill">${escHtml(item.category)}</span>
         </td>
         <td style="width: 240px;">
           ${nameHtml}
@@ -2904,7 +2853,7 @@ function matchCategoryItem(itemCategory, filterCategory) {
           ${isToday ? '<span class="badge-status done">本日5品</span>' : '<span style="color:#adb5bd; font-size:0.85rem;">-</span>'}
         </td>
         <td style="width: 100px; text-align:center; white-space:nowrap;">
-          <button class="btn btn-sm btn-outline" style="font-weight:700; white-space:nowrap; padding:4px 10px;" onclick="openEditBentoModal('${item.id}')">✏️ 編集</button>
+          <button class="btn btn-sm btn-outline" style="font-weight:700; white-space:nowrap; padding:4px 10px;" onclick="openEditBentoModal('${escJsAttr(item.id)}')">✏️ 編集</button>
         </td>
       </tr>
     `;
@@ -3120,7 +3069,7 @@ function renderModalLotRows() {
 
         <div style="background:#fff4e6; border:1.5px solid #ff922b; border-radius:12px; padding:6px 12px; display:flex; align-items:center; gap:6px; white-space:nowrap;">
           <span style="font-size:0.9rem; font-weight:900; color:#d9480f; white-space:nowrap;">📅 賞味期限:</span>
-          <input type="date" value="${lot.expDate}" style="font-weight:800; font-size:0.9rem; padding:4px 8px; border-radius:8px; border:1.5px solid #ff922b; background:#ffffff; color:#d9480f; cursor:pointer; width:145px;" onchange="updateModalLotField(${idx}, 'expDate', this.value)">
+          <input type="date" value="${escHtml(lot.expDate)}" style="font-weight:800; font-size:0.9rem; padding:4px 8px; border-radius:8px; border:1.5px solid #ff922b; background:#ffffff; color:#d9480f; cursor:pointer; width:145px;" onchange="updateModalLotField(${idx}, 'expDate', this.value)">
         </div>
       </div>
     `;
@@ -3155,8 +3104,8 @@ window.openAddLotModal = function(bentoId) {
       const div = document.createElement('div');
       div.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:4px 0; border-bottom:1px dashed #dee2e6; font-size:0.9rem;';
       div.innerHTML = `
-        <span><strong>${label}</strong>: 📅 <strong>${l.expDate}</strong> (${l.qty}食)</span>
-        <button type="button" class="btn btn-sm btn-outline-danger" style="padding:2px 8px; font-size:0.75rem;" onclick="deleteBentoLot('${item.id}', ${idx})">削除</button>
+        <span><strong>${label}</strong>: 📅 <strong>${escHtml(l.expDate)}</strong> (${l.qty}食)</span>
+        <button type="button" class="btn btn-sm btn-outline-danger" style="padding:2px 8px; font-size:0.75rem;" onclick="deleteBentoLot('${escJsAttr(item.id)}', ${idx})">削除</button>
       `;
       listEl.appendChild(div);
     });
@@ -3190,14 +3139,13 @@ window.deleteBentoLot = function(bentoId, lotIndex) {
 };
 
 function updateHeaderStats() {
-  const bentoUsers = porteUsers.filter(u => u.wantsBento !== false);
-  const totalUsers = bentoUsers.length;
-  const orderedUsers = bentoUsers.filter(u => u.selectedBentoId).length;
-
+  applyAbsentFinal(porteUsers);
+  const bentoUsers = porteUsers.filter(u => !isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0);
+  const orderedMeals = bentoUsers.reduce((s,u)=>s+(u.selectedBentoIds||[]).filter(Boolean).length,0);
   const userCountEl = document.getElementById('headerUserCount');
-  if (userCountEl) userCountEl.textContent = `${totalUsers}名 (全${porteUsers.length}名)`;
+  if (userCountEl) userCountEl.textContent = `${bentoUsers.length}名 (登録${porteUsers.length}名)`;
   const orderedCountEl = document.getElementById('headerOrderedCount');
-  if (orderedCountEl) orderedCountEl.textContent = `${orderedUsers}食`;
+  if (orderedCountEl) orderedCountEl.textContent = `${orderedMeals}食`;
 
   const totalStock = bentoMaster.reduce((sum, item) => sum + (parseInt(item.stock, 10) || 0), 0);
   const stockEl = document.getElementById('headerTotalStockCount');
@@ -3352,10 +3300,10 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
     let loadedUsers = [];
     if (userRes.data && userRes.data.length > 0) {
       userRes.data.forEach((u, idx) => {
-        // 利用終了・退所済みの利用者は除外
-        if (u.userStatus === '利用終了' || u.userStatus === '退所' || u.status === '利用終了' || u.status === '退所') return;
+        // Porte本体の判定に合わせる: 終了日が未来なら在籍、終了日当日も含む。終了日なしで利用終了なら除外
         if (u.enrollDate && u.enrollDate > todayStr) return;
-        if (u.endDate && u.endDate < todayStr) return;
+        if (u.endDate && String(u.endDate).slice(0,10) < todayStr) return;
+        if (!u.endDate && (u.userStatus === '利用終了' || u.userStatus === '退所' || u.status === '利用終了' || u.status === '退所')) return;
 
         const daysJp = ['日', '月', '火', '水', '木', '金', '土'];
         const todayDayJp = daysJp[now.getDay()];
@@ -3367,7 +3315,7 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
         // 利用曜日のチェック
         const sc = getUserScheduleForDate(u, todayStr);
         const scheduleDays = (sc.scheduleDays || '').split(',').map(s => s.trim()).filter(Boolean);
-        const isScheduledToday = scheduleDays.length === 0 || scheduleDays.includes(todayDayJp);
+        const isScheduledToday = scheduleDays.includes(todayDayJp);
 
         // 欠席・お休み判定
         let isAbsent = false;
@@ -3387,8 +3335,8 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
             String(r.status || '').includes('体調')
           );
         } else {
-          // 出欠レコードがない場合、登録利用曜日に入っていなければ「お休み（利用曜日外）」判定
-          if (scheduleDays.length > 0 && !isScheduledToday) {
+          // 出欠レコードがない場合、利用曜日（未設定含む）に入っていなければ対象外
+          if (!isScheduledToday) {
             isAbsent = true;
           }
         }
@@ -3396,18 +3344,10 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
         const curB = (r && r.bento !== undefined && r.bento !== null && r.bento !== '') ? String(r.bento).trim() : (sc.bento ? String(sc.bento).trim() : '');
         const curMeal = (r && r.meal !== undefined && r.meal !== null) ? r.meal : u.meal;
 
-        // お弁当が必要（wantsBento = true）かの判定：
-        // 欠席・お休みでない限り、明示的に「不要」「なし」と指定されていない場合はデフォルトで true
-        const isExplicitNegative = (val) => {
-          const s = String(val || '').trim();
-          return s === 'なし' || s === '不要' || s === '無' || s === '持参' || s === '0' || s === '0食' || s === '0個' || s === 'false';
-        };
-
+        // お弁当要否は明示的に「あり/必要/○食」の場合のみ対象。未設定は対象外（要確認）
         let wantsBento = false;
-        if (!isAbsent) {
-          if (!isExplicitNegative(curB) && !isExplicitNegative(curMeal)) {
-            wantsBento = true;
-          }
+        if (!isAbsent && isBentoPositive(curB, curMeal)) {
+          wantsBento = true;
         }
 
         const noteText = (r && r.notes) ? r.notes : (u.note || u.特記事項 || '');
@@ -3417,8 +3357,8 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
             fullNote = noteText ? `【通院】${noteText}` : '【通院】';
           } else if (r && (r.status === '体調不良' || String(r.status).includes('体調'))) {
             fullNote = noteText ? `【体調不良】${noteText}` : '【体調不良】';
-          } else if (!r && scheduleDays.length > 0 && !isScheduledToday) {
-            fullNote = noteText ? `【利用曜日外】${noteText}` : '【利用曜日外(本日お休み)】';
+          } else if (!r && !isScheduledToday) {
+            fullNote = noteText ? `【利用曜日外】${noteText}` : (scheduleDays.length === 0 ? '【利用曜日未設定・要確認】' : '【利用曜日外(本日お休み)】');
           } else {
             fullNote = noteText ? `【本日お休み】${noteText}` : '【本日お休み】';
           }
@@ -3498,11 +3438,12 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
         if (sLid === 'administrator' || sNameLower === 'administrator') return;
 
         // 退職・離職・非表示スタッフは除外
+        const _st = String(s.status || s.userStatus || '').trim();
         const isStaffResigned = (
-          s.userStatus === '退職' || s.userStatus === '退職済' || s.userStatus === '利用終了' || s.userStatus === '退所' ||
-          s.status === '退職' || s.status === '退職済' || s.status === '離職' || s.status === '無効' || s.status === '非表示' ||
-          (s.startDate && s.startDate > todayStr) ||
-          (s.endDate && s.endDate <= todayStr)
+          ['無効','非表示','削除'].includes(_st) || s.isArchived === true || s.active === false ||
+          (s.startDate && String(s.startDate).slice(0,10) > todayStr) ||
+          (s.endDate && String(s.endDate).slice(0,10) < todayStr) ||
+          (!s.endDate && (['退職','退職済','離職','利用終了','退所'].includes(_st) || s.isRetired === true))
         );
         if (isStaffResigned) return;
 
@@ -3536,21 +3477,18 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
       });
     }
 
-    if (loadedUsers.length > 0) {
-      applyDailyOrdersToPorteUsers(dailyOrders, loadedUsers);
-      porteUsers = mergePorteUsers(loadedUsers, porteUsers);
-    } else {
-      showToast('⚠️ テーブル内にデータが見つかりませんでした。', 'warning');
-      return;
-    }
+    // DB取得成功時はDBを正とする。0人なら0人と表示する（古いリストを残さない）
+    applyDailyOrdersToPorteUsers(dailyOrders, loadedUsers);
+    porteUsers = applyAbsentFinal(mergePorteUsers(loadedUsers, porteUsers));
 
     savePorteUsers();
-    const bentoCount = porteUsers.filter(u => u.wantsBento).length;
+    const bentoCount = porteUsers.filter(u => !isUserAbsent(u) && u.wantsBento === true && u.bentoCount > 0).length;
     showToast(`⚡ Porte DBから${porteUsers.length}名の利用者データを読み込みました！（お弁当対象: ${bentoCount}名）`, 'success');
     renderAll();
   } catch (err) {
     console.error('Porte DB read error:', err);
-    showToast(`❌ Supabase接続エラー: ${err.message || 'URL・APIキーをご確認ください'}`, 'warning');
+    setBentoSyncStatus('error', '⚠️ 最新取得失敗（古い表示の可能性）');
+    showToast(`❌ 最新の利用者取得に失敗しました（表示は古い可能性があります）: ${err.message || ''}`, 'warning');
   }
 }
 
@@ -3583,14 +3521,16 @@ function setupEventListeners() {
   const bulkBtn = document.getElementById('bulkSet10StockBtn');
   if (bulkBtn) {
     bulkBtn.addEventListener('click', () => {
-      if (confirm('全商品の在庫数を一律10食に更新しますか？')) {
+      if (confirm('全商品の在庫数を一律10食に更新しますか？現在の在庫・賞味期限は上書きされます。') && confirm('本当に実行しますか？（実行前の状態はバックアップされ、undoBulkStock() で戻せます）')) {
+        localStorage.setItem('bento_master_backup_bulk', JSON.stringify(bentoMaster));
         bentoMaster.forEach(item => {
-          item.lots = [{ id: 'lot_' + Date.now(), type: 'STOCK', qty: 10, expDate: getOffsetDateStr(7) }];
+          const exp = (item.lots && item.lots.length > 0) ? item.lots.slice().sort((a,b)=>new Date(a.expDate)-new Date(b.expDate))[0].expDate : getOffsetDateStr(7);
+          item.lots = [{ id: 'lot_' + Date.now() + '_' + item.id, type: 'STOCK', qty: 10, expDate: exp }];
           recalculateBentoTotalStock(item);
         });
         saveMaster();
         renderAll();
-        showToast('📦 全商品の在庫を一律10食に更新しました！', 'success');
+        showToast('📦 全商品の在庫を一律10食に更新しました！（戻す場合は undoBulkStock）', 'success');
       }
     });
   }
@@ -3625,11 +3565,10 @@ function pickBalancedTodaysMenu(preferStockOnly = true) {
   const scored = pool.map(item => {
     const earliestExp = getBentoEarliestExpDate(item);
     const expTime = earliestExp !== '9999-12-31' ? new Date(earliestExp).getTime() : (Date.now() + 30 * 86400000);
-    const jitter = Math.random() * 2.5 * 86400000;
-    return { item, score: expTime + jitter };
+    return { item, score: expTime };
   });
 
-  scored.sort((a, b) => a.score - b.score);
+  scored.sort((a, b) => (a.score - b.score) || String(a.item.id).localeCompare(String(b.item.id)));
   const candidates = scored.map(s => s.item);
 
   // 2. カテゴリーバランス調整（魚・肉・その他をバランスよく抽出）
@@ -3666,7 +3605,7 @@ function pickBalancedTodaysMenu(preferStockOnly = true) {
     }
   }
 
-  return selected.slice(0, 5).sort(() => Math.random() - 0.5).map(b => b.id);
+  return selected.slice(0, 5).map(b => b.id);
 }
 
 // 5品カスタム手動選択モーダル機能
@@ -3736,7 +3675,7 @@ window.renderPickFiveGrid = function() {
     `;
 
     if (isSoldOut) {
-      card.onclick = () => showToast(`⚠️ 『${item.name}』は在庫切れ（0食）のため選択できません。`, 'warning');
+      card.onclick = () => showToast(`⚠️ 『${escHtml(item.name)}』は在庫切れ（0食）のため選択できません。`, 'warning');
     } else {
       card.onclick = () => togglePickFiveItem(item.id);
     }
@@ -3745,11 +3684,11 @@ window.renderPickFiveGrid = function() {
       <div style="display:flex; align-items:center; gap:10px;">
         <span style="font-size:1.6rem; opacity:${isSoldOut ? 0.5 : 1};">${item.icon || '🍱'}</span>
         <div>
-          <div style="font-weight:800; font-size:0.95rem; color:${isSoldOut ? '#868e96' : '#212529'};">${item.name}</div>
+          <div style="font-weight:800; font-size:0.95rem; color:${isSoldOut ? '#868e96' : '#212529'};">${escHtml(item.name)}</div>
           <div style="font-size:0.78rem; color:#747d8c; margin-top:2px;">
-            <span class="cat-pill" style="font-size:0.7rem; padding:1px 6px;">${item.category}</span>
+            <span class="cat-pill" style="font-size:0.7rem; padding:1px 6px;">${escHtml(item.category)}</span>
             <span style="margin-left:6px;">在庫: <strong style="color:${isSoldOut ? '#e03131' : '#d9480f'};">${item.stock}食</strong></span>
-            ${isSoldOut ? '<span style="color:#e03131; font-weight:800; font-size:0.75rem; background:#ffe3e3; padding:2px 6px; border-radius:6px; margin-left:6px;">在庫切れ(選択不可)</span>' : `<span style="margin-left:6px;">賞味期限: 📅 ${expText}</span>`}
+            ${isSoldOut ? '<span style="color:#e03131; font-weight:800; font-size:0.75rem; background:#ffe3e3; padding:2px 6px; border-radius:6px; margin-left:6px;">在庫切れ(選択不可)</span>' : `<span style="margin-left:6px;">賞味期限: 📅 ${escHtml(expText)}</span>`}
           </div>
         </div>
       </div>
@@ -3765,7 +3704,7 @@ window.renderPickFiveGrid = function() {
 window.togglePickFiveItem = function(bentoId) {
   const item = bentoMaster.find(b => b.id === bentoId);
   if (item && item.stock <= 0) {
-    showToast(`⚠️ 『${item.name}』は在庫切れ（0食）のため選択できません。在庫があるお弁当をお選びください。`, 'warning');
+    showToast(`⚠️ 『${escHtml(item.name)}』は在庫切れ（0食）のため選択できません。在庫があるお弁当をお選びください。`, 'warning');
     return;
   }
 
@@ -3811,7 +3750,7 @@ window.savePickFiveSelection = function() {
         todaysMenuIds = pickBalancedTodaysMenu(true);
         saveTodaysMenu();
         renderAll();
-        showToast('🍱 賞味期限の短い商品を優先し、魚・お肉のバランスよく本日の5品を選出しました！', 'success');
+        showToast('🍱 賞味期限の短い商品を優先し、魚・お肉のバランスよく本日の5品を選出しました！（同じ条件では同じ結果になります）', 'success');
       }, 400);
     });
   }
@@ -3930,7 +3869,7 @@ function exportHistoryCsv() {
   }
   let csv = '日時,利用者名,注文お弁当,カテゴリ\n';
   orderHistory.forEach(ord => {
-    csv += `"${ord.date}","${ord.userName}","${ord.bentoName}","${ord.category}"\n`;
+    csv += `${csvCell(ord.date)},${csvCell(ord.userName)},${csvCell(ord.bentoName)},${csvCell(ord.category)}\n`;
   });
   const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
@@ -3951,7 +3890,7 @@ function parsePorteCsvFile(file) {
   if (!file) return;
   const reader = new FileReader();
   reader.onload = (e) => {
-    showToast('CSVファイルを読み込みました', 'success');
+    showToast('⚠️ CSV読み込みは現在使えません。利用者は「利用者更新」でPorte DBから読み込んでください', 'warning');
   };
   reader.readAsText(file);
 }
@@ -4048,7 +3987,7 @@ function parsePorteCsvFile(file) {
         saveMaster();
         renderAll();
         closeAddLotModal();
-        showToast(`🚚 『${item.name}』に ${expDate} 期限 ${qty}食 の新規入荷分を追加・保存しました！`, 'success');
+        showToast(`🚚 『${escHtml(item.name)}』に ${expDate} 期限 ${qty}食 の新規入荷分を追加・保存しました！`, 'success');
       }
     });
   }
@@ -4077,6 +4016,7 @@ function openEditBentoModal(id) {
       document.getElementById('bentoCategoryInput').value = item.category;
       document.getElementById('bentoIconInput').value = item.icon || '🍱';
       document.getElementById('bentoDescInput').value = item.desc || '';
+      const _pe = document.getElementById('bentoPriceInput'); if (_pe) _pe.value = getBentoPrice(item);
 
       tempModalLots = JSON.parse(JSON.stringify(item.lots || []));
 
@@ -4099,6 +4039,7 @@ function openEditBentoModal(id) {
     document.getElementById('editBentoId').value = '';
     document.getElementById('bentoForm').reset();
     document.getElementById('bentoIconInput').value = '🍱';
+    const _pe2 = document.getElementById('bentoPriceInput'); if (_pe2) _pe2.value = 500;
 
     tempModalLots = [
       { id: 'lot_init_1', type: 'STOCK', qty: 5, expDate: getOffsetDateStr(7) }
@@ -4124,6 +4065,8 @@ function handleSaveBentoForm(e) {
   const category = document.getElementById('bentoCategoryInput').value;
   const icon = document.getElementById('bentoIconInput').value.trim() || '🍱';
   const desc = document.getElementById('bentoDescInput').value.trim();
+  const priceVal = parseInt((document.getElementById('bentoPriceInput') || {}).value, 10);
+  const price = (priceVal > 0) ? priceVal : 500;
 
   if (!name) return;
 
@@ -4138,6 +4081,7 @@ function handleSaveBentoForm(e) {
       item.category = category;
       item.icon = icon;
       item.desc = desc;
+      item.price = price;
       item.lots = validLots;
       item.stock = newTotalStock;
     }
@@ -4149,6 +4093,7 @@ function handleSaveBentoForm(e) {
       category,
       icon,
       desc,
+      price,
       lots: validLots,
       stock: newTotalStock
     };
@@ -4198,9 +4143,9 @@ window.toggleBentoHidden = function(id) {
   renderAll();
 
   if (item.isHidden) {
-    showToast(`🙈 『${item.name}』を非表示に設定しました`, 'info');
+    showToast(`🙈 『${escHtml(item.name)}』を非表示に設定しました`, 'info');
   } else {
-    showToast(`👁️ 『${item.name}』の非表示を解除し、通常表示に戻しました`, 'success');
+    showToast(`👁️ 『${escHtml(item.name)}』の非表示を解除し、通常表示に戻しました`, 'success');
   }
 };
 
@@ -4267,7 +4212,7 @@ window.openAddPastOrderModal = function() {
     porteUsers.forEach(u => {
       const opt = document.createElement('option');
       opt.value = u.id;
-      opt.textContent = `${u.name} (${u.type || '通所'})`;
+      opt.textContent = `${escHtml(u.name)} (${u.type || '通所'})`;
       userSelect.appendChild(opt);
     });
   }
@@ -4278,7 +4223,7 @@ window.openAddPastOrderModal = function() {
     bentoMaster.forEach(b => {
       const opt = document.createElement('option');
       opt.value = b.id;
-      opt.textContent = `${b.icon || '🍱'} ${b.name} (${b.category || '一般'})`;
+      opt.textContent = `${b.icon || '🍱'} ${escHtml(b.name)} (${b.category || '一般'})`;
       bentoSelect.appendChild(opt);
     });
   }
@@ -4371,5 +4316,5 @@ window.savePastOrder = async function() {
 
   closeAddPastOrderModal();
   renderAll();
-  showToast(`🎉 ${dateVal} の注文（${user.name}様：${bento.name}）を履歴に登録・共有しました！`, 'success');
+  showToast(`🎉 ${dateVal} の注文（${escHtml(user.name)}様：${bento.name}）を履歴に登録・共有しました！`, 'success');
 };
