@@ -84,18 +84,16 @@ begin
      or to_regclass('public."スタッフ"') is null then
     raise exception '勤怠・作業系テーブルが不足しています';
   end if;
-  if not exists (select 1 from information_schema.columns
-                 where table_schema='public' and table_name='staff_profiles'
-                   and column_name='legacy_staff_id') then
-    raise exception 'staff_profiles.legacy_staff_id がありません';
-  end if;
-  if exists (select 1 from unnest(array['スタッフ出欠','作業スケジュール']) as t(tbl)
-             where not exists (select 1 from information_schema.columns
-                               where table_schema='public' and table_name=t.tbl
-                                 and column_name='store_id')) then
-    raise exception 'スタッフ出欠 / 作業スケジュール に store_id 列がありません。店舗分離RLS設計SQLを先に実行してください';
-  end if;
 end $$;
+
+-- 列の自己補完（実行順序に依存しないため。修正SQL_09・店舗分離SQLと重複しても
+-- if not exists で無害。legacy_staff_id の中身の補完は別途必要）
+alter table public.staff_profiles
+  add column if not exists legacy_staff_id text;
+alter table public."スタッフ出欠"
+  add column if not exists store_id uuid references public.stores(id) on delete restrict;
+alter table public."作業スケジュール"
+  add column if not exists store_id uuid references public.stores(id) on delete restrict;
 
 create extension if not exists pgcrypto with schema extensions;
 
@@ -134,6 +132,7 @@ declare
   v_today text := to_char((now() at time zone 'Asia/Tokyo')::date, 'YYYY-MM-DD');
   v_now text := to_char((now() at time zone 'Asia/Tokyo'), 'HH24:MI');
   v_existing record;
+  v_has_existing boolean := false;
   v_shift text;
   v_store_id uuid;
   v_rows integer;
@@ -186,7 +185,7 @@ begin
        or v_auth.deleted_at is not null
        or (v_auth.banned_until is not null and v_auth.banned_until > now())
        or v_auth.encrypted_password is null
-       or extensions.crypt('hitotsugi-' || p_pin, v_auth.encrypted_password) <> v_auth.encrypted_password then
+       or crypt('hitotsugi-' || p_pin, v_auth.encrypted_password) <> v_auth.encrypted_password then
       insert into public.staff_pin_attempts (staff_id, fail_count, locked_until, updated_at)
       values (p_staff_id, 1, null, now())
       on conflict (staff_id) do update
@@ -208,6 +207,8 @@ begin
     from public."スタッフ出欠"
    where "staffId" = p_staff_id and "date" = v_today
    limit 2;
+  -- 後続の select into で FOUND が上書きされるため、ここで固定する
+  v_has_existing := found;
   if (select count(*) from public."スタッフ出欠"
        where "staffId" = p_staff_id and "date" = v_today) > 1 then
     return jsonb_build_object('ok', false, 'error', '本日の勤怠記録が重複しています。管理者に確認してください');
@@ -217,11 +218,11 @@ begin
     from public.staff_stores ss where ss.staff_id = v_target.id limit 1;
 
   if p_action = 'in' then
-    if found and coalesce(v_existing."startTime", '') <> '' then
+    if v_has_existing and coalesce(v_existing."startTime", '') <> '' then
       return jsonb_build_object('ok', false, 'error',
         'すでに出勤打刻されています（' || v_existing."startTime" || '）');
     end if;
-    v_shift := nullif(v_existing.shift, '');
+    v_shift := case when v_has_existing then nullif(v_existing.shift, '') end;
     if v_shift is null then
       select nullif(pattern, '') into v_shift
         from public."シフト"
@@ -231,7 +232,7 @@ begin
         v_shift := '日勤';
       end if;
     end if;
-    if found then
+    if v_has_existing then
       update public."スタッフ出欠"
          set "startTime" = v_now, shift = v_shift
        where id = v_existing.id and coalesce("startTime", '') = '';
@@ -246,7 +247,7 @@ begin
     end if;
     return jsonb_build_object('ok', true, 'time', v_now, 'shift', v_shift, 'date', v_today);
   else
-    if not found or coalesce(v_existing."startTime", '') = '' then
+    if not v_has_existing or coalesce(v_existing."startTime", '') = '' then
       return jsonb_build_object('ok', false, 'error', '出勤記録がありません。管理者に確認してください');
     end if;
     if coalesce(v_existing."endTime", '') <> '' then

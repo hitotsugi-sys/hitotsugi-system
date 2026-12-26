@@ -28,6 +28,11 @@ begin
   end if;
 end $$;
 
+-- legacy_staff_id 列の自己補完（修正SQL_09未実行でも事前確認が
+-- 「column legacy_staff_id does not exist」で落ちないため。中身の補完は別途）
+alter table public.staff_profiles
+  add column if not exists legacy_staff_id text;
+
 -- ---------------------------------------------------------------------
 -- 1. 事前確認（読み取りのみ。ここだけ先に実行して結果を見る）
 -- ---------------------------------------------------------------------
@@ -65,8 +70,9 @@ from (
 select count(*) as active_stores from public.stores where is_active;
 
 -- 1-5. 名簿RPCが password 列を返していないか（false であること）
-select (pg_get_functiondef('public.list_staff_names()'::regprocedure) ilike '%password%')
-       as roster_rpc_mentions_password;
+select case when to_regprocedure('public.list_staff_names()') is null then null
+            else (pg_get_functiondef('public.list_staff_names()'::regprocedure) ilike '%password%')
+       end as roster_rpc_mentions_password;
 
 -- 1-6. 「スタッフ」表への anon / authenticated の直接権限の現状
 select grantee, privilege_type

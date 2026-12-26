@@ -15,7 +15,7 @@ begin
     select * from (values
       ('出欠', 'userId'), ('出欠', 'date'),
       ('日報', 'userId'), ('日報', 'date'),
-      ('設定', 'key'),
+      ('設定', 'key'), ('設定', 'store_id'),
       ('代理受領', 'userId'), ('代理受領', 'serviceYearMonth')
     ) as t(tbl, col)
   loop
@@ -31,19 +31,20 @@ begin
 end $$;
 
 -- 1) 重複確認（結果が返ったら先に整理する）
-select "userId", date, count(*) as cnt
+select "userId", "date", count(*) as cnt
 from public."出欠"
-group by "userId", date
+group by "userId", "date"
 having count(*) > 1;
 
-select "userId", date, count(*) as cnt
+select "userId", "date", count(*) as cnt
 from public."日報"
-group by "userId", date
+group by "userId", "date"
 having count(*) > 1;
 
-select key, count(*) as cnt
+-- 設定は店舗ごとに同じキーが有り得るため (store_id, key) で見る
+select store_id, key, count(*) as cnt
 from public."設定"
-group by key
+group by store_id, key
 having count(*) > 1;
 
 select "userId", "serviceYearMonth", count(*) as cnt
@@ -55,13 +56,15 @@ having count(*) > 1;
 begin;
 
 create unique index if not exists uq_attendance_user_date
-  on public."出欠" ("userId", date);
+  on public."出欠" ("userId", "date");
 
 create unique index if not exists uq_daily_user_date
-  on public."日報" ("userId", date);
+  on public."日報" ("userId", "date");
 
+-- key 単独ではなく店舗＋キー（2店舗目で同じキーが作れなくなるため。
+-- store_id が NULL の行同士も重複として扱う）
 create unique index if not exists uq_settings_key
-  on public."設定" (key);
+  on public."設定" ((coalesce(store_id, '00000000-0000-0000-0000-000000000000'::uuid)), key);
 
 create unique index if not exists uq_proxy_user_month
   on public."代理受領" ("userId", "serviceYearMonth");
