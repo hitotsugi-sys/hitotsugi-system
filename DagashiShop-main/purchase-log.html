@@ -2730,9 +2730,111 @@
       }
     }
 
+    // ================= 店舗名照合・仕入れ先マスタ共通処理 =================
+    // 店舗名の照合は正規化した完全一致のみ（部分一致で他店舗の実績を拾わない）
+    function normalizeStoreName(name) {
+      return String(name || '').normalize('NFKC').replace(/[\s　]+/g, ' ').trim();
+    }
+
+    function findSupplierByName(storeName) {
+      var target = normalizeStoreName(storeName);
+      if (!target) return null;
+      return ALL_SUPPLIERS.find(function (s) {
+        return normalizeStoreName(s.name) === target;
+      }) || null;
+    }
+
+    // その商品の最新ロット（ALL_RESTOCKはid降順。店舗が記録されたもの）
+    function latestRestockLotForProduct(productId) {
+      return ALL_RESTOCK.find(function (r) {
+        var rPid = String(r.productId || r.product_id || '').trim();
+        if (rPid !== String(productId)) return false;
+        var sName = parseStoreFromNm(r.nm);
+        return sName && sName !== '店舗未記入' && sName !== '購入先未記録';
+      }) || null;
+    }
+
+    // 商品×店舗の仕入れ先マスタ行（複数あればis_primary優先、なければ最新行）
+    function findProductSupplierRow(productId, supplierId) {
+      var list = ALL_PRODUCT_SUPPLIERS.filter(function (item) {
+        return String(item.product_id) === String(productId) && String(item.supplier_id) === String(supplierId);
+      });
+      if (list.length === 0) return null;
+      return list.find(function (x) { return x.is_primary; }) || list[list.length - 1];
+    }
+
+    // 仕入れ保存時に商品×店舗マスタ(product_suppliers)へ税込金額でupsertし、
+    // 他店舗のis_primaryを下ろす。商品系マスタは管理者のみ書き込み可（RLS）のため、
+    // 職員一般では失敗する。その場合も仕入れ登録自体は止めない（fail-soft）。
+    // opts.throwOnError=true のときだけ失敗を呼び出し元へ伝える（価格台帳保存用）。
+    function upsertProductSupplierForPurchase(productId, storeName, buyPriceIncl, buyQty, opts) {
+      opts = opts || {};
+      var supObj = findSupplierByName(storeName);
+      if (!productId || !supObj || !supObj.id || !(buyPriceIncl > 0)) {
+        return Promise.resolve(false);
+      }
+      var existingPs = findProductSupplierRow(productId, supObj.id);
+
+      // 他店舗行のis_primaryを下ろす（失敗しても続行）
+      var demotePromises = ALL_PRODUCT_SUPPLIERS.filter(function (ps) {
+        return String(ps.product_id) === String(productId) && ps.is_primary &&
+          String(ps.supplier_id) !== String(supObj.id);
+      }).map(function (ps) {
+        return GAS.saveProductSupplier({
+          id: ps.id,
+          product_id: ps.product_id,
+          supplier_id: ps.supplier_id,
+          buy_price: ps.buy_price,
+          buy_qty: ps.buy_qty,
+          is_primary: false
+        }).then(function () {
+          ps.is_primary = false;
+        }).catch(function (e) {
+          console.warn('is_primary demote skipped:', e);
+        });
+      });
+
+      return Promise.all(demotePromises).then(function () {
+        return GAS.saveProductSupplier({
+          id: existingPs ? existingPs.id : undefined,
+          product_id: productId,
+          supplier_id: supObj.id,
+          buy_price: buyPriceIncl,
+          buy_qty: buyQty,
+          is_primary: true
+        });
+      }).then(function () {
+        if (existingPs) {
+          existingPs.buy_price = buyPriceIncl;
+          existingPs.buy_qty = buyQty;
+          existingPs.is_primary = true;
+        } else {
+          ALL_PRODUCT_SUPPLIERS.push({
+            id: Date.now(),
+            product_id: productId,
+            supplier_id: supObj.id,
+            buy_price: buyPriceIncl,
+            buy_qty: buyQty,
+            is_primary: true
+          });
+        }
+        return true;
+      }).catch(function (e) {
+        console.warn('product_suppliers upsert skipped:', e);
+        if (opts.throwOnError) throw e;
+        return false;
+      });
+    }
+
     function handleFormStoreChange() {
       var storeName = (document.getElementById('formStore') ? document.getElementById('formStore').value : '').trim();
-      if (!storeName) return;
+      if (!storeName) {
+        document.getElementById('formBuyPrice').value = '';
+        showFormPriceNotice('💡 購入店舗を選んでください（記録なし）', true);
+        calcTanka();
+        calcMargin();
+        return;
+      }
 
       // 対象商品の特定（SELECTED_PRODUCT、インライン入力名、formProductId から柔軟に取得）
       var prod = SELECTED_PRODUCT;
@@ -2756,26 +2858,23 @@
       var sourceDesc = '';
 
       // 1. ALL_PRODUCT_SUPPLIERS から探す（is_primary優先、複数あれば最新レコード）
-      var supObj = ALL_SUPPLIERS.find(function (s) { return s.name === storeName; });
+      var supObj = findSupplierByName(storeName);
       if (supObj) {
-        var matchingPsList = ALL_PRODUCT_SUPPLIERS.filter(function (item) {
-          return String(item.product_id) === String(prod.id) && String(item.supplier_id) === String(supObj.id);
-        });
-        if (matchingPsList.length > 0) {
-          var ps = matchingPsList.find(function (x) { return x.is_primary; }) || matchingPsList[matchingPsList.length - 1];
+        var ps = findProductSupplierRow(prod.id, supObj.id);
+        if (ps) {
           if (ps.buy_price !== undefined && ps.buy_price !== null) foundPrice = ps.buy_price;
           if (ps.buy_qty) foundIri = ps.buy_qty;
           sourceDesc = '仕入れ先マスタ';
         }
       }
 
-      // 2. 見つからなければ過去の仕入れロット（ALL_RESTOCK）から探す
+      // 2. 見つからなければ過去の仕入れロット（ALL_RESTOCK）から探す（正規化した完全一致のみ）
       if (foundPrice === null) {
+        var targetStore = normalizeStoreName(storeName);
         var matchingRestocks = ALL_RESTOCK.filter(function (r) {
           var rPid = String(r.productId || r.product_id || '').trim();
           if (rPid !== String(prod.id)) return false;
-          var rStore = parseStoreFromNm(r.nm);
-          return rStore === storeName || rStore.includes(storeName) || storeName.includes(rStore);
+          return normalizeStoreName(parseStoreFromNm(r.nm)) === targetStore;
         });
         if (matchingRestocks.length > 0) {
           var latestR = matchingRestocks[0];
@@ -2786,19 +2885,16 @@
       }
 
       // 3. 価格反映とユーザー通知
+      // 保存済みの前回値段は税込なので、税区分も税込に切り替えて二重課税を防ぐ
       if (foundPrice !== null) {
         document.getElementById('formBuyPrice').value = foundPrice;
+        document.getElementById('formTaxMode').value = 'incl';
         if (foundIri) document.getElementById('formIri').value = foundIri;
-        showFormPriceNotice('🏬 ' + storeName + ' の' + sourceDesc + '（' + foundPrice + '円）を反映しました', false);
+        showFormPriceNotice('🏬 ' + storeName + ' の' + sourceDesc + '（税込 ' + foundPrice + '円）を反映しました', false);
       } else {
-        // 該当店舗での記録がない場合、商品マスタの標準値をセット（前の店舗の価格を引きずらない）
-        if (prod.buy_price) {
-          document.getElementById('formBuyPrice').value = prod.buy_price;
-          showFormPriceNotice('💡 ' + storeName + ' での過去記録なし（商品標準: ' + prod.buy_price + '円 を表示）', true);
-        } else {
-          document.getElementById('formBuyPrice').value = '';
-          showFormPriceNotice('💡 ' + storeName + ' での過去仕入れ記録はありません', true);
-        }
+        // 該当店舗での記録がない場合、他店舗の金額（products.buy_price）は出さず記録なしと明示する
+        document.getElementById('formBuyPrice').value = '';
+        showFormPriceNotice('💡 ' + storeName + ' での記録なし（仕入れ金額を入力してください）', true);
         if (prod.buy_qty) document.getElementById('formIri').value = prod.buy_qty;
       }
 
@@ -4846,26 +4942,37 @@
         img.style.display = 'none';
       }
 
-      // 1. 主な仕入れ先マスタ（is_primary）があれば優先選択
-      var primaryPs = ALL_PRODUCT_SUPPLIERS.find(function (ps) {
-        return String(ps.product_id) === String(prod.id) && ps.is_primary;
-      });
-      if (!primaryPs) {
-        primaryPs = ALL_PRODUCT_SUPPLIERS.find(function (ps) {
-          return String(ps.product_id) === String(prod.id);
-        });
-      }
+      // 店舗の初期値は「前回仕入れた店舗」（最新ロット）。なければ空欄に戻し、
+      // 前に選んだ店舗や古いis_primaryを引きずらない。
+      // 金額は表示中の店舗と出所が一致する値だけ入れる（他店舗の金額は出さない）。
+      var latestLot = latestRestockLotForProduct(prod.id);
+      var latestStoreName = latestLot ? parseStoreFromNm(latestLot.nm) : '';
+      var latestSup = latestStoreName ? findSupplierByName(latestStoreName) : null;
 
-      if (primaryPs) {
-        var supObj = ALL_SUPPLIERS.find(function (s) { return String(s.id) === String(primaryPs.supplier_id); });
-        if (supObj) {
-          document.getElementById('formStore').value = supObj.name;
-          if (primaryPs.buy_qty) document.getElementById('formIri').value = primaryPs.buy_qty;
-          if (primaryPs.buy_price) document.getElementById('formBuyPrice').value = primaryPs.buy_price;
+      if (latestSup) {
+        document.getElementById('formStore').value = latestSup.name;
+        var psRow = findProductSupplierRow(prod.id, latestSup.id);
+        if (psRow && psRow.buy_price) {
+          document.getElementById('formBuyPrice').value = psRow.buy_price;
+          if (psRow.buy_qty) document.getElementById('formIri').value = psRow.buy_qty;
+          document.getElementById('formTaxMode').value = 'incl';
+          showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の仕入れ先マスタ（税込 ' + psRow.buy_price + '円）を反映しました', false);
+        } else if (latestLot && (latestLot.buy_price || latestLot.price)) {
+          var lotPrice = latestLot.buy_price || latestLot.price;
+          document.getElementById('formBuyPrice').value = lotPrice;
+          if (latestLot.iri) document.getElementById('formIri').value = latestLot.iri;
+          document.getElementById('formTaxMode').value = 'incl';
+          showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の過去仕入れ実績（税込 ' + lotPrice + '円）を反映しました', false);
+        } else {
+          document.getElementById('formBuyPrice').value = '';
+          if (prod.buy_qty) document.getElementById('formIri').value = prod.buy_qty;
+          showFormPriceNotice('💡 ' + latestSup.name + ' での記録なし（仕入れ金額を入力してください）', true);
         }
       } else {
+        document.getElementById('formStore').value = '';
+        document.getElementById('formBuyPrice').value = '';
         if (prod.buy_qty) document.getElementById('formIri').value = prod.buy_qty;
-        if (prod.buy_price) document.getElementById('formBuyPrice').value = prod.buy_price;
+        showFormPriceNotice('💡 前回仕入れの記録なし（購入店舗と仕入れ金額を入力してください）', true);
       }
 
       document.getElementById('selProdMeta').textContent = '現在の店頭売価: ' + (prod.sell_price || prod.price || 0) + '円 / 登録入数: ' + (document.getElementById('formIri').value || 30) + '個';
@@ -4922,6 +5029,12 @@
 
       var totalQty = packs * iri;
       var tanka = totalQty > 0 ? (totalInclTax / totalQty) : 0;
+
+      if (!store) {
+        showAlertModal('購入店舗・仕入れ先を選択してください！');
+        document.getElementById('formStore').focus();
+        return;
+      }
 
       IS_SAVING_PURCHASE = true;
       if (submitBtn) {
@@ -5015,7 +5128,10 @@
                 prod.buy_price = totalInclTax;
                 prod.buy_qty = totalQty;
               }
-              return syncProductToActiveLot(prodId).then(function () { return { res: res, prod: prod, nmStr: nmStr }; });
+              // 商品×店舗マスタも税込金額で育てる（失敗しても仕入れ登録は成功扱い）
+              return upsertProductSupplierForPurchase(prodId, store, totalInclTax, totalQty)
+                .then(function () { return syncProductToActiveLot(prodId); })
+                .then(function () { return { res: res, prod: prod, nmStr: nmStr }; });
             });
         })
         .then(function (data) {
@@ -5127,10 +5243,10 @@
           var supObj = ALL_SUPPLIERS.find(function (s) { return String(s.id) === String(ps.supplier_id); });
           var sName = supObj ? supObj.name : ('仕入先 #' + ps.supplier_id);
           var qty = ps.buy_qty || p.buy_qty || 1;
+          // product_suppliers.buy_price は税込で統一（×1.08表示は保存のたび膨らむため廃止）
           var rawPrice = ps.buy_price || 0;
-          var unitExcl = qty > 0 ? (rawPrice / qty) : 0;
-          var unitIncl = Math.round(unitExcl * 1.08 * 100) / 100;
-          var totalPrice = rawPrice > 0 ? Math.round(rawPrice * 1.08) : 0;
+          var unitIncl = qty > 0 ? Math.round((rawPrice / qty) * 100) / 100 : 0;
+          var totalPrice = rawPrice;
 
           storeMap[sName] = {
             name: sName,
@@ -5146,17 +5262,19 @@
         // 1-2. ALL_RESTOCK (仕入れ記録ログ) からのデータを抽出
         var pRestocks = ALL_RESTOCK.filter(function (r) { return String(r.productId) === String(p.id); });
         pRestocks.forEach(function (r) {
-          var sName = parseStoreFromNm(r.nm);
-          if (!sName || sName === '店舗未記入' || sName === '購入先未記録') return;
+          var rawStoreName = parseStoreFromNm(r.nm);
+          if (!rawStoreName || rawStoreName === '店舗未記入' || rawStoreName === '購入先未記録') return;
+          // 店舗名は正規化した完全一致で登録店舗に寄せる（表記ゆれ吸収、部分一致はしない）
+          var supObj = findSupplierByName(rawStoreName);
+          var sName = supObj ? supObj.name : rawStoreName;
           if (!storeMap[sName]) {
             var qty = r.iri || p.buy_qty || 1;
-            var totalPrice = r.price || 0;
+            var totalPrice = r.price || r.buy_price || 0;
             var tanka = r.tanka || 0;
             if (!tanka && qty > 0 && totalPrice > 0) {
               tanka = (totalPrice / qty);
             }
             if (tanka > 0) {
-              var supObj = ALL_SUPPLIERS.find(function (s) { return s.name === sName; });
               storeMap[sName] = {
                 name: sName,
                 supplierId: supObj ? supObj.id : null,
@@ -5170,27 +5288,10 @@
           }
         });
 
-        // 1-3. マスタにもログにもない場合、商品情報のデフォルト値
+        // 1-3. マスタにもログにもない場合は「記録なし」。
+        // 先頭店舗の値段として表示しない（根拠のない紐付けをしない）。
         var storeNames = Object.keys(storeMap);
-        if (storeNames.length === 0) {
-          var qty = p.buy_qty || 1;
-          var rawPrice = p.buy_price || 0;
-          var unitExcl = qty > 0 ? (rawPrice / qty) : 0;
-          var unitIncl = Math.round(unitExcl * 1.08 * 100) / 100;
-          var totalPrice = Math.round(rawPrice * 1.08);
-
-          var defaultStoreName = (ALL_SUPPLIERS.length > 0) ? ALL_SUPPLIERS[0].name : '未設定';
-          storeMap[defaultStoreName] = {
-            name: defaultStoreName,
-            supplierId: (ALL_SUPPLIERS.length > 0) ? ALL_SUPPLIERS[0].id : null,
-            unitPrice: unitIncl,
-            totalPrice: totalPrice,
-            qty: qty,
-            isPrimary: true,
-            source: 'default'
-          };
-          storeNames = [defaultStoreName];
-        }
+        var hasStoreRecord = storeNames.length > 0;
 
         // 2. 最安仕入れ先（最安取引店のみ）を特定
         var cheapestStore = '';
@@ -5205,7 +5306,7 @@
             bestStoreData = st;
           }
         });
-        if (!bestStoreData) {
+        if (!bestStoreData && hasStoreRecord) {
           bestStoreData = storeMap[storeNames[0]];
           cheapestStore = bestStoreData ? bestStoreData.name : '';
         }
@@ -5216,16 +5317,17 @@
 
         var curName = changed ? changed.name : p.name;
         var curStoreName = changed ? changed.storeName : cheapestStore;
-        var curBuyPrice = changed ? changed.buyPrice : (bestStoreData.totalPrice || p.buy_price || 0);
-        var curBuyQty = changed ? changed.buyQty : (bestStoreData.qty || p.buy_qty || 1);
+        // 記録なしの商品は金額も空欄（他店舗の金額を出さない）
+        var curBuyPrice = changed ? changed.buyPrice : (bestStoreData ? (bestStoreData.totalPrice || '') : '');
+        var curBuyQty = changed ? changed.buyQty : ((bestStoreData && bestStoreData.qty) || p.buy_qty || 1);
         var curSellPrice = changed ? changed.sellPrice : (p.sell_price || p.price || 0);
 
         var curUnit = curBuyQty > 0 ? Math.round((curBuyPrice / curBuyQty) * 100) / 100 : 0;
         var arari = Math.round((curSellPrice - curUnit) * 100) / 100;
         var arariRate = curSellPrice > 0 ? Math.round((arari / curSellPrice) * 100) : 0;
 
-        // 店舗ドロップダウンオプションの生成
-        var storeOptionsHtml = ALL_SUPPLIERS.map(function (s) {
+        // 店舗ドロップダウンオプションの生成（記録なしの商品は「記録なし」を選択状態で表示）
+        var storeOptionsHtml = (!curStoreName ? '<option value="" selected>記録なし</option>' : '') + ALL_SUPPLIERS.map(function (s) {
           return '<option value="' + escapeHtml(s.name) + '" ' + (s.name === curStoreName ? 'selected' : '') + '>' + escapeHtml(s.name) + '</option>';
         }).join('');
         if (!ALL_SUPPLIERS.some(function (s) { return s.name === curStoreName; }) && curStoreName) {
@@ -5382,67 +5484,16 @@
         price: newSellPrice
       });
 
-      // 2. 仕入れ先マスタ(product_suppliers)更新
-      var supObj = ALL_SUPPLIERS.find(function (s) { return s.name === newStore; });
-      var supPromise = Promise.resolve();
-      if (supObj && supObj.id) {
-        var existingPs = ALL_PRODUCT_SUPPLIERS.find(function (ps) {
-          return String(ps.product_id) === pIdStr && String(ps.supplier_id) === String(supObj.id);
-        });
-        supPromise = GAS.saveProductSupplier({
-          id: existingPs ? existingPs.id : undefined,
-          product_id: prod.id,
-          supplier_id: supObj.id,
-          buy_price: newBuyPrice,
-          buy_qty: newBuyQty,
-          is_primary: true
-        }).then(function () {
-          if (existingPs) {
-            existingPs.buy_price = newBuyPrice;
-            existingPs.buy_qty = newBuyQty;
-            existingPs.is_primary = true;
-          } else {
-            ALL_PRODUCT_SUPPLIERS.push({
-              id: Date.now(),
-              product_id: prod.id,
-              supplier_id: supObj.id,
-              buy_price: newBuyPrice,
-              buy_qty: newBuyQty,
-              is_primary: true
-            });
-          }
-        });
-      }
+      // 2. 仕入れ先マスタ(product_suppliers)更新（税込金額で統一、他店舗のis_primaryは下ろす）
+      // 店舗が「記録なし」（空欄）の場合はマスタに書かない。
+      var supPromise = newStore
+        ? upsertProductSupplierForPurchase(prod.id, newStore, newBuyPrice, newBuyQty, { throwOnError: true })
+        : Promise.resolve(false);
 
-      // 3. ロット情報(ALL_RESTOCK)の最新ロットを同期
-      var tanka = newBuyQty > 0 ? (newBuyPrice / newBuyQty) : 0;
-      var targetLot = ALL_RESTOCK.find(function (r) {
-        var rPid = r.productId || r.product_id;
-        return rPid && String(rPid) === pIdStr;
-      });
-      var restockPromise = Promise.resolve();
-      if (targetLot) {
-        var formattedNm = '【' + newStore + '】' + newName;
-        restockPromise = GAS.updateRestock({
-          id: targetLot.id,
-          iri: newBuyQty,
-          buy_price: newBuyPrice,
-          tanka: tanka,
-          sell: newSellPrice,
-          nm: formattedNm
-        }).then(function () {
-          targetLot.iri = newBuyQty;
-          targetLot.price = newBuyPrice;
-          targetLot.buy_price = newBuyPrice;
-          targetLot.tanka = tanka;
-          targetLot.sell = newSellPrice;
-          targetLot.nm = formattedNm;
-        }).catch(function (e) {
-          console.warn('Lot update sync skipped:', e);
-        });
-      }
+      // 3. ロット（restock）は仕入れ実績なので台帳保存では書き換えない
+      //    （別店舗で買った最新ロットの店舗名・金額まで変わってしまうため）
 
-      return Promise.all([prodUpdatePromise, supPromise, restockPromise])
+      return Promise.all([prodUpdatePromise, supPromise])
         .then(function () {
           prod.name = newName;
           prod.buy_price = newBuyPrice;
@@ -5851,17 +5902,17 @@
 
     function getStoreProductPriceAndIri(productId, storeName) {
       if (!productId || !storeName) return null;
-      var supObj = ALL_SUPPLIERS.find(function (s) { return s.name === storeName; });
+      var supObj = findSupplierByName(storeName);
       if (supObj) {
-        var ps = ALL_PRODUCT_SUPPLIERS.find(function (item) {
-          return String(item.product_id) === String(productId) && String(item.supplier_id) === String(supObj.id);
-        });
+        var ps = findProductSupplierRow(productId, supObj.id);
         if (ps && ps.buy_price) {
           return { buyPrice: ps.buy_price, iri: ps.buy_qty || 30 };
         }
       }
+      var targetStore = normalizeStoreName(storeName);
       var pastRestock = ALL_RESTOCK.find(function (r) {
-        return String(r.productId) === String(productId) && parseStoreFromNm(r.nm) === storeName;
+        return String(r.productId) === String(productId) &&
+          normalizeStoreName(parseStoreFromNm(r.nm)) === targetStore;
       });
       if (pastRestock && (pastRestock.price || pastRestock.buy_price)) {
         return { buyPrice: pastRestock.price || pastRestock.buy_price, iri: pastRestock.iri || 30 };
@@ -6151,7 +6202,10 @@
           ? GAS.updateProduct({ id: item.productId, sell_price: sellPrice, buy_price: totalInclTax, buy_qty: iri })
           : Promise.resolve();
 
-        return Promise.all([restockPromise, updateProdPromise]);
+        // 商品×店舗マスタも税込金額で育てる（失敗しても一括保存は止めない）
+        var supPromise = upsertProductSupplierForPurchase(item.productId, store, totalInclTax, totalQty);
+
+        return Promise.all([restockPromise, updateProdPromise, supPromise]);
       });
 
       Promise.all(promises)
@@ -6674,9 +6728,9 @@
 
       var targetLot = ALL_RESTOCK.find(function (r) {
         var rPid = r.productId || r.product_id;
-        var matchesProduct = (rPid && String(rPid) === String(productId)) || (r.nm && (r.nm.includes(prod.name) || prod.name.includes(r.nm)));
+        var matchesProduct = (rPid && String(rPid) === String(productId));
         var sName = parseStoreFromNm(r.nm);
-        return matchesProduct && sName === storeName;
+        return matchesProduct && normalizeStoreName(sName) === normalizeStoreName(storeName);
       });
 
       var targetSup = ALL_PRODUCT_SUPPLIERS.find(function (ps) {
@@ -6736,9 +6790,9 @@
 
       var targetLot = ALL_RESTOCK.find(function (r) {
         var rPid = r.productId || r.product_id;
-        var matchesProduct = (rPid && String(rPid) === String(productId)) || (r.nm && (r.nm.includes(prod.name) || prod.name.includes(r.nm)));
+        var matchesProduct = (rPid && String(rPid) === String(productId));
         var sName = parseStoreFromNm(r.nm);
-        return matchesProduct && sName === storeName;
+        return matchesProduct && normalizeStoreName(sName) === normalizeStoreName(storeName);
       });
 
       var updatePromise = Promise.resolve();
@@ -6788,6 +6842,10 @@
       }
 
       updatePromise
+        .then(function () {
+          // 商品×店舗マスタも税込金額で同期する（失敗しても更新自体は止めない）
+          return upsertProductSupplierForPurchase(productId, storeName, buyPrice, iri);
+        })
         .then(function () {
           return syncProductToActiveLot(productId);
         })
