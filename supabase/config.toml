@@ -1,0 +1,4 @@
+project_id = "hitotsugi-system"
+
+[functions.staff-admin]
+verify_jwt = true
