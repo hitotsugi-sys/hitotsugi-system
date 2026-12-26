@@ -1440,7 +1440,7 @@ ${supportPlanCommonRulesText()}
       let timer = null;
       if (ctrl) {
         options = Object.assign({}, options || {}, { signal: ctrl.signal });
-        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 60000);
+        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 120000);
       }
       try { return await fetch(url, options); }
       finally { if (timer) clearTimeout(timer); }
@@ -1494,7 +1494,7 @@ ${supportPlanCommonRulesText()}
             'Authorization': 'Bearer ' + token
           },
           body: JSON.stringify(payload)
-        }, 60000);
+        }, 120000);
       } catch (e) {
         if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))) {
           return fail('AIの応答が60秒以内に返らなかったため打ち切りました', 'ai_timeout');

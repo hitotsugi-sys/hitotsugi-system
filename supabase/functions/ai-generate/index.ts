@@ -58,6 +58,8 @@ interface Profile {
   is_active: boolean;
 }
 
+export type ThinkingLevel = "MINIMAL" | "LOW" | "MEDIUM" | "HIGH";
+
 interface GeminiCallArgs {
   apiKey: string;
   model: string;
@@ -65,6 +67,8 @@ interface GeminiCallArgs {
   temperature: number;
   maxOutputTokens: number;
   json: boolean;
+  thinkingLevel: ThinkingLevel;
+  timeoutMs: number;
 }
 
 interface GeminiCallResult {
@@ -98,6 +102,7 @@ class ApiError extends Error {
 // 既定は精度優先の gemini-3.8-flash。404（モデルが見つからない）のときは
 // この許可リストの次候補へ1回だけ自動フォールバックする（下部ハンドラー参照）。
 export const DEFAULT_MODEL = "gemini-3.8-flash";
+export const LIGHT_MODEL = "gemini-3.5-flash-lite";
 export const ALLOWED_MODELS: readonly string[] = [
   "gemini-3.8-flash",
   "gemini-3.6-flash",
@@ -105,6 +110,15 @@ export const ALLOWED_MODELS: readonly string[] = [
 ];
 
 interface PurposeConfig {
+  // 用途別の既定モデル。画面が model を明示した場合はそちらを優先する。
+  // 軽い用途（テーマ提案・所感）は Flash-Lite、重い用途は 3.8 Flash。
+  defaultModel: string;
+  // 思考量。3.8 Flash の既定は MEDIUM で、テーマ提案のような小さい出力でも
+  // 思考に時間を取られて60秒タイムアウトしたため、用途別に下げる。
+  thinkingLevel: ThinkingLevel;
+  // 1回目の Gemini 呼び出し上限。タイムアウト時は軽量モデルで1回だけ再試行する。
+  timeoutMs: number;
+  retryTimeoutMs: number;
   temperature: number;
   defaultMaxOutputTokens: number;
   maxMaxOutputTokens: number;
@@ -119,38 +133,58 @@ interface PurposeConfig {
 export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
   // 研修コース生成（スライド＋要点＋クイズの長文JSON）
   training_course: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "MEDIUM",
+    timeoutMs: 75000,
+    retryTimeoutMs: 30000,
     temperature: 0.4,
     defaultMaxOutputTokens: 8192,
     maxMaxOutputTokens: 16384,
     maxPromptChars: 30000,
     allowStaff: false,
   },
-  // テーマ別切り口の提案（発想寄りなので温度は少し高め）
+  // テーマ別切り口の提案（5件の小さいJSON。軽量モデル＋思考最小で速く返す）
   theme_suggest: {
+    defaultModel: LIGHT_MODEL,
+    thinkingLevel: "MINIMAL",
+    timeoutMs: 40000,
+    retryTimeoutMs: 30000,
     temperature: 0.6,
-    defaultMaxOutputTokens: 2048,
-    maxMaxOutputTokens: 4096,
+    defaultMaxOutputTokens: 1536,
+    maxMaxOutputTokens: 2048,
     maxPromptChars: 10000,
     allowStaff: false,
   },
   // 委員会議事録の整形（事実系なので温度低め）
   committee_minutes: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "LOW",
+    timeoutMs: 60000,
+    retryTimeoutMs: 30000,
     temperature: 0.3,
-    defaultMaxOutputTokens: 4096,
+    defaultMaxOutputTokens: 3072,
     maxMaxOutputTokens: 8192,
     maxPromptChars: 20000,
     allowStaff: false,
   },
   // 事例検討（匿名化済み入力が前提）
   case_review: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "LOW",
+    timeoutMs: 60000,
+    retryTimeoutMs: 30000,
     temperature: 0.3,
-    defaultMaxOutputTokens: 4096,
+    defaultMaxOutputTokens: 3072,
     maxMaxOutputTokens: 8192,
     maxPromptChars: 20000,
     allowStaff: false,
   },
   // 受講所感の下書き（短文）
   reflection: {
+    defaultModel: LIGHT_MODEL,
+    thinkingLevel: "MINIMAL",
+    timeoutMs: 30000,
+    retryTimeoutMs: 20000,
     temperature: 0.5,
     defaultMaxOutputTokens: 512,
     maxMaxOutputTokens: 1024,
@@ -159,6 +193,10 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
   },
   // 個別支援計画: 主訴 → 総合的な援助の方針（1〜2文、プレーンテキスト）
   support_plan_policy: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "LOW",
+    timeoutMs: 45000,
+    retryTimeoutMs: 30000,
     temperature: 0.4,
     defaultMaxOutputTokens: 1024,
     maxMaxOutputTokens: 2048,
@@ -168,6 +206,10 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
   // 個別支援計画: 長期・短期目標の候補5件（JSON配列）。
   // 再考案で候補の幅が要るため温度は0.5と少しだけ上げる。
   support_plan_goals: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "LOW",
+    timeoutMs: 60000,
+    retryTimeoutMs: 30000,
     temperature: 0.5,
     defaultMaxOutputTokens: 2048,
     maxMaxOutputTokens: 4096,
@@ -177,6 +219,10 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
   },
   // 個別支援計画: 具体的支援計画10件（到達目標／本人の役割／支援内容、JSON・出力大）
   support_plan_detail: {
+    defaultModel: DEFAULT_MODEL,
+    thinkingLevel: "MEDIUM",
+    timeoutMs: 75000,
+    retryTimeoutMs: 30000,
     temperature: 0.4,
     defaultMaxOutputTokens: 8192,
     maxMaxOutputTokens: 8192,
@@ -188,7 +234,9 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
 
 const MAX_BODY_BYTES = 128 * 1024;
 const MAX_TEMPERATURE = 1.0;
-const GEMINI_TIMEOUT_MS = 60_000;
+// 関数全体の予算。画面側120秒・Supabaseの応答待ち上限150秒より内側に収める。
+export const GEMINI_TOTAL_BUDGET_MS = 110_000;
+const GEMINI_TIMEOUT_MS = GEMINI_TOTAL_BUDGET_MS;
 
 // レート制限（ユーザー単位・関数内メモリ。分散インスタンスでは厳密でない）
 const RATE_LIMITS: ReadonlyArray<{ windowMs: number; max: number; label: string }> = [
@@ -289,7 +337,7 @@ function validateBody(body: Record<string, unknown>): ValidatedRequest {
     );
   }
 
-  let model = DEFAULT_MODEL;
+  let model = cfg.defaultModel;
   if (body.model !== undefined && body.model !== null && body.model !== "") {
     if (typeof body.model !== "string" || !ALLOWED_MODELS.includes(body.model)) {
       throw new ApiError(
@@ -519,6 +567,7 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
     if (req.method !== "POST") {
       return errorResponse(new ApiError(405, "method_not_allowed", "POSTで呼び出してください。"));
     }
+    const requestStartedAt = deps.now();
     try {
       const len = Number(req.headers.get("Content-Length") || 0);
       if (len > MAX_BODY_BYTES) {
@@ -554,10 +603,24 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       checkRateLimit(hits, profile.id, deps.now());
 
       // モデル廃止・未提供（404）で全滅しないよう、許可リストの次候補へ1回だけ
-      // 自動フォールバックする。それ以外のエラー（認証・上限等）は再試行しない。
-      const callOnce = async (model: string): Promise<GeminiCallResult> => {
+      // 自動フォールバックする。タイムアウト時は軽量モデル（既に軽量なら同モデル）で
+      // 1回だけ再試行する。合計は GEMINI_TOTAL_BUDGET_MS 内に収め、画面側120秒と
+      // Supabaseの応答待ち上限150秒を超えないようにする。
+      const cfg = PURPOSE_CONFIG[validated.purpose];
+      const startedAt = requestStartedAt;
+      const remainingMs = (): number =>
+        GEMINI_TOTAL_BUDGET_MS - (deps.now() - startedAt);
+      const callOnce = async (
+        model: string,
+        thinkingLevel: ThinkingLevel,
+        timeoutMs: number,
+      ): Promise<GeminiCallResult> => {
+        // 認証・職員確認の分も含め、予算の残りから2秒引いた範囲で打ち切る
+        const capped = Math.max(1_000, Math.min(timeoutMs, remainingMs() - 2_000));
         try {
-          return await deps.callGemini({ apiKey, ...validated, model });
+          return await deps.callGemini({
+            apiKey, ...validated, model, thinkingLevel, timeoutMs: capped,
+          });
         } catch (e) {
           const name = (e as Error)?.name || "";
           if (name === "AbortError" || name === "TimeoutError") {
@@ -577,22 +640,38 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       };
 
       let usedModel = validated.model;
-      let result = await callOnce(usedModel);
       let fallbackUsed = false;
-      if (result.status === 404 && ALLOWED_MODELS.length > 1) {
+      let timeoutRetryUsed = false;
+      let result: GeminiCallResult;
+      try {
+        result = await callOnce(usedModel, cfg.thinkingLevel, cfg.timeoutMs);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.code !== "ai_timeout" || remainingMs() < 10_000) {
+          throw e;
+        }
+        // タイムアウト再試行: 軽量モデル＋思考最小で1回だけ
+        timeoutRetryUsed = true;
+        usedModel = LIGHT_MODEL;
+        console.error("ai-generate: timeout, retrying with light model", validated.model, "->", usedModel);
+        result = await callOnce(usedModel, "MINIMAL", cfg.retryTimeoutMs);
+      }
+      if (result.status === 404 && ALLOWED_MODELS.length > 1 && remainingMs() >= 10_000) {
         const idx = ALLOWED_MODELS.indexOf(usedModel);
         const nextModel = ALLOWED_MODELS[(idx + 1) % ALLOWED_MODELS.length];
         console.error("ai-generate: model unavailable, falling back", usedModel, "->", nextModel);
         usedModel = nextModel;
         fallbackUsed = true;
-        result = await callOnce(usedModel);
+        result = await callOnce(usedModel, cfg.thinkingLevel, cfg.retryTimeoutMs);
       }
 
       const parsed = parseGeminiResult(result);
       return jsonResponse(200, {
         text: parsed.text,
         model: usedModel,
-        ...(fallbackUsed ? { requestedModel: validated.model, fallbackUsed: true } : {}),
+        ...(fallbackUsed || timeoutRetryUsed
+          ? { requestedModel: validated.model, fallbackUsed: fallbackUsed || timeoutRetryUsed }
+          : {}),
+        ...(timeoutRetryUsed ? { timeoutRetryUsed: true } : {}),
         purpose: validated.purpose,
         ...(parsed.usage ? { usage: parsed.usage } : {}),
       });
@@ -766,14 +845,31 @@ async function fetchCallerUser(jwt: string): Promise<{ id: string } | null> {
 // 無視され、将来のモデルではエラーになる公式仕様のため、サンプリング
 // パラメータは送らない（画面・用途別の温度指定は互換のため受け取るだけ）。
 // maxOutputTokens と responseMimeType（JSONモード）は現行モデルでも有効。
+// モデルごとに使える思考レベルが違う（3.8 Flash は MINIMAL 不可で LOW が下限、
+ // 3.5 Flash-Lite / 3.6 Flash は MINIMAL 可）。公式ドキュメントの対応表に合わせる。
+export function normalizeThinkingLevel(
+  model: string,
+  level: ThinkingLevel,
+): ThinkingLevel {
+  if (level === "MINIMAL" && model === "gemini-3.8-flash") return "LOW";
+  return level;
+}
+
 export function buildGenerationConfig(args: {
+  model?: string;
   maxOutputTokens: number;
   json: boolean;
+  thinkingLevel?: ThinkingLevel;
 }): Record<string, unknown> {
   const generationConfig: Record<string, unknown> = {
     maxOutputTokens: args.maxOutputTokens,
   };
   if (args.json) generationConfig.responseMimeType = "application/json";
+  if (args.thinkingLevel) {
+    generationConfig.thinkingConfig = {
+      thinkingLevel: normalizeThinkingLevel(args.model || DEFAULT_MODEL, args.thinkingLevel),
+    };
+  }
   return generationConfig;
 }
 
@@ -787,7 +883,7 @@ function createSupabaseDeps(): Deps {
     },
     async callGemini(args: GeminiCallArgs) {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), args.timeoutMs || GEMINI_TIMEOUT_MS);
       try {
         const generationConfig = buildGenerationConfig(args);
         const res = await fetch(

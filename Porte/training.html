@@ -2285,7 +2285,7 @@
     // AIキーはサーバー側（Edge Function）だけに置き、画面・端末には置かない。
     // 旧方式（ai-config.js のキー埋め込み・端末内保存キー）は使わない。
     /* AI-ENGINE-START: ここから AI-ENGINE-END までは研修AI復旧で新規に書いたコード */
-    var AI_GENERATE_TIMEOUT_MS = 60000;
+    var AI_GENERATE_TIMEOUT_MS = 120000; // 関数側の合計予算110秒＋通信の余裕
 
     // 法定研修区分ごとの必須項目（事業所指針の要約たたき台）。
     // ※条文番号・罰則・期限などの断定は入れていない。事業所の指針・最新の運営基準と
@@ -5430,7 +5430,7 @@
         '}';
 
       var aiJsonResult = await callPorteAIJson(prompt,
-        { purpose: 'theme_suggest', temperature: 0.6, maxOutputTokens: 2048, json: true },
+        { purpose: 'theme_suggest', temperature: 0.6, maxOutputTokens: 1536, json: true },
         function (parsed) { return validateThemesJson(parsed, existingTitleList); });
       var parsed = aiJsonResult.parsed;
       if (aiJsonResult.ok && parsed) {
