@@ -376,30 +376,12 @@ GAS.setAllStockToTen = function() {
 };
 
 // ─ addRestock ─
+// ロット（restock）を先に保存し、商品マスタ更新は後から行う。
+// 商品マスタ更新が権限等で失敗してもロットは残し、productUpdateError で
+// 呼び出し側へ伝える（失敗扱いにして再保存させるとロットが二重になるため）。
+// r.iri / r.buy_price … ロットの総個数 / 総額
+// r.buy_qty / r.buy_price_per_pack … 商品マスタ用の1箱あたり入数 / 1箱分金額
 GAS.addRestock = function(r) {
-  var pUpdate = {};
-  if (r.buy_price) pUpdate.buy_price = Number(r.buy_price);
-  if (r.iri)       pUpdate.buy_qty   = Number(r.iri);
-  else if (r.buy_qty) pUpdate.buy_qty = Number(r.buy_qty);
-
-  if (r.sell && Number(r.sell) > 0) {
-    pUpdate.sell_price = Number(r.sell);
-    pUpdate.price      = Number(r.sell);
-  }
-
-  var p1 = Object.keys(pUpdate).length > 0
-    ? sbPatch('products', 'id=eq.' + r.productId, pUpdate)
-    : Promise.resolve();
-
-  // candidate → active 昇格チェック
-  var p2 = sbGet('products', 'id=eq.' + r.productId + '&select=status')
-    .then(function(rows) {
-      if (rows && rows[0] && rows[0].status === 'candidate') {
-        return sbPatch('products', 'id=eq.' + r.productId, { status: 'active' });
-      }
-    });
-
-  // 仕入れ履歴追加
   var restockBody = {
     product_id: Number(r.productId),
     nm:         r.nm        || '',
@@ -411,11 +393,37 @@ GAS.addRestock = function(r) {
     status:     'pending'
   };
 
-  return Promise.all([p1, p2])
-    .then(function() { return sbPost('restock', restockBody); })
+  return sbPost('restock', restockBody)
     .then(function(res) {
       var created = Array.isArray(res) ? res[0] : res;
-      return { ok: true, data: created };
+      var pUpdate = {};
+      var perPackPrice = (r.buy_price_per_pack !== undefined && r.buy_price_per_pack !== null)
+        ? Number(r.buy_price_per_pack) : Number(r.buy_price);
+      var perPackQty = (r.buy_qty !== undefined && r.buy_qty !== null)
+        ? Number(r.buy_qty) : Number(r.iri);
+      if (perPackPrice > 0) pUpdate.buy_price = perPackPrice;
+      if (perPackQty > 0)   pUpdate.buy_qty   = perPackQty;
+      if (r.sell && Number(r.sell) > 0) {
+        pUpdate.sell_price = Number(r.sell);
+        pUpdate.price      = Number(r.sell);
+      }
+      var updatePromise = Object.keys(pUpdate).length > 0
+        ? sbPatch('products', 'id=eq.' + r.productId, pUpdate)
+        : Promise.resolve();
+      return updatePromise
+        .then(function() {
+          // candidate → active 昇格チェック（失敗してもロット保存は成功扱い）
+          return sbGet('products', 'id=eq.' + r.productId + '&select=status')
+            .then(function(rows) {
+              if (rows && rows[0] && rows[0].status === 'candidate') {
+                return sbPatch('products', 'id=eq.' + r.productId, { status: 'active' });
+              }
+            });
+        })
+        .then(function() { return { ok: true, data: created }; })
+        .catch(function(err) {
+          return { ok: true, data: created, productUpdateError: (err && err.message) || String(err) };
+        });
     });
 };
 
@@ -434,8 +442,7 @@ GAS.applyRestock = function(restockId) {
           var pUpdate   = { stock: newStock };
           if (p.status === 'hidden' || p.status === 'candidate') pUpdate.status = 'active';
           if (r.d) pUpdate.exp = r.d;
-          if (r.buy_price) pUpdate.buy_price = Number(r.buy_price);
-          if (r.iri)       pUpdate.buy_qty   = Number(r.iri);
+          // ロットの総額・総個数を商品マスタの1箱分金額・入数として書き戻さない
           if (r.sell) {
             pUpdate.sell_price = Number(r.sell);
             pUpdate.price      = Number(r.sell);
@@ -1214,6 +1221,7 @@ GAS.getAllProductSuppliers = function() {
 };
 
 // ─ saveProductSupplier ─
+// 保存した行の実IDを返す（画面側が仮IDのまま保持して2回目保存で落ちないように）
 GAS.saveProductSupplier = function(data) {
   var body = {
     product_id: data.product_id,
@@ -1226,11 +1234,17 @@ GAS.saveProductSupplier = function(data) {
   }
   if (data.id) {
     return sbPatch('product_suppliers', 'id=eq.' + data.id, body)
-      .then(function() { return { ok: true }; });
+      .then(function(rows) {
+        var row = Array.isArray(rows) ? rows[0] : rows;
+        return { ok: true, id: (row && row.id) || data.id, data: row || null };
+      });
   } else {
     if (body.is_primary === undefined) body.is_primary = false;
     return sbPost('product_suppliers', body)
-      .then(function() { return { ok: true }; });
+      .then(function(rows) {
+        var row = Array.isArray(rows) ? rows[0] : rows;
+        return { ok: true, id: row ? row.id : null, data: row || null };
+      });
   }
 };
 

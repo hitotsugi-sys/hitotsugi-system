@@ -1605,7 +1605,7 @@
               <option value="hidden">⏸️ 一時販売終了のみ</option>
               <option value="discontinued">❌ 完全終売のみ</option>
             </select>
-            <button type="button" class="btn btn-amb btn-sm" onclick="saveAllPriceChanges()"
+            <button type="button" class="btn btn-amb btn-sm" id="btnSaveAllPrices" onclick="saveAllPriceChanges()"
               style="font-weight: 800; padding: 6px 12px;" title="変更された全行を一括保存">
               💾 全変更を一括保存
             </button>
@@ -1792,7 +1792,7 @@
         </div>
 
         <!-- 危険な操作・在庫一括リセットカード（最強の在庫クリア） -->
-        <div class="card-sec" style="border: 2px solid #ffcdd2; background: #fffcfc;">
+        <div class="card-sec" id="stockResetCard" data-admin-only="1" style="border: 2px solid #ffcdd2; background: #fffcfc;">
           <div class="sec-title" style="color: #c62828;">
             <span>⚠️ 在庫・ロットデータの一括リセット（最強ボタン）</span>
           </div>
@@ -1851,9 +1851,9 @@
   <div id="productModal" class="modal-overlay">
     <div class="modal-box">
       <div class="modal-head">
-        <div class="modal-title">📦 商品を選択</div>
+        <div class="modal-title" id="productModalTitle">📦 商品を選択</div>
         <div style="display: flex; align-items: center; gap: 8px;">
-          <button class="btn btn-sm btn-grn" onclick="closeModal('productModal'); toggleInlineNewProd();">➕
+          <button class="btn btn-sm btn-grn" id="btnModalNewProd" onclick="closeModal('productModal'); toggleInlineNewProd();">➕
             新規お菓子を追加</button>
           <button class="close-btn" onclick="closeModal('productModal')">×</button>
         </div>
@@ -2048,7 +2048,7 @@
             style="flex:1; display:none; font-weight:800;">この画像を保存する</button>
           <button class="btn btn-sub" onclick="clearProdImg()" style="color:var(--red);">画像を削除</button>
           <button class="btn btn-sub" onclick="closeImg()">キャンセル</button>
-          <button type="button" class="btn btn-red" onclick="deleteProductFromImgModal()"
+          <button type="button" class="btn btn-red" id="btnDeleteProduct" data-admin-only="1" onclick="deleteProductFromImgModal()"
             style="margin-left:auto; font-weight:800;" title="この商品を商品マスターから登録削除します">🗑️ この商品を登録削除</button>
         </div>
       </div>
@@ -2173,6 +2173,7 @@
           <div class="form-group">
             <label>📅 実物の賞味期限 <span class="req">*</span></label>
             <input type="date" id="batchInspExpDate" class="inp" required
+              oninput="updateBatchInspField('expDate', this.value)"
               onchange="updateBatchInspField('expDate', this.value)">
             <div class="quick-dates">
               <span class="qbtn" onclick="batchInspAddMonths(-1)">-1ヶ月</span>
@@ -2184,6 +2185,7 @@
               <span class="qbtn" onclick="batchInspSetToEndOfMonth()"
                 style="font-weight: 800; background: #FFF4E5; border-color: #F59E0B; color: #B45309;"
                 title="選択中の年月の最終日（月末日）に設定">📅 月末日</span>
+              <span class="qbtn" id="batchInspNoExpBtn" onclick="toggleBatchNoExpiry()" style="font-weight: 800; background: #E8F5E9; border-color: #4CAF50; color: #2E7D32;" title="ガムなど賞味期限表示のない食品用（期限管理対象外にします）">♾️ 賞味期限なし</span>
             </div>
           </div>
 
@@ -2229,6 +2231,118 @@
     var ALL_PRODUCT_SUPPLIERS = [];
     var SHOPPING_LIST = JSON.parse(localStorage.getItem('dagashi_shop_memo') || '[]');
     var SELECTED_PRODUCT = null;
+
+    // ================= 共通: 役割判定・入力検証・入数の意味 =================
+    // 入数の意味（統一）:
+    //  - restock.iri / restock.buy_price … そのロットの総個数 / 総額
+    //  - products.buy_qty / product_suppliers.buy_qty … 1箱あたりの入数
+    //  - products.buy_price / product_suppliers.buy_price … 1箱分の税込金額
+    // 既存データには buy_qty に総個数が入った行がある。初期表示では
+    // 保存済みの金額・個数の組を「1箱分」として箱数1で出すため、
+    // そのまま保存しても箱数が二重に掛かって膨らまない。
+    var CURRENT_ROLE = null; // 'admin' | 'staff' | 'register' | null(未判定)
+
+    function normalizeRoleValue(role) {
+      if (role === 'admin' || role === 'store_admin' || role === 'hq') return 'admin';
+      if (role === 'staff') return 'staff';
+      if (role === 'register') return 'register';
+      return null;
+    }
+
+    function applyAdminOnlyVisibility() {
+      // 判定が取れない間は隠さない（管理者を締め出さない）。
+      // 職員一般・レジ用と確定したときだけ危険ボタンを隠す。
+      var hide = (CURRENT_ROLE === 'staff' || CURRENT_ROLE === 'register');
+      document.querySelectorAll('[data-admin-only]').forEach(function (el) {
+        el.style.display = hide ? 'none' : '';
+      });
+    }
+
+    function setCurrentRole(role) {
+      var r = normalizeRoleValue(role);
+      if (r) CURRENT_ROLE = r;
+      applyAdminOnlyVisibility();
+      return CURRENT_ROLE;
+    }
+
+    function initRoleVisibility() {
+      try {
+        if (window.HitotsugiAuth && window.HitotsugiAuth.profile) {
+          setCurrentRole(window.HitotsugiAuth.profile.role || window.HitotsugiAuth.profile.profileRole);
+        }
+      } catch (e) { }
+      applyAdminOnlyVisibility();
+      try {
+        if (window.HitotsugiAuth && typeof window.HitotsugiAuth.getCurrentProfile === 'function') {
+          window.HitotsugiAuth.getCurrentProfile().then(function (prof) {
+            if (prof) setCurrentRole(prof.role || prof.profileRole);
+          }).catch(function () { });
+        }
+      } catch (e) { }
+    }
+
+    window.addEventListener('hitotsugi-auth-ready', function (e) {
+      if (e && e.detail) setCurrentRole(e.detail.role || e.detail.profileRole);
+    });
+
+    // 危険操作の実行前確認。管理者と確定できなければ実行しない
+    // （表示は隠さないが、実行は役割確認が取れてから）。
+    async function ensureAdminRole(actionLabel) {
+      if (!CURRENT_ROLE) {
+        try {
+          if (window.HitotsugiAuth && typeof window.HitotsugiAuth.getCurrentProfile === 'function') {
+            var prof = await window.HitotsugiAuth.getCurrentProfile();
+            if (prof) setCurrentRole(prof.role || prof.profileRole);
+          }
+        } catch (e) { }
+      }
+      if (CURRENT_ROLE === 'admin') return true;
+      if (CURRENT_ROLE === 'staff' || CURRENT_ROLE === 'register') {
+        showAlertModal((actionLabel || 'この操作') + 'は管理者だけができます。管理者でログインし直してください。');
+      } else {
+        showAlertModal('ログイン中の役割を確認できませんでした。画面を再読み込みしてから、もう一度お試しください。');
+      }
+      return false;
+    }
+
+    // 整数・正の数だけを通す（負数・0・小数を弾く）。文字列入力用。
+    function parsePositiveIntStrict(raw) {
+      if (raw === null || raw === undefined) return null;
+      var str = String(raw).trim();
+      if (!/^\d+$/.test(str)) return null;
+      var n = parseInt(str, 10);
+      return n > 0 ? n : null;
+    }
+
+    // 数値（計算済み）用
+    function isPositiveIntValue(v) {
+      return typeof v === 'number' && isFinite(v) && Math.floor(v) === v && v > 0;
+    }
+
+    // 賞味期限の検証。期限なし(noExpiry)ならOK。過去日付・不正日付・空はNG。
+    // 戻り値: エラー文言 or null
+    function expiryValidationError(expDate, noExpiry) {
+      if (noExpiry) return null;
+      if (!expDate) return '賞味期限を入力してください（期限がない商品は「賞味期限なし」を選んでください）';
+      var m = String(expDate).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return '賞味期限の日付が正しくありません';
+      var y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
+      var dt = new Date(y, mo - 1, d);
+      if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) {
+        return '賞味期限の日付が正しくありません';
+      }
+      if (String(expDate) < todayJST()) {
+        return '賞味期限が過去の日付です。実物の期限を確認してください（過去日付では保存できません）';
+      }
+      return null;
+    }
+
+    // 1箱分の金額（マスタ保存用）
+    function buyPricePerPack(totalInclTax, packs) {
+      if (!(packs > 0)) return totalInclTax;
+      return Math.round(totalInclTax / packs);
+    }
+
 
     // ================= HISTORY & BACK BUTTON NAVIGATION =================
     var CURRENT_ACTIVE_TAB = 'expTab';
@@ -2289,6 +2403,7 @@
 
     // ================= INITIALIZATION =================
     document.addEventListener('DOMContentLoaded', function () {
+      initRoleVisibility();
       initApp();
 
       var expContainer = document.getElementById('expContainer');
@@ -2763,67 +2878,86 @@
       return list.find(function (x) { return x.is_primary; }) || list[list.length - 1];
     }
 
-    // 仕入れ保存時に商品×店舗マスタ(product_suppliers)へ税込金額でupsertし、
-    // 他店舗のis_primaryを下ろす。商品系マスタは管理者のみ書き込み可（RLS）のため、
-    // 職員一般では失敗する。その場合も仕入れ登録自体は止めない（fail-soft）。
-    // opts.throwOnError=true のときだけ失敗を呼び出し元へ伝える（価格台帳保存用）。
-    function upsertProductSupplierForPurchase(productId, storeName, buyPriceIncl, buyQty, opts) {
+// 仕入れ保存時に商品×店舗マスタ(product_suppliers)へ upsert し、他店舗の
+    // is_primaryを下ろす。buyPriceIncl/buyQty は「1箱分の税込金額 / 1箱あたり入数」。
+    // 戻り値: {ok:true,id} / {ok:false,error}。未登録店舗・0円は黙って飛ばさず
+    // ok:false を返す（opts.throwOnError=true なら例外。価格台帳保存用）。
+    // 新規行はDBの実IDを画面側にも反映する（仮IDのまま2回目保存で落ちない）。
+    async function upsertProductSupplierForPurchase(productId, storeName, buyPriceIncl, buyQty, opts) {
       opts = opts || {};
+      function fail(msg) {
+        var err = new Error(msg);
+        if (opts.throwOnError) throw err;
+        console.warn('product_suppliers upsert skipped:', msg);
+        return { ok: false, error: msg };
+      }
+      if (!productId) return fail('商品が特定できないため仕入れ先マスタを保存できませんでした');
+      if (!storeName) return fail('店舗が未選択のため仕入れ先マスタを保存できませんでした');
       var supObj = findSupplierByName(storeName);
-      if (!productId || !supObj || !supObj.id || !(buyPriceIncl > 0)) {
-        return Promise.resolve(false);
+      if (!supObj || !supObj.id) {
+        return fail('店舗「' + storeName + '」が取引店舗に未登録のため、仕入れ先マスタを保存できませんでした（店舗管理で登録してください）');
+      }
+      if (!isPositiveIntValue(Number(buyPriceIncl)) || !isPositiveIntValue(Number(buyQty))) {
+        return fail('仕入れ金額・入数が正しくないため仕入れ先マスタを保存できませんでした');
       }
       var existingPs = findProductSupplierRow(productId, supObj.id);
+      var warnings = [];
 
-      // 他店舗行のis_primaryを下ろす（失敗しても続行）
-      var demotePromises = ALL_PRODUCT_SUPPLIERS.filter(function (ps) {
+      // 他店舗行のis_primaryを下ろす（失敗は警告として返す）
+      var demoteTargets = ALL_PRODUCT_SUPPLIERS.filter(function (ps) {
         return String(ps.product_id) === String(productId) && ps.is_primary &&
           String(ps.supplier_id) !== String(supObj.id);
-      }).map(function (ps) {
-        return GAS.saveProductSupplier({
-          id: ps.id,
-          product_id: ps.product_id,
-          supplier_id: ps.supplier_id,
-          buy_price: ps.buy_price,
-          buy_qty: ps.buy_qty,
-          is_primary: false
-        }).then(function () {
-          ps.is_primary = false;
-        }).catch(function (e) {
-          console.warn('is_primary demote skipped:', e);
-        });
       });
+      for (var di = 0; di < demoteTargets.length; di++) {
+        var ps = demoteTargets[di];
+        try {
+          await GAS.saveProductSupplier({
+            id: ps.id,
+            product_id: ps.product_id,
+            supplier_id: ps.supplier_id,
+            buy_price: ps.buy_price,
+            buy_qty: ps.buy_qty,
+            is_primary: false
+          });
+          ps.is_primary = false;
+        } catch (e) {
+          warnings.push('他店舗の主な仕入れ先フラグを下ろせませんでした: ' + (e.message || e));
+        }
+      }
 
-      return Promise.all(demotePromises).then(function () {
-        return GAS.saveProductSupplier({
-          id: existingPs ? existingPs.id : undefined,
+      try {
+        var res = await GAS.saveProductSupplier({
+          id: existingPs && existingPs.id ? existingPs.id : undefined,
           product_id: productId,
           supplier_id: supObj.id,
           buy_price: buyPriceIncl,
           buy_qty: buyQty,
           is_primary: true
         });
-      }).then(function () {
+        var realId = (res && (res.id || (res.data && res.data.id))) || (existingPs ? existingPs.id : null);
         if (existingPs) {
+          if (realId) existingPs.id = realId;
           existingPs.buy_price = buyPriceIncl;
           existingPs.buy_qty = buyQty;
           existingPs.is_primary = true;
-        } else {
+        } else if (realId) {
           ALL_PRODUCT_SUPPLIERS.push({
-            id: Date.now(),
+            id: realId,
             product_id: productId,
             supplier_id: supObj.id,
             buy_price: buyPriceIncl,
             buy_qty: buyQty,
             is_primary: true
           });
+        } else {
+          warnings.push('仕入れ先マスタは保存されましたが、登録IDを確認できませんでした。再読み込みしてください');
         }
-        return true;
-      }).catch(function (e) {
-        console.warn('product_suppliers upsert skipped:', e);
+        return { ok: true, id: realId, warnings: warnings };
+      } catch (e) {
         if (opts.throwOnError) throw e;
-        return false;
-      });
+        console.warn('product_suppliers upsert skipped:', e);
+        return { ok: false, error: (e.message || String(e)), warnings: warnings };
+      }
     }
 
     function handleFormStoreChange() {
@@ -2885,7 +3019,10 @@
       }
 
       // 3. 価格反映とユーザー通知
+      // 保存済みの金額・個数の組は「1箱分」として出す（既存の総個数行でも
+      // 箱数が二重に掛からないよう、箱数は必ず1に戻す）。
       // 保存済みの前回値段は税込なので、税区分も税込に切り替えて二重課税を防ぐ
+      document.getElementById('formPacks').value = 1;
       if (foundPrice !== null) {
         document.getElementById('formBuyPrice').value = foundPrice;
         document.getElementById('formTaxMode').value = 'incl';
@@ -3250,85 +3387,115 @@
       return total;
     }
 
-    // ================= SETTINGS: STOCK WIPEOUT (最強の在庫クリア) =================
+var IS_STOCK_RESETTING = false;
+
+    function setStockResetButtonsDisabled(disabled) {
+      ['btn-wipeout-stock', 'btn-purge-restock'].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (b) b.disabled = disabled;
+      });
+    }
+
+    // 在庫一括リセットは管理者のみ。役割を先に確認し、並行実行せず
+    // 「商品の在庫0化 → ロット側」の順に1つずつ実行する。
+    // 途中で失敗したら、どちらが済んでどちらが未了かを明示する。
     async function executeStockWipeout() {
+      if (IS_STOCK_RESETTING) return;
+      if (!(await ensureAdminRole('在庫一括リセット'))) return;
       if (!(await showConfirmModal('⚠️【最強の在庫クリア】を実行しますか？\n\n・全商品の在庫数が一律「0」になります。\n・保有中のすべての仕入れロットが「使い切り・完売」になります。\n（※過去の仕入れ価格や店舗などの履歴データは保持されます）'))) return;
       if (!(await showConfirmModal('本当に実行してもよろしいですか？\nこの操作は元に戻せません。'))) return;
 
+      IS_STOCK_RESETTING = true;
       var btn = document.getElementById('btn-wipeout-stock');
-      if (btn) { btn.disabled = true; btn.textContent = 'クリア中...'; }
-
+      setStockResetButtonsDisabled(true);
+      if (btn) btn.textContent = 'クリア中...';
       var expectedProducts = ALL_PRODUCTS.length;
       var restockTargets = ALL_RESTOCK.filter(function (r) { return r.status !== 'consumed'; });
       var expectedRestock = restockTargets.length;
-      Promise.all([
-        bulkByIds(ALL_PRODUCTS.map(function (p) { return p.id; }), function (q) {
+      var doneProducts = 0, doneRestock = 0, step = '商品の在庫0化';
+      try {
+        doneProducts = await bulkByIds(ALL_PRODUCTS.map(function (p) { return p.id; }), function (q) {
           return sbPatch('products', q, { stock: 0 }, { allowZero: true });
-        }),
-        bulkByIds(restockTargets.map(function (r) { return r.id; }), function (q) {
-          return sbPatch('restock', q, { status: 'consumed' }, { allowZero: true });
-        })
-      ])
-        .then(function (results) {
-          var doneProducts = results[0];
-          var doneRestock = results[1];
-          if (doneProducts < expectedProducts || doneRestock < expectedRestock) {
-            throw new Error('権限がないため完了できませんでした（在庫0化 ' + doneProducts + '/' + expectedProducts +
-              '件、ロット完売化 ' + doneRestock + '/' + expectedRestock + '件）。管理者で実行してください');
-          }
-          ALL_PRODUCTS.forEach(function (p) { p.stock = 0; });
-          ALL_RESTOCK.forEach(function (r) { r.status = 'consumed'; });
-          renderStats();
-          renderExpiryList();
-          renderPriceComparison();
-          if (btn) { btn.disabled = false; btn.textContent = '💥 全在庫を0にする'; }
-          showAlertModal('💥 最強の在庫クリアが完了しました！\n全商品の在庫が0になり、全ロットが完売になりました。');
-        })
-        .catch(function (err) {
-          if (btn) { btn.disabled = false; btn.textContent = '💥 全在庫を0にする'; }
-          showAlertModal('クリア中にエラーが発生しました: ' + (err.message || err));
         });
+        if (doneProducts < expectedProducts) {
+          throw new Error('商品の在庫0化が ' + doneProducts + '/' + expectedProducts + '件しかできませんでした。ロット側は実行していません');
+        }
+        ALL_PRODUCTS.forEach(function (p) { p.stock = 0; });
+        step = 'ロットの完売化';
+        doneRestock = await bulkByIds(restockTargets.map(function (r) { return r.id; }), function (q) {
+          return sbPatch('restock', q, { status: 'consumed' }, { allowZero: true });
+        });
+        if (doneRestock < expectedRestock) {
+          ALL_RESTOCK.forEach(function (r) { if (r.status !== 'consumed') r.status = 'consumed'; });
+          throw new Error('商品の在庫0化は完了しましたが、ロットの完売化は ' + doneRestock + '/' + expectedRestock + '件でした');
+        }
+        ALL_RESTOCK.forEach(function (r) { r.status = 'consumed'; });
+        renderStats();
+        renderExpiryList();
+        renderPriceComparison();
+        showAlertModal('💥 最強の在庫クリアが完了しました！\n全商品の在庫が0になり、全ロットが完売になりました。');
+      } catch (err) {
+        renderStats();
+        renderExpiryList();
+        renderPriceComparison();
+        showAlertModal('クリア中にエラーが発生しました（' + step + '）: ' + (err.message || err) +
+          '\n現在の状態: 在庫0化 ' + doneProducts + '/' + expectedProducts + '件、ロット完売化 ' + doneRestock + '/' + expectedRestock + '件');
+      } finally {
+        IS_STOCK_RESETTING = false;
+        setStockResetButtonsDisabled(false);
+        if (btn) btn.textContent = '💥 全在庫を0にする';
+      }
     }
 
-    function executeFullRestockPurge() {
+    async function executeFullRestockPurge() {
+      if (IS_STOCK_RESETTING) return;
+      if (!(await ensureAdminRole('仕入れロット履歴の完全消去'))) return;
       var check = prompt('⚠️【仕入れロット完全消去】\nこれまでに登録された仕入れロット記録をすべて完全に削除します。\n実行する場合は「削除」と入力してください。');
       if (check !== '削除') {
         if (check !== null) showAlertModal('キャンセルされました（「削除」と一致しません）。');
         return;
       }
 
+      IS_STOCK_RESETTING = true;
       var btn = document.getElementById('btn-purge-restock');
-      if (btn) { btn.disabled = true; btn.textContent = '消去中...'; }
-
+      setStockResetButtonsDisabled(true);
+      if (btn) btn.textContent = '消去中...';
       var expectedRestockAll = ALL_RESTOCK.length;
       var expectedProductsAll = ALL_PRODUCTS.length;
-      Promise.all([
-        bulkByIds(ALL_RESTOCK.map(function (r) { return r.id; }), function (q) {
-          return sbDelete('restock', q, { allowZero: true });
-        }),
-        bulkByIds(ALL_PRODUCTS.map(function (p) { return p.id; }), function (q) {
+      var zeroedProducts = 0, deletedRestock = 0, step = '商品の在庫0化';
+      try {
+        // 取り消せないロット削除より先に在庫0化を行い、権限不足なら
+        // ロットだけ消える片肺実行にならないようにする
+        zeroedProducts = await bulkByIds(ALL_PRODUCTS.map(function (p) { return p.id; }), function (q) {
           return sbPatch('products', q, { stock: 0 }, { allowZero: true });
-        })
-      ])
-        .then(function (results) {
-          var deletedRestock = results[0];
-          var zeroedProducts = results[1];
-          if (deletedRestock < expectedRestockAll || zeroedProducts < expectedProductsAll) {
-            throw new Error('権限がないため完了できませんでした（ロット削除 ' + deletedRestock + '/' + expectedRestockAll +
-              '件、在庫0化 ' + zeroedProducts + '/' + expectedProductsAll + '件）。管理者で実行してください');
-          }
-          ALL_RESTOCK = [];
-          ALL_PRODUCTS.forEach(function (p) { p.stock = 0; });
-          renderStats();
-          renderExpiryList();
-          renderPriceComparison();
-          if (btn) { btn.disabled = false; btn.textContent = '⚠️ 仕入れロット履歴を完全消去'; }
-          showAlertModal('💣 仕入れロット記録をすべて消去しました！');
-        })
-        .catch(function (err) {
-          if (btn) { btn.disabled = false; btn.textContent = '⚠️ 仕入れロット履歴を完全消去'; }
-          showAlertModal('消去中にエラーが発生しました: ' + (err.message || err));
         });
+        if (zeroedProducts < expectedProductsAll) {
+          throw new Error('商品の在庫0化が ' + zeroedProducts + '/' + expectedProductsAll + '件しかできませんでした。ロット削除は実行していません');
+        }
+        ALL_PRODUCTS.forEach(function (p) { p.stock = 0; });
+        step = 'ロット削除';
+        deletedRestock = await bulkByIds(ALL_RESTOCK.map(function (r) { return r.id; }), function (q) {
+          return sbDelete('restock', q, { allowZero: true });
+        });
+        if (deletedRestock < expectedRestockAll) {
+          throw new Error('商品の在庫0化は完了しましたが、ロット削除は ' + deletedRestock + '/' + expectedRestockAll + '件でした。画面を再読み込みして残りを確認してください');
+        }
+        ALL_RESTOCK = [];
+        renderStats();
+        renderExpiryList();
+        renderPriceComparison();
+        showAlertModal('💣 仕入れロット記録をすべて消去しました！');
+      } catch (err) {
+        renderStats();
+        renderExpiryList();
+        renderPriceComparison();
+        showAlertModal('消去中にエラーが発生しました（' + step + '）: ' + (err.message || err) +
+          '\n現在の状態: 在庫0化 ' + zeroedProducts + '/' + expectedProductsAll + '件、ロット削除 ' + deletedRestock + '/' + expectedRestockAll + '件');
+      } finally {
+        IS_STOCK_RESETTING = false;
+        setStockResetButtonsDisabled(false);
+        if (btn) btn.textContent = '⚠️ 仕入れロット履歴を完全消去';
+      }
     }
 
     function renderStoreTable() {
@@ -4308,6 +4475,10 @@
             '<div>' +
             '<label style="font-size:11px; font-weight:700; color:var(--t2);">店舗・仕入れ先</label>' +
             '<select id="editLotStore_' + r.id + '" class="select" style="font-size:12px; padding:4px 8px; margin-top:2px;">' +
+            ((storeName && storeName !== '店舗未記入' && storeName !== '購入先未記録' && !ALL_SUPPLIERS.some(function (s) { return s.name === storeName; }))
+              ? '<option value="' + escapeHtml(storeName) + '" selected>' + escapeHtml(storeName) + '（未登録）</option>' : '') +
+            ((!storeName || storeName === '店舗未記入' || storeName === '購入先未記録')
+              ? '<option value="" selected>店舗未記入</option>' : '') +
             ALL_SUPPLIERS.map(function (s) {
               return '<option value="' + escapeHtml(s.name) + '" ' + (s.name === storeName ? 'selected' : '') + '>' + escapeHtml(s.name) + '</option>';
             }).join('') +
@@ -4323,20 +4494,20 @@
             '</div>' +
             '<div>' +
             '<label style="font-size:11px; font-weight:700; color:var(--t2);">仕入れ額 (円)</label>' +
-            '<input type="number" id="editLotBuyPrice_' + r.id + '" class="inp" value="' + (r.price || 0) + '" style="font-size:12px; padding:4px 8px; margin-top:2px;">' +
+            '<input type="number" min="1" step="1" id="editLotBuyPrice_' + r.id + '" class="inp" value="' + (r.price || 0) + '" style="font-size:12px; padding:4px 8px; margin-top:2px;">' +
             '</div>' +
             '<div>' +
             '<label style="font-size:11px; font-weight:700; color:var(--t2);">仕入れ数 (個数)</label>' +
-            '<input type="number" id="editLotIri_' + r.id + '" class="inp" value="' + (r.iri || 0) + '" style="font-size:12px; padding:4px 8px; margin-top:2px;">' +
+            '<input type="number" min="1" step="1" id="editLotIri_' + r.id + '" class="inp" value="' + (r.iri || 0) + '" style="font-size:12px; padding:4px 8px; margin-top:2px;">' +
             '</div>' +
             '<div>' +
             '<label style="font-size:11px; font-weight:700; color:var(--t2);">1個の販売価格 (円)</label>' +
-            '<input type="number" id="editLotSellPrice_' + r.id + '" class="inp" value="' + (r.sell || sellPrice || 0) + '" style="font-size:12px; padding:4px 8px; margin-top:2px;">' +
+            '<input type="number" min="1" step="1" id="editLotSellPrice_' + r.id + '" class="inp" value="' + (r.sell || sellPrice || 0) + '" style="font-size:12px; padding:4px 8px; margin-top:2px;">' +
             '</div>' +
             '</div>' +
             '<div style="display:flex; justify-content:flex-end; gap:6px;">' +
             '<button type="button" class="btn btn-sub btn-sm" onclick="toggleEditLotInModal(' + r.id + ')" style="font-size:11px; padding:4px 10px;">❌ キャンセル</button>' +
-            '<button type="button" class="btn btn-grn btn-sm" onclick="saveLotEditInModal(' + r.id + ', \'' + productId + '\')" style="font-size:11px; padding:4px 12px; font-weight:800;">💾 保存する</button>' +
+            '<button type="button" class="btn btn-grn btn-sm" id="editLotSaveBtn_' + r.id + '" onclick="saveLotEditInModal(' + r.id + ', \'' + productId + '\')" style="font-size:11px; padding:4px 12px; font-weight:800;">💾 保存する</button>' +
             '</div>' +
             '</div>' +
             '</div>';
@@ -4459,7 +4630,10 @@
       box.style.display = box.style.display === 'none' ? 'block' : 'none';
     }
 
+var SAVING_LOT_EDITS = {};
+
     function saveLotEditInModal(restockId, productId) {
+      if (SAVING_LOT_EDITS[restockId]) return;
       var r = ALL_RESTOCK.find(function (x) { return String(x.id) === String(restockId); });
       if (!r) return;
 
@@ -4469,12 +4643,33 @@
       var newStore = document.getElementById('editLotStore_' + restockId).value;
       var newDate = document.getElementById('editLotDate_' + restockId).value;
       var newExpDate = document.getElementById('editLotExpDate_' + restockId).value;
-      var newBuyPrice = parseFloat(document.getElementById('editLotBuyPrice_' + restockId).value) || 0;
-      var newIri = parseInt(document.getElementById('editLotIri_' + restockId).value) || 1;
-      var newSellPrice = parseFloat(document.getElementById('editLotSellPrice_' + restockId).value) || 0;
+      var newBuyPrice = parsePositiveIntStrict(document.getElementById('editLotBuyPrice_' + restockId).value);
+      var newIri = parsePositiveIntStrict(document.getElementById('editLotIri_' + restockId).value);
+      var newSellPrice = parsePositiveIntStrict(document.getElementById('editLotSellPrice_' + restockId).value);
 
-      var newNm = '【' + newStore + '】' + prodName;
-      var newTanka = newIri > 0 ? (newBuyPrice / newIri) : 0;
+      if (newBuyPrice === null || newIri === null || newSellPrice === null) {
+        showAlertModal('仕入れ額・仕入れ数・販売価格は1以上の整数で入力してください（0円・負数・小数は保存できません）。');
+        return;
+      }
+      // 賞味期限は空欄=期限なしとして扱うが、過去日付は保存できない
+      if (newExpDate) {
+        var expErr = expiryValidationError(newExpDate, false);
+        if (expErr) {
+          showAlertModal(expErr);
+          return;
+        }
+      }
+
+      // 元のメモ（商品名の後ろの括弧書き）を消さない
+      var memoSuffix = '';
+      var memoMatch = String(r.nm || '').match(/\s(\([^)]*\))\s*$/);
+      if (memoMatch) memoSuffix = ' ' + memoMatch[1];
+      var newNm = (newStore ? '【' + newStore + '】' : '') + prodName + memoSuffix;
+      var newTanka = newBuyPrice / newIri;
+
+      var saveBtn = document.getElementById('editLotSaveBtn_' + restockId);
+      SAVING_LOT_EDITS[restockId] = true;
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '保存中...'; }
 
       GAS.updateRestock({
         id: restockId,
@@ -4483,7 +4678,7 @@
         buy_price: newBuyPrice,
         tanka: newTanka,
         sell: newSellPrice,
-        d: newExpDate,
+        d: newExpDate || null,
         applied_at: newDate,
         date: newDate
       })
@@ -4491,9 +4686,10 @@
           r.nm = newNm;
           r.iri = newIri;
           r.price = newBuyPrice;
+          r.buy_price = newBuyPrice;
           r.tanka = newTanka;
           r.sell = newSellPrice;
-          r.d = newExpDate;
+          r.d = newExpDate || null;
           r.applied_at = newDate;
           r.date = newDate;
 
@@ -4508,6 +4704,11 @@
         })
         .catch(function (err) {
           showAlertModal('更新エラー: ' + err.message);
+        })
+        .finally(function () {
+          delete SAVING_LOT_EDITS[restockId];
+          var b = document.getElementById('editLotSaveBtn_' + restockId);
+          if (b) { b.disabled = false; b.textContent = '💾 保存する'; }
         });
     }
 
@@ -4526,7 +4727,13 @@
         .catch(function (err) { showAlertModal('エラー: ' + err.message); });
     }
 
-    function syncProductToActiveLot(productId) {
+// 商品マスタの売価を最新アクティブロットに合わせる。
+    // 仕入値・入数（1箱分）はロットの総額・総個数からは作らない
+    // （総個数を入数として書き戻すと次回表示で箱数が二重に掛かるため）。
+    // 仕入れ保存時は override で今回入力した1箱分の値を渡すこと。
+    // 呼び出し側は、新ロットを ALL_RESTOCK に入れてから呼ぶこと
+    // （入れる前に呼ぶと前回ロットの値へ巻き戻る）。
+    function syncProductToActiveLot(productId, override) {
       if (!productId) return Promise.resolve();
 
       var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(productId); });
@@ -4548,24 +4755,29 @@
         return true;
       });
 
-      if (activeLots.length > 0) {
-        // 最新のロット(ID昇順・登録日時順で最新)から価格情報を反映
-        var latestLot = activeLots.slice().sort(function (a, b) { return Number(b.id) - Number(a.id); })[0];
-        var sellPrice = (latestLot && latestLot.sell && latestLot.sell > 0) ? latestLot.sell : (prod.sell_price || prod.price || 0);
-        var buyPrice = (latestLot && (latestLot.price || latestLot.buy_price) > 0) ? (latestLot.price || latestLot.buy_price) : (prod.buy_price || 0);
-        var buyQty = (latestLot && latestLot.iri && latestLot.iri > 0) ? latestLot.iri : (prod.buy_qty || 30);
+      if (activeLots.length === 0 && !override) return Promise.resolve();
 
-        prod.sell_price = sellPrice;
-        prod.price = sellPrice;
-        prod.buy_price = buyPrice;
-        prod.buy_qty = buyQty;
+      var latestLot = activeLots.length > 0
+        ? activeLots.slice().sort(function (a, b) { return Number(b.id) - Number(a.id); })[0]
+        : null;
+      var sellPrice = (override && override.sellPrice > 0) ? override.sellPrice
+        : ((latestLot && latestLot.sell && latestLot.sell > 0) ? latestLot.sell : (prod.sell_price || prod.price || 0));
 
-        return GAS.updateProduct({ id: prod.id, sell_price: sellPrice, buy_price: buyPrice, buy_qty: buyQty });
+      var update = { id: prod.id, sell_price: sellPrice, price: sellPrice };
+      prod.sell_price = sellPrice;
+      prod.price = sellPrice;
+      if (override && override.buyPricePerPack > 0 && override.buyQtyPerPack > 0) {
+        update.buy_price = override.buyPricePerPack;
+        update.buy_qty = override.buyQtyPerPack;
+        prod.buy_price = override.buyPricePerPack;
+        prod.buy_qty = override.buyQtyPerPack;
       }
-      return Promise.resolve();
+      return GAS.updateProduct(update);
     }
 
     function syncAllProductsToActiveLots() {
+      // 売価だけ最新ロットに合わせる。仕入値・入数はロットの総額・総個数で
+      // 上書きしない（1箱分の意味が崩れて次回表示が膨らむため）。
       ALL_PRODUCTS.forEach(function (prod) {
         var lots = ALL_RESTOCK.filter(function (r) {
           var rPid = r.productId || r.product_id;
@@ -4589,8 +4801,6 @@
             prod.sell_price = latestLot.sell;
             prod.price = latestLot.sell;
           }
-          if (latestLot.iri && latestLot.iri > 0) prod.buy_qty = latestLot.iri;
-          if ((latestLot.price || latestLot.buy_price) > 0) prod.buy_price = (latestLot.price || latestLot.buy_price);
         }
       });
     }
@@ -4652,6 +4862,52 @@
         }
         return false;
       }) || null;
+    }
+
+// 買い物リスト追加時の初期値。金額・入数は「1箱分」の組で返す
+    // （既存の総個数行でも、組のまま1箱分として扱えば膨らまない）。
+    function resolveShoppingDefaults(prod) {
+      var storeName = '';
+      var iri = (prod && prod.buy_qty) ? Number(prod.buy_qty) : 0;
+      var buyPricePerPack = (prod && prod.buy_price) ? Number(prod.buy_price) : 0;
+      var sellPrice = (prod && (prod.sell_price || prod.price)) ? Number(prod.sell_price || prod.price) : 0;
+
+      if (prod && Array.isArray(ALL_PRODUCT_SUPPLIERS)) {
+        var psList = ALL_PRODUCT_SUPPLIERS.filter(function (ps) {
+          return String(ps.product_id) === String(prod.id);
+        });
+        var primaryPs = psList.find(function (ps) { return ps.is_primary; }) ||
+          (psList.length ? psList[psList.length - 1] : null);
+        if (primaryPs) {
+          var supObj = ALL_SUPPLIERS.find(function (sup) {
+            return String(sup.id) === String(primaryPs.supplier_id);
+          });
+          if (supObj && supObj.name) storeName = supObj.name;
+          if (primaryPs.buy_qty) iri = Number(primaryPs.buy_qty);
+          if (primaryPs.buy_price) buyPricePerPack = Number(primaryPs.buy_price);
+        }
+      }
+
+      if (prod && (!storeName || !iri || !buyPricePerPack || !sellPrice)) {
+        var latestLot = latestRestockLotForProduct(prod.id);
+        if (latestLot) {
+          if (!storeName) storeName = parseStoreFromNm(latestLot.nm);
+          if (!iri && latestLot.iri) iri = Number(latestLot.iri);
+          if (!buyPricePerPack && (latestLot.price || latestLot.buy_price)) {
+            buyPricePerPack = Number(latestLot.price || latestLot.buy_price);
+          }
+          if (!sellPrice && latestLot.sell) sellPrice = Number(latestLot.sell);
+        }
+      }
+
+      if (!storeName) {
+        var formStoreEl = document.getElementById('formStore');
+        storeName = (formStoreEl && formStoreEl.value)
+          ? formStoreEl.value
+          : (ALL_SUPPLIERS[0] ? ALL_SUPPLIERS[0].name : '');
+      }
+      if (!iri) iri = 30;
+      return { store: storeName, iri: iri, buyPricePerPack: buyPricePerPack, sellPrice: sellPrice };
     }
 
     async function addProductToShoppingListFromModal(targetId) {
@@ -4823,11 +5079,51 @@
         .catch(function (err) { showAlertModal('更新エラー: ' + err.message); });
     }
 
-    // ================= INLINE NEW PRODUCT HANDLING =================
+// ================= INLINE NEW PRODUCT HANDLING =================
     var IS_INLINE_NEW_PROD = false;
+
+    // 前の商品の値（店舗・金額・入数・売価・期限・期限なしフラグ・メモ・税区分）が
+    // 次の商品に混入しないよう、仕入れフォームを初期状態に戻す。
+    // 賞味期限の初期表示「今日＋3ヶ月」は意図した仕様として維持する。
+    function resetPurchaseFormFields() {
+      SELECTED_PRODUCT = null;
+      var setVal = function (id, v) {
+        var el = document.getElementById(id);
+        if (el) el.value = v;
+      };
+      setVal('formProductId', '');
+      setVal('formStore', '');
+      setVal('formTaxMode', 'ex8');
+      setVal('formDate', todayJST());
+      setVal('formPacks', 1);
+      setVal('formIri', 30);
+      setVal('formBuyPrice', '');
+      setVal('formSellPrice', '');
+      setVal('formMemo', '');
+      clearNoExpiry();
+      setVal('formExpDate', addMonthsToDate(todayJST(), 3));
+      var notice = document.getElementById('formStoreNotice');
+      if (notice) notice.textContent = '';
+      var banner = document.getElementById('inspectBanner');
+      if (banner) banner.classList.remove('has-warning');
+      ['inspectHike', 'inspectShrink', 'inspectExpWarn'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+      var selName = document.getElementById('selProdName');
+      if (selName) selName.textContent = '検品する商品を選択してください';
+      var selMeta = document.getElementById('selProdMeta');
+      if (selMeta) selMeta.textContent = '「商品マスターから選択」または「➕ 新規お菓子の追加」を押してください';
+      var selImg = document.getElementById('selProdImg');
+      if (selImg) selImg.style.display = 'none';
+      var margin = document.getElementById('formMarginInfo');
+      if (margin) margin.textContent = '粗利益率: --%';
+      if (typeof calcTanka === 'function') calcTanka();
+    }
 
     function toggleInlineNewProd() {
       closeModal('productModal');
+      resetPurchaseFormFields();
       IS_INLINE_NEW_PROD = true;
       if (typeof populateCategoryDropdown === 'function') {
         populateCategoryDropdown();
@@ -4836,8 +5132,13 @@
       document.getElementById('inlineNewProdView').style.display = 'block';
       document.getElementById('selectedProdBox').style.borderColor = 'var(--grn)';
       document.getElementById('selectedProdBox').style.background = '#F4FCE3';
-      document.getElementById('formProductId').value = '';
-      SELECTED_PRODUCT = null;
+      document.getElementById('inlineProdName').value = '';
+      document.getElementById('inlineProdKana').value = '';
+      document.getElementById('inlineProdBarcode').value = '';
+      var catSel = document.getElementById('inlineProdCat');
+      if (catSel && Array.prototype.some.call(catSel.options, function (o) { return o.value === '駄菓子'; })) {
+        catSel.value = '駄菓子';
+      }
 
       var nameInp = document.getElementById('inlineProdName');
       if (nameInp) {
@@ -4854,6 +5155,8 @@
       document.getElementById('inlineProdName').value = '';
       document.getElementById('inlineProdKana').value = '';
       document.getElementById('inlineProdBarcode').value = '';
+      // 同名商品への自動紐付けも含め、選択状態と入力値を残さない
+      resetPurchaseFormFields();
     }
 
     function updateInlineNamePreview() {
@@ -4862,6 +5165,11 @@
       if (!nameInp || !hintEl) return;
       var val = nameInp.value.trim().toLowerCase();
       if (!val) {
+        if (SELECTED_PRODUCT) {
+          SELECTED_PRODUCT = null;
+          document.getElementById('formProductId').value = '';
+          document.getElementById('formSellPrice').value = '';
+        }
         hintEl.innerHTML = '💡 商品名を入力し、下の「購入店舗」「仕入れ金額」「入数」「店頭販売価格」を入力して【値札決定・仕入れ確定保存】を押すと、新商品とお菓子の仕入れが同時に自動登録されます！（既存のお菓子と同名の場合は自動でその商品の仕入れとして記録されます）';
         hintEl.style.color = '#856404';
         return;
@@ -4881,6 +5189,12 @@
         hintEl.innerHTML = '✨ <strong>登録済みのお菓子「' + escapeHtml(dup.name) + '」</strong>が見つかりました！重複して別商品を作らず、この商品の新しい仕入れロットとして自動的に記録されます。';
         hintEl.style.color = '#2b8a3e';
       } else {
+        // 同名商品への紐付けが外れたら選択状態も外す（別商品として保存させる）
+        if (SELECTED_PRODUCT) {
+          SELECTED_PRODUCT = null;
+          document.getElementById('formProductId').value = '';
+          document.getElementById('formSellPrice').value = '';
+        }
         hintEl.innerHTML = '🍬 新規お菓子「<strong>' + escapeHtml(nameInp.value.trim()) + '</strong>」として商品マスターに新規登録され、同時に仕入れが記録されます。';
         hintEl.style.color = '#856404';
       }
@@ -4890,13 +5204,34 @@
       toggleInlineNewProd();
     }
 
-    // ================= PRODUCT SELECT MODAL =================
+// ================= PRODUCT SELECT MODAL =================
+    // 仕入れ用と買い物リスト用でモーダルを共用する。開いたときのモードを保持し、
+    // 検索・終売表示の切替でもクリック動作が化けないようにする。
+    var PRODUCT_MODAL_MODE = 'purchase'; // 'purchase' | 'shop'
+
+    function setProductModalMode(mode) {
+      PRODUCT_MODAL_MODE = (mode === 'shop') ? 'shop' : 'purchase';
+      var title = document.getElementById('productModalTitle');
+      if (title) {
+        title.textContent = PRODUCT_MODAL_MODE === 'shop'
+          ? '🛒 買い物リストに追加する商品を選択'
+          : '📦 商品を選択';
+      }
+      var newBtn = document.getElementById('btnModalNewProd');
+      if (newBtn) newBtn.style.display = PRODUCT_MODAL_MODE === 'shop' ? 'none' : '';
+    }
+
     function openProductSelectModal() {
+      setProductModalMode('purchase');
       document.getElementById('productModal').classList.add('open');
       filterModalProducts();
     }
 
     function filterModalProducts() {
+      if (PRODUCT_MODAL_MODE === 'shop') {
+        filterModalProductsForShop();
+        return;
+      }
       var query = document.getElementById('modalSearch').value.toLowerCase().trim();
       var showDisc = document.getElementById('modalShowDiscontinued') ? document.getElementById('modalShowDiscontinued').checked : false;
       var grid = document.getElementById('modalProdGrid');
@@ -4975,6 +5310,9 @@
         showFormPriceNotice('💡 前回仕入れの記録なし（購入店舗と仕入れ金額を入力してください）', true);
       }
 
+      document.getElementById('formPacks').value = 1;
+      document.getElementById('formMemo').value = '';
+      document.getElementById('formDate').value = todayJST();
       document.getElementById('selProdMeta').textContent = '現在の店頭売価: ' + (prod.sell_price || prod.price || 0) + '円 / 登録入数: ' + (document.getElementById('formIri').value || 30) + '個';
       document.getElementById('formSellPrice').value = prod.sell_price || prod.price || 0;
 
@@ -4983,19 +5321,17 @@
         setNoExpiry();
       } else {
         clearNoExpiry();
-        if (!document.getElementById('formExpDate').value) {
-          document.getElementById('formExpDate').value = addMonthsToDate(todayJST(), 3);
-        }
+        document.getElementById('formExpDate').value = addMonthsToDate(todayJST(), 3);
       }
 
       calcTanka();
       closeModal('productModal');
     }
 
-    // ================= SAVE PURCHASE =================
+// ================= SAVE PURCHASE =================
     var IS_SAVING_PURCHASE = false;
 
-    function handleSavePurchase(e) {
+    async function handleSavePurchase(e) {
       if (e && e.preventDefault) e.preventDefault();
       if (IS_SAVING_PURCHASE) return; // 二重クリック・連打防止ガード
 
@@ -5013,26 +5349,49 @@
       var store = document.getElementById('formStore').value;
       var taxMode = document.getElementById('formTaxMode').value;
       var dateStr = document.getElementById('formDate').value;
-      var packs = parseInt(document.getElementById('formPacks').value) || 1;
-      var iri = parseInt(document.getElementById('formIri').value) || 1;
-      var buyPrice = parseFloat(document.getElementById('formBuyPrice').value) || 0;
-      var sellPrice = parseFloat(document.getElementById('formSellPrice').value) || 0;
-      var expDate = document.getElementById('formExpDate').value;
-      if (IS_NO_EXPIRY || !expDate) {
-        expDate = null;
-      }
+      var packs = parsePositiveIntStrict(document.getElementById('formPacks').value);
+      var iri = parsePositiveIntStrict(document.getElementById('formIri').value);
+      var buyPrice = parsePositiveIntStrict(document.getElementById('formBuyPrice').value);
+      var sellPrice = parsePositiveIntStrict(document.getElementById('formSellPrice').value);
+      var expDateRaw = document.getElementById('formExpDate').value;
       var memo = document.getElementById('formMemo').value.trim();
+
+      if (!store) {
+        showAlertModal('購入店舗・仕入れ先を選択してください！');
+        document.getElementById('formStore').focus();
+        return;
+      }
+      if (packs === null || iri === null || buyPrice === null || sellPrice === null) {
+        showAlertModal('購入箱数・入数・仕入れ金額・販売価格は1以上の整数で入力してください（0円・負数・小数は保存できません）。');
+        return;
+      }
+      var expErr = expiryValidationError(expDateRaw, IS_NO_EXPIRY);
+      if (expErr) {
+        showAlertModal(expErr);
+        if (!IS_NO_EXPIRY) document.getElementById('formExpDate').focus();
+        return;
+      }
+      var expDate = IS_NO_EXPIRY ? null : expDateRaw;
 
       var totalInclTax = buyPrice;
       if (taxMode === 'ex8') totalInclTax = Math.round(buyPrice * 1.08);
       else if (taxMode === 'ex10') totalInclTax = Math.round(buyPrice * 1.10);
 
       var totalQty = packs * iri;
-      var tanka = totalQty > 0 ? (totalInclTax / totalQty) : 0;
+      var tanka = totalInclTax / totalQty;
+      var perPackPrice = buyPricePerPack(totalInclTax, packs);
 
-      if (!store) {
-        showAlertModal('購入店舗・仕入れ先を選択してください！');
-        document.getElementById('formStore').focus();
+      // 新規商品の事前チェック（保存開始前に済ませる）
+      var inlineNewName = '';
+      if (IS_INLINE_NEW_PROD) {
+        inlineNewName = document.getElementById('inlineProdName').value.trim();
+        if (!inlineNewName) {
+          showAlertModal('新規登録するお菓子の商品名を入力してください！');
+          document.getElementById('inlineProdName').focus();
+          return;
+        }
+      } else if (!SELECTED_PRODUCT || !document.getElementById('formProductId').value) {
+        showAlertModal('商品マスターから商品を選択するか、または「➕ 新規お菓子」から商品名を入力してください！');
         return;
       }
 
@@ -5044,136 +5403,125 @@
         submitBtn.style.cursor = 'not-allowed';
       }
 
-      var prepareProductPromise;
-
-      if (IS_INLINE_NEW_PROD) {
-        var newName = document.getElementById('inlineProdName').value.trim();
-        if (!newName) {
-          showAlertModal('新規登録するお菓子の商品名を入力してください！');
-          document.getElementById('inlineProdName').focus();
-          resetSubmitBtn();
-          return;
-        }
-        var newKana = document.getElementById('inlineProdKana').value.trim();
-        var newCat = document.getElementById('inlineProdCat').value;
-        var newBarcode = document.getElementById('inlineProdBarcode').value.trim();
-
-        var dup = ALL_PRODUCTS.find(function (p) {
-          return p.name.trim().toLowerCase() === newName.toLowerCase() && p.status !== 'discontinued';
-        });
-
-        if (dup) {
-          // 既に登録されている場合は、二重登録確認アラートを出さずにその商品の仕入れロットとして自動的に紐付け
-          SELECTED_PRODUCT = dup;
-          document.getElementById('formProductId').value = dup.id;
-          prepareProductPromise = Promise.resolve(dup);
+      var lotSaved = false;
+      try {
+        var prod;
+        if (IS_INLINE_NEW_PROD) {
+          var dup = ALL_PRODUCTS.find(function (p) {
+            return p.name.trim().toLowerCase() === inlineNewName.toLowerCase() && p.status !== 'discontinued';
+          });
+          if (dup) {
+            prod = dup;
+          } else {
+            var pData = {
+              name: inlineNewName,
+              name_kana: document.getElementById('inlineProdKana').value.trim(),
+              cat: document.getElementById('inlineProdCat').value,
+              barcode: document.getElementById('inlineProdBarcode').value.trim(),
+              unit: '個',
+              min: 5,
+              stock: 0,
+              price: sellPrice,
+              sell_price: sellPrice,
+              buy_qty: iri,
+              buy_price: perPackPrice,
+              status: 'active'
+            };
+            var addRes = await GAS.addProduct(pData);
+            var newId = (addRes && addRes.id) ? addRes.id : null;
+            if (!newId) throw new Error('新規商品の登録IDを確認できませんでした。再読み込みして商品が登録されているか確認してください');
+            prod = Object.assign({}, pData, { id: newId });
+            ALL_PRODUCTS.unshift(prod);
+          }
+          SELECTED_PRODUCT = prod;
+          document.getElementById('formProductId').value = prod.id;
         } else {
-          var pData = {
-            name: newName,
-            name_kana: newKana,
-            cat: newCat,
-            barcode: newBarcode,
-            unit: '個',
-            min: 5,
-            stock: 0,
-            price: sellPrice,
-            sell_price: sellPrice,
-            buy_qty: iri,
-            buy_price: totalInclTax,
-            status: 'active'
-          };
-
-          prepareProductPromise = GAS.addProduct(pData).then(function (res) {
-            var newId = (res && res.id) ? res.id : Date.now();
-            var createdProd = Object.assign({}, pData, { id: newId });
-            ALL_PRODUCTS.unshift(createdProd);
-            SELECTED_PRODUCT = createdProd;
-            document.getElementById('formProductId').value = newId;
-            return createdProd;
-          });
+          prod = SELECTED_PRODUCT;
         }
-      } else {
-        var productId = parseInt(document.getElementById('formProductId').value);
-        if (!productId || !SELECTED_PRODUCT) {
-          showAlertModal('商品マスターから商品を選択するか、または「➕ 新規お菓子」から商品名を入力してください！');
-          resetSubmitBtn();
-          return;
-        }
-        prepareProductPromise = Promise.resolve(SELECTED_PRODUCT);
-      }
 
-      prepareProductPromise
-        .then(function (prod) {
-          var prodId = prod.id;
-          var nmStr = '【' + store + '】' + prod.name + (memo ? ' (' + memo + ')' : '');
+        var nmStr = '【' + store + '】' + prod.name + (memo ? ' (' + memo + ')' : '');
 
-          var rsData = {
-            productId: prodId,
-            nm: nmStr,
-            iri: totalQty,
-            buy_price: totalInclTax,
-            tanka: tanka,
-            sell: sellPrice,
-            d: expDate,
-            status: 'pending'
-          };
-
-          return GAS.addRestock(rsData)
-            .then(function (res) {
-              if (prod) {
-                if (sellPrice > 0) {
-                  prod.sell_price = sellPrice;
-                  prod.price = sellPrice;
-                }
-                prod.buy_price = totalInclTax;
-                prod.buy_qty = totalQty;
-              }
-              // 商品×店舗マスタも税込金額で育てる（失敗しても仕入れ登録は成功扱い）
-              return upsertProductSupplierForPurchase(prodId, store, totalInclTax, totalQty)
-                .then(function () { return syncProductToActiveLot(prodId); })
-                .then(function () { return { res: res, prod: prod, nmStr: nmStr }; });
-            });
-        })
-        .then(function (data) {
-          var createdId = (data.res && data.res.data && data.res.data.id) ? data.res.data.id : Date.now();
-          ALL_RESTOCK.unshift({
-            id: createdId,
-            productId: data.prod.id,
-            product_id: data.prod.id,
-            nm: data.nmStr,
-            iri: totalQty,
-            price: totalInclTax,
-            buy_price: totalInclTax,
-            tanka: tanka,
-            sell: sellPrice,
-            d: expDate,
-            status: 'pending'
-          });
-
-          renderStats();
-          renderExpiryList();
-          renderPriceComparison();
-          showAlertModal('「' + data.prod.name + '」の仕入れ検品および売価決定が完了しました！🎉');
-
-          // Reset form
-          document.getElementById('purchaseForm').reset();
-          document.getElementById('formTaxMode').value = 'ex8';
-          document.getElementById('formDate').value = todayJST();
-          document.getElementById('formExpDate').value = addMonthsToDate(todayJST(), 3);
-          document.getElementById('selProdName').textContent = '検品する商品を選択してください';
-          document.getElementById('selProdMeta').textContent = '「商品マスターから選択」または「➕ 新規お菓子の追加」を押してください';
-          document.getElementById('selProdImg').style.display = 'none';
-          document.getElementById('inspectBanner').classList.remove('has-warning');
-          SELECTED_PRODUCT = null;
-          cancelInlineNewProd();
-
-          resetSubmitBtn();
-          switchTab('expTab');
-        })
-        .catch(function (err) {
-          resetSubmitBtn();
-          showAlertModal('保存に失敗しました: ' + (err.message || err));
+        // ロットを先に保存する。商品マスタ更新が権限等で失敗しても
+        // ロットは残り、その旨を警告として伝える（再押下で二重登録しない）。
+        var res = await GAS.addRestock({
+          productId: prod.id,
+          nm: nmStr,
+          iri: totalQty,
+          buy_price: totalInclTax,
+          buy_qty: iri,
+          buy_price_per_pack: perPackPrice,
+          tanka: tanka,
+          sell: sellPrice,
+          d: expDate,
+          status: 'pending'
         });
+
+        lotSaved = true;
+        var warnings = [];
+        if (res && res.productUpdateError) {
+          warnings.push('商品マスタ（売価・仕入値）の更新に失敗しました: ' + res.productUpdateError);
+        }
+
+        // 新ロットを先に画面側へ入れてから同期する（前回ロットへ巻き戻さない）
+        var createdId = (res && res.data && res.data.id) ? res.data.id : Date.now();
+        ALL_RESTOCK.unshift({
+          id: createdId,
+          productId: prod.id,
+          product_id: prod.id,
+          nm: nmStr,
+          iri: totalQty,
+          price: totalInclTax,
+          buy_price: totalInclTax,
+          tanka: tanka,
+          sell: sellPrice,
+          d: expDate,
+          status: 'pending'
+        });
+        prod.sell_price = sellPrice;
+        prod.price = sellPrice;
+        prod.buy_price = perPackPrice;
+        prod.buy_qty = iri;
+
+        var psResult = await upsertProductSupplierForPurchase(prod.id, store, perPackPrice, iri);
+        if (!psResult.ok) {
+          warnings.push(psResult.error);
+        } else if (psResult.warnings && psResult.warnings.length) {
+          warnings = warnings.concat(psResult.warnings);
+        }
+
+        try {
+          await syncProductToActiveLot(prod.id, {
+            sellPrice: sellPrice,
+            buyPricePerPack: perPackPrice,
+            buyQtyPerPack: iri
+          });
+        } catch (syncErr) {
+          warnings.push('商品マスタの同期に失敗しました: ' + (syncErr.message || syncErr));
+        }
+
+        renderStats();
+        renderExpiryList();
+        renderPriceComparison();
+        var doneMsg = '「' + prod.name + '」の仕入れ検品および売価決定が完了しました！🎉';
+        if (warnings.length) {
+          doneMsg += '\n\n⚠️ ただし次の点は未完了です（仕入れロットは保存済みなので、もう一度保存しないでください）:\n・' + warnings.join('\n・');
+        }
+        showAlertModal(doneMsg);
+
+        // フォームを初期状態に戻す（期限なしフラグも解除する）
+        cancelInlineNewProd();
+        resetSubmitBtn();
+        switchTab('expTab');
+      } catch (err) {
+        resetSubmitBtn();
+        if (lotSaved) {
+          showAlertModal('仕入れロットは保存されましたが、その後の処理でエラーが発生しました: ' + (err.message || err) +
+            '\nもう一度保存すると二重登録になるため、画面を再読み込みして確認してください。');
+          cancelInlineNewProd();
+        } else {
+          showAlertModal('保存に失敗しました: ' + (err.message || err) + '\n（ロットは保存されていません。内容を確認して再度保存してください）');
+        }
+      }
     }
 
     // ================= TAB 3: 最安仕入れ・価格台帳 =================
@@ -5318,7 +5666,7 @@
         var curName = changed ? changed.name : p.name;
         var curStoreName = changed ? changed.storeName : cheapestStore;
         // 記録なしの商品は金額も空欄（他店舗の金額を出さない）
-        var curBuyPrice = changed ? changed.buyPrice : (bestStoreData ? (bestStoreData.totalPrice || '') : '');
+        var curBuyPrice = changed ? (changed.buyPrice || '') : (bestStoreData ? (bestStoreData.totalPrice || '') : '');
         var curBuyQty = changed ? changed.buyQty : ((bestStoreData && bestStoreData.qty) || p.buy_qty || 1);
         var curSellPrice = changed ? changed.sellPrice : (p.sell_price || p.price || 0);
 
@@ -5357,7 +5705,7 @@
           '</div>' +
           '</td>' +
           '<td>' +
-          '<select class="row-inp select" id="pStore_' + pIdStr + '" onchange="onPriceRowInputChange(\'' + pIdStr + '\')" style="font-weight:700;">' +
+          '<select class="row-inp select" id="pStore_' + pIdStr + '" onchange="onPriceRowInputChange(\'' + pIdStr + '\', \'store\')" style="font-weight:700;">' +
           storeOptionsHtml +
           '</select>' +
           '</td>' +
@@ -5399,7 +5747,7 @@
       if (badge) badge.textContent = count + '件';
     }
 
-    function onPriceRowInputChange(productId) {
+function onPriceRowInputChange(productId, source) {
       var pIdStr = String(productId);
       var nameInp = document.getElementById('pName_' + pIdStr);
       var storeInp = document.getElementById('pStore_' + pIdStr);
@@ -5412,6 +5760,21 @@
       var tr = document.getElementById('priceRow_' + pIdStr);
 
       if (!nameInp || !storeInp || !buyPriceInp || !buyQtyInp || !sellPriceInp) return;
+
+      // 店舗を変えたら、その店舗の価格・入数を読み込む。
+      // 記録が無い店舗では前の店舗の金額を残さず「記録なし」（空欄）にする。
+      if (source === 'store') {
+        var prodForStore = ALL_PRODUCTS.find(function (p) { return String(p.id) === pIdStr; });
+        var storeVal0 = storeInp.value.trim();
+        var storeData = storeVal0 ? getStoreProductPriceAndIri(pIdStr, storeVal0) : null;
+        if (storeData) {
+          buyPriceInp.value = storeData.buyPrice;
+          buyQtyInp.value = storeData.iri;
+        } else {
+          buyPriceInp.value = '';
+          buyQtyInp.value = (prodForStore && prodForStore.buy_qty) ? prodForStore.buy_qty : 1;
+        }
+      }
 
       var nameVal = nameInp.value.trim();
       var storeVal = storeInp.value.trim();
@@ -5444,10 +5807,15 @@
       }
     }
 
-    function saveSinglePriceRow(productId) {
+var SAVING_PRICE_ROWS = {};
+
+    // 戻り値: {ok:true} / {ok:false,error}（一括保存で成否を数えられるようにする）
+    async function saveSinglePriceRow(productId, opts) {
+      opts = opts || {};
       var pIdStr = String(productId);
+      if (SAVING_PRICE_ROWS[pIdStr]) return { ok: false, error: '保存中です' };
       var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === pIdStr; });
-      if (!prod) return Promise.reject(new Error('商品が見つかりません'));
+      if (!prod) return { ok: false, error: '商品が見つかりません' };
 
       var nameInp = document.getElementById('pName_' + pIdStr);
       var storeInp = document.getElementById('pStore_' + pIdStr);
@@ -5456,100 +5824,148 @@
       var sellPriceInp = document.getElementById('pSellPrice_' + pIdStr);
       var saveBtn = document.getElementById('pSaveBtn_' + pIdStr);
 
-      if (!nameInp || !storeInp || !buyPriceInp || !buyQtyInp || !sellPriceInp) return Promise.resolve();
+      if (!nameInp || !storeInp || !buyPriceInp || !buyQtyInp || !sellPriceInp) {
+        return { ok: false, error: '画面に表示されていない行です' };
+      }
 
       var newName = nameInp.value.trim();
       var newStore = storeInp.value.trim();
-      var newBuyPrice = parseFloat(buyPriceInp.value) || 0;
-      var newBuyQty = parseInt(buyQtyInp.value) || 1;
-      var newSellPrice = parseFloat(sellPriceInp.value) || 0;
+      var newSellPrice = parsePositiveIntStrict(sellPriceInp.value);
+      var buyPriceRaw = buyPriceInp.value.trim();
+      var newBuyPrice = buyPriceRaw === '' ? null : parsePositiveIntStrict(buyPriceRaw);
+      var newBuyQty = parsePositiveIntStrict(buyQtyInp.value);
 
-      if (!newName) {
-        showAlertModal('商品名を入力してください。');
-        return Promise.reject(new Error('商品名未入力'));
+      function fail(msg) {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.className = 'btn btn-sm btn-red';
+          saveBtn.textContent = '失敗';
+        }
+        if (!opts.fromBulk) showAlertModal('保存エラー: ' + msg);
+        return { ok: false, error: msg, name: prod.name };
       }
 
+      if (!newName) return fail('商品名を入力してください。');
+      if (newSellPrice === null) return fail('販売価格は1以上の整数で入力してください（0円・負数・小数は保存できません）。');
+      if (newStore) {
+        if (!findSupplierByName(newStore)) {
+          return fail('店舗「' + newStore + '」が取引店舗に未登録のため保存できません。店舗管理で登録するか、登録済みの店舗を選んでください。');
+        }
+        if (newBuyPrice === null) return fail('仕入れ値は1以上の整数で入力してください（0円・負数・小数は保存できません）。');
+        if (newBuyQty === null) return fail('入数は1以上の整数で入力してください（0・負数・小数は保存できません）。');
+      } else if (newBuyPrice !== null) {
+        return fail('仕入れ値を保存するには店舗を選んでください（「記録なし」のままでは仕入れ先マスタに保存できません）。');
+      }
+
+      SAVING_PRICE_ROWS[pIdStr] = true;
       if (saveBtn) {
         saveBtn.disabled = true;
         saveBtn.textContent = '保存中...';
       }
 
-      // 1. 商品マスタ更新
-      var prodUpdatePromise = GAS.updateProduct({
-        id: prod.id,
-        name: newName,
-        buy_price: newBuyPrice,
-        buy_qty: newBuyQty,
-        sell_price: newSellPrice,
-        price: newSellPrice
-      });
-
-      // 2. 仕入れ先マスタ(product_suppliers)更新（税込金額で統一、他店舗のis_primaryは下ろす）
-      // 店舗が「記録なし」（空欄）の場合はマスタに書かない。
-      var supPromise = newStore
-        ? upsertProductSupplierForPurchase(prod.id, newStore, newBuyPrice, newBuyQty, { throwOnError: true })
-        : Promise.resolve(false);
-
-      // 3. ロット（restock）は仕入れ実績なので台帳保存では書き換えない
-      //    （別店舗で買った最新ロットの店舗名・金額まで変わってしまうため）
-
-      return Promise.all([prodUpdatePromise, supPromise])
-        .then(function () {
-          prod.name = newName;
+      try {
+        // 1. 商品マスタ更新（記録なしの行は仕入値・入数を上書きしない）
+        var prodUpdate = {
+          id: prod.id,
+          name: newName,
+          sell_price: newSellPrice,
+          price: newSellPrice
+        };
+        if (newStore) {
+          prodUpdate.buy_price = newBuyPrice;
+          prodUpdate.buy_qty = newBuyQty;
+        }
+        await GAS.updateProduct(prodUpdate);
+        prod.name = newName;
+        prod.sell_price = newSellPrice;
+        prod.price = newSellPrice;
+        if (newStore) {
           prod.buy_price = newBuyPrice;
           prod.buy_qty = newBuyQty;
-          prod.sell_price = newSellPrice;
-          prod.price = newSellPrice;
+        }
 
-          delete CHANGED_PRICE_ROWS[pIdStr];
+        // 2. 仕入れ先マスタ(product_suppliers)更新。失敗したら成功表示にしない。
+        //    ロット（restock）は仕入れ実績なので台帳保存では書き換えない。
+        if (newStore) {
+          var psResult = await upsertProductSupplierForPurchase(prod.id, newStore, newBuyPrice, newBuyQty, { throwOnError: true });
+          if (!psResult.ok) throw new Error(psResult.error);
+        }
 
-          var tr = document.getElementById('priceRow_' + pIdStr);
-          if (tr) tr.classList.remove('row-changed');
-
-          if (saveBtn) {
-            saveBtn.disabled = false;
-            saveBtn.className = 'btn btn-sm btn-grn';
-            saveBtn.textContent = '✅ 保存済';
-            setTimeout(function () {
-              if (!CHANGED_PRICE_ROWS[pIdStr]) {
-                saveBtn.className = 'btn btn-sm btn-sub';
-                saveBtn.textContent = '保存';
-              }
-            }, 1500);
-          }
-        })
-        .catch(function (err) {
-          if (saveBtn) {
-            saveBtn.disabled = false;
-            saveBtn.className = 'btn btn-sm btn-red';
-            saveBtn.textContent = '失敗';
-          }
-          showAlertModal('保存エラー: ' + (err.message || String(err)));
-        });
+        delete CHANGED_PRICE_ROWS[pIdStr];
+        var tr = document.getElementById('priceRow_' + pIdStr);
+        if (tr) tr.classList.remove('row-changed');
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.className = 'btn btn-sm btn-grn';
+          saveBtn.textContent = newStore ? '✅ 保存済' : '✅ 保存済(記録なし)';
+          setTimeout(function () {
+            if (!CHANGED_PRICE_ROWS[pIdStr] && saveBtn) {
+              saveBtn.className = 'btn btn-sm btn-sub';
+              saveBtn.textContent = '保存';
+            }
+          }, 1500);
+        }
+        return { ok: true, name: prod.name };
+      } catch (err) {
+        return fail((err.message || String(err)) +
+          '（商品マスタ側が更新済みの場合があります。もう一度保存しても二重登録にはなりません）');
+      } finally {
+        delete SAVING_PRICE_ROWS[pIdStr];
+        if (saveBtn) saveBtn.disabled = false;
+      }
     }
 
+var IS_SAVING_PRICE_ALL = false;
+
     async function saveAllPriceChanges() {
-      var pids = Object.keys(CHANGED_PRICE_ROWS);
-      if (pids.length === 0) {
-        showAlertModal('現在変更された項目はありません。');
-        return;
-      }
-
-      if (!(await showConfirmModal('変更された全 ' + pids.length + ' 件の商品価格情報を一括保存しますか？'))) {
-        return;
-      }
-
-      var promises = pids.map(function (pid) {
-        return saveSinglePriceRow(pid);
+      if (IS_SAVING_PRICE_ALL) return;
+      var allPids = Object.keys(CHANGED_PRICE_ROWS);
+      // 検索・フィルターで非表示の変更行は数えず、保存もしない（変更は保持する）
+      var pids = allPids.filter(function (pid) {
+        return !!document.getElementById('priceRow_' + pid);
       });
+      var hiddenCount = allPids.length - pids.length;
+      if (pids.length === 0) {
+        showAlertModal(hiddenCount > 0
+          ? '表示中の変更はありません。（非表示の変更が ' + hiddenCount + ' 件あります。フィルターを外して確認してください）'
+          : '現在変更された項目はありません。');
+        return;
+      }
 
-      Promise.all(promises)
-        .then(function () {
-          showAlertModal('全 ' + pids.length + ' 件の変更を保存しました！✨');
-        })
-        .catch(function (err) {
-          showAlertModal('一部の保存中にエラーが発生しました: ' + (err.message || String(err)));
-        });
+      if (!(await showConfirmModal('表示中の変更 ' + pids.length + ' 件の商品価格情報を一括保存しますか？' +
+        (hiddenCount > 0 ? '\n（非表示の変更 ' + hiddenCount + ' 件は保存しません）' : '')))) {
+        return;
+      }
+
+      IS_SAVING_PRICE_ALL = true;
+      var bulkBtn = document.getElementById('btnSaveAllPrices');
+      if (bulkBtn) bulkBtn.disabled = true;
+      var successCount = 0;
+      var failures = [];
+      try {
+        for (var i = 0; i < pids.length; i++) {
+          var result = await saveSinglePriceRow(pids[i], { fromBulk: true });
+          if (result && result.ok) {
+            successCount++;
+          } else {
+            failures.push('・' + ((result && result.name) || pids[i]) + ': ' + ((result && result.error) || '保存に失敗しました'));
+          }
+        }
+      } finally {
+        IS_SAVING_PRICE_ALL = false;
+        if (bulkBtn) bulkBtn.disabled = false;
+      }
+
+      var msg;
+      if (failures.length === 0) {
+        msg = '表示中の変更 ' + successCount + ' 件を保存しました！✨';
+      } else {
+        msg = '一括保存の結果: 成功 ' + successCount + ' 件 / 失敗 ' + failures.length + ' 件\n' + failures.join('\n');
+      }
+      if (hiddenCount > 0) {
+        msg += '\n（非表示の変更 ' + hiddenCount + ' 件は未保存のままです）';
+      }
+      showAlertModal(msg);
     }
 
     function printPriceList() {
@@ -5692,38 +6108,48 @@
       }
     }
 
-    function openProductSelectForShopModal() {
+function openProductSelectForShopModal() {
+      setProductModalMode('shop');
       document.getElementById('productModal').classList.add('open');
       filterModalProductsForShop();
     }
 
     function filterModalProductsForShop() {
       var query = document.getElementById('modalSearch').value.toLowerCase().trim();
+      var showDisc = document.getElementById('modalShowDiscontinued') ? document.getElementById('modalShowDiscontinued').checked : false;
       var grid = document.getElementById('modalProdGrid');
       grid.innerHTML = '';
 
       ALL_PRODUCTS.forEach(function (p) {
-        if (query && !p.name.toLowerCase().includes(query)) return;
+        if (!showDisc && (p.status === 'hidden' || p.status === 'discontinued' || p.status === 'temp_discontinued')) return;
+        if (query && !(p.name || '').toLowerCase().includes(query) &&
+            !(p.name_kana || '').toLowerCase().includes(query) &&
+            !(p.barcode || '').includes(query)) return;
         var card = document.createElement('div');
         card.className = 'prod-item-card';
         card.onclick = function () {
-          var packs = prompt('「' + p.name + '」の発注・購入箱数を入力してください:', '1');
-          if (packs) {
-            var storeName = document.getElementById('formStore').value || (ALL_SUPPLIERS[0] ? ALL_SUPPLIERS[0].name : '');
-            SHOPPING_LIST.push({
-              productId: p.id,
-              name: p.name,
-              store: storeName,
-              packs: parseInt(packs) || 1,
-              iri: p.buy_qty || 30,
-              buyPrice: (p.buy_price || 0) * (parseInt(packs) || 1),
-              sellPrice: p.sell_price || p.price || 0,
-              checked: false
-            });
-            saveShoppingList();
-            closeModal('productModal');
-            switchTab('shopTab');
+          var packsRaw = prompt('「' + p.name + '」の発注・購入箱数を入力してください:', '1');
+          if (packsRaw === null) return;
+          var packs = parsePositiveIntStrict(packsRaw);
+          if (packs === null) {
+            showAlertModal('箱数は1以上の整数で入力してください。');
+            return;
           }
+          // 保存済みの金額・入数の組は「1箱分」。箱数分だけ金額を掛ける。
+          var defaults = resolveShoppingDefaults(p);
+          SHOPPING_LIST.push({
+            productId: p.id,
+            name: p.name,
+            store: defaults.store,
+            packs: packs,
+            iri: defaults.iri,
+            buyPrice: defaults.buyPricePerPack * packs,
+            sellPrice: defaults.sellPrice,
+            checked: false
+          });
+          saveShoppingList();
+          closeModal('productModal');
+          switchTab('shopTab');
         };
         card.innerHTML =
           (p.img_url ? '<img class="prod-item-img" src="' + escapeHtml(p.img_url) + '">' : '<div class="prod-item-img" style="display:flex;align-items:center;justify-content:center;font-size:18px;">🍬</div>') +
@@ -5900,6 +6326,7 @@
     var INSPECT_ITEMS = [];
     var INSPECT_INDEX = 0;
 
+    // 戻り値の buyPrice / iri は保存済みの組（1箱分として扱う）
     function getStoreProductPriceAndIri(productId, storeName) {
       if (!productId || !storeName) return null;
       var supObj = findSupplierByName(storeName);
@@ -5920,23 +6347,27 @@
       return null;
     }
 
-    function batchRegisterPurchased() {
+function batchRegisterPurchased() {
       var checkedItems = SHOPPING_LIST.filter(function (x) { return x.checked; });
       if (checkedItems.length === 0) {
         return showAlertModal('チェックされた（購入済み）商品がありません。買い終わった商品のチェックボックスをオンにしてください。');
       }
 
-      // Build array of inspection objects
+      // 買い物リストの buyPrice は「その箱数分の合計」、iri は1箱あたり入数。
+      // ここで店舗マスタの金額を箱数倍して上書きすると二重に膨らむため、
+      // リストの値をそのまま使い、欠けている項目だけ店舗記録で補う。
       INSPECT_ITEMS = checkedItems.map(function (item) {
         var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(item.productId); });
         var storeName = item.store || (ALL_SUPPLIERS[0] ? ALL_SUPPLIERS[0].name : 'ダイソー');
-        var packs = item.packs || 1;
-
+        var packs = parsePositiveIntStrict(item.packs) || 1;
         var storePriceData = getStoreProductPriceAndIri(item.productId, storeName);
 
-        var defaultIri = item.iri || (storePriceData ? storePriceData.iri : (prod ? prod.buy_qty : 30)) || 30;
-        var defaultBuyPrice = (storePriceData ? storePriceData.buyPrice * packs : item.buyPrice) || (prod ? prod.buy_price * packs : 0) || 0;
-        var defaultSellPrice = item.sellPrice || (prod ? (prod.sell_price || prod.price) : 0) || 0;
+        var iri = parsePositiveIntStrict(item.iri) ||
+          (storePriceData ? storePriceData.iri : (prod ? prod.buy_qty : 30)) || 30;
+        var buyPrice = (Number(item.buyPrice) > 0) ? Number(item.buyPrice)
+          : (storePriceData ? storePriceData.buyPrice * packs
+            : (prod && prod.buy_price ? prod.buy_price * packs : 0));
+        var sellPrice = item.sellPrice || (prod ? (prod.sell_price || prod.price) : 0) || 0;
 
         return {
           productId: item.productId,
@@ -5945,10 +6376,11 @@
           store: storeName,
           taxMode: 'incl',
           packs: packs,
-          iri: defaultIri,
-          buyPrice: defaultBuyPrice,
-          sellPrice: defaultSellPrice,
+          iri: iri,
+          buyPrice: buyPrice,
+          sellPrice: sellPrice,
           expDate: addMonthsToDate(todayJST(), 3),
+          noExpiry: false,
           memo: ''
         };
       });
@@ -5969,38 +6401,88 @@
       }
     }
 
-    function updateBatchInspField(field, val) {
+function updateBatchInspField(field, val) {
       if (!INSPECT_ITEMS[INSPECT_INDEX]) return;
+      var item = INSPECT_ITEMS[INSPECT_INDEX];
 
       if (field === 'store') {
-        INSPECT_ITEMS[INSPECT_INDEX].store = val;
-        var priceData = getStoreProductPriceAndIri(INSPECT_ITEMS[INSPECT_INDEX].productId, val);
+        item.store = val;
+        var priceData = getStoreProductPriceAndIri(item.productId, val);
         if (priceData) {
-          var packs = INSPECT_ITEMS[INSPECT_INDEX].packs || 1;
-          INSPECT_ITEMS[INSPECT_INDEX].buyPrice = priceData.buyPrice * packs;
-          if (priceData.iri) INSPECT_ITEMS[INSPECT_INDEX].iri = priceData.iri;
-          document.getElementById('batchInspBuyPrice').value = INSPECT_ITEMS[INSPECT_INDEX].buyPrice;
-          document.getElementById('batchInspIri').value = INSPECT_ITEMS[INSPECT_INDEX].iri;
+          // 保存済みの組は1箱分。箱数を1に戻して二重に掛けない。
+          // 保存済み金額は税込なので税区分も税込に合わせる。
+          item.packs = 1;
+          item.buyPrice = priceData.buyPrice;
+          if (priceData.iri) item.iri = priceData.iri;
+          item.taxMode = 'incl';
+        } else {
+          // 記録なしの店舗では前の店舗の価格を残さない
+          var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(item.productId); });
+          item.buyPrice = 0;
+          item.iri = (prod && prod.buy_qty) ? prod.buy_qty : (item.iri || 30);
+          item.taxMode = 'incl';
         }
+        document.getElementById('batchInspPacks').value = item.packs;
+        document.getElementById('batchInspBuyPrice').value = item.buyPrice ? item.buyPrice : '';
+        document.getElementById('batchInspIri').value = item.iri;
+        document.getElementById('batchInspTaxMode').value = item.taxMode;
       } else if (field === 'packs' || field === 'iri' || field === 'buyPrice' || field === 'sellPrice') {
-        INSPECT_ITEMS[INSPECT_INDEX][field] = parseFloat(val) || 0;
+        item[field] = (val === '' || val === null) ? 0 : Number(val);
+      } else if (field === 'expDate') {
+        item.expDate = val;
+        if (val) item.noExpiry = false;
+        renderBatchNoExpiryState();
       } else {
-        INSPECT_ITEMS[INSPECT_INDEX][field] = val;
+        item[field] = val;
       }
 
       calcBatchInspectTanka();
     }
 
+    function renderBatchNoExpiryState() {
+      var item = INSPECT_ITEMS[INSPECT_INDEX];
+      var btn = document.getElementById('batchInspNoExpBtn');
+      var expInp = document.getElementById('batchInspExpDate');
+      var on = !!(item && item.noExpiry);
+      if (btn) {
+        btn.style.background = on ? '#2E7D32' : '#E8F5E9';
+        btn.style.color = on ? '#fff' : '#2E7D32';
+        btn.style.borderColor = on ? '#1B5E20' : '#4CAF50';
+      }
+      if (expInp) {
+        expInp.required = !on;
+        expInp.style.background = on ? '#f1f3f5' : '';
+        expInp.style.borderColor = on ? '#4CAF50' : '';
+        if (on) expInp.value = '';
+      }
+    }
+
+    function toggleBatchNoExpiry() {
+      var item = INSPECT_ITEMS[INSPECT_INDEX];
+      if (!item) return;
+      item.noExpiry = !item.noExpiry;
+      if (item.noExpiry) {
+        item.expDate = '';
+      } else if (!item.expDate) {
+        item.expDate = addMonthsToDate(todayJST(), 3);
+        document.getElementById('batchInspExpDate').value = item.expDate;
+      }
+      renderBatchNoExpiryState();
+    }
+
     function batchInspAddMonths(months) {
       if (!INSPECT_ITEMS[INSPECT_INDEX]) return;
+      INSPECT_ITEMS[INSPECT_INDEX].noExpiry = false;
       var current = document.getElementById('batchInspExpDate').value || todayJST();
       var nextDate = addMonthsToDate(current, months);
       document.getElementById('batchInspExpDate').value = nextDate;
       INSPECT_ITEMS[INSPECT_INDEX].expDate = nextDate;
+      renderBatchNoExpiryState();
     }
 
     function batchInspSetToEndOfMonth() {
       if (!INSPECT_ITEMS[INSPECT_INDEX]) return;
+      INSPECT_ITEMS[INSPECT_INDEX].noExpiry = false;
       var current = document.getElementById('batchInspExpDate').value || todayJST();
       var parts = current.split('-');
       var yr = parseInt(parts[0], 10);
@@ -6016,6 +6498,7 @@
       var nextDate = yr + '-' + moStr + '-' + dayStr;
       document.getElementById('batchInspExpDate').value = nextDate;
       INSPECT_ITEMS[INSPECT_INDEX].expDate = nextDate;
+      renderBatchNoExpiryState();
     }
 
     function calcBatchInspectTanka() {
@@ -6099,8 +6582,9 @@
       document.getElementById('batchInspIri').value = item.iri;
       document.getElementById('batchInspBuyPrice').value = item.buyPrice;
       document.getElementById('batchInspSellPrice').value = item.sellPrice;
-      document.getElementById('batchInspExpDate').value = item.expDate;
+      document.getElementById('batchInspExpDate').value = item.noExpiry ? '' : (item.expDate || '');
       document.getElementById('batchInspMemo').value = item.memo || '';
+      renderBatchNoExpiryState();
 
       calcBatchInspectTanka();
 
@@ -6141,12 +6625,14 @@
     }
 
     function prevBatchInspectSlide() {
+      if (typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       if (INSPECT_INDEX > 0) {
         renderBatchInspectSlide(INSPECT_INDEX - 1);
       }
     }
 
     function nextBatchInspectSlide() {
+      if (typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       if (INSPECT_INDEX < INSPECT_ITEMS.length - 1) {
         renderBatchInspectSlide(INSPECT_INDEX + 1);
       } else {
@@ -6154,85 +6640,189 @@
       }
     }
 
+var IS_SAVING_BATCH = false;
+
+    function setBatchInspectButtonsDisabled(disabled) {
+      ['batchInspPrevBtn', 'batchInspPartialBtn', 'batchInspNextBtn'].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (b) b.disabled = disabled;
+      });
+    }
+
+    function validateBatchInspectItem(item) {
+      if (!item.store) return '購入店舗・仕入れ先が未選択です';
+      if (!isPositiveIntValue(Number(item.packs)) || !isPositiveIntValue(Number(item.iri)) ||
+          !isPositiveIntValue(Number(item.buyPrice)) || !isPositiveIntValue(Number(item.sellPrice))) {
+        return '箱数・入数・仕入れ金額・販売価格は1以上の整数で入力してください（0円・負数・小数は保存できません）';
+      }
+      var expErr = expiryValidationError(item.expDate, !!item.noExpiry);
+      if (expErr) return expErr;
+      return null;
+    }
+
     async function submitBatchInspectPartial() {
+      if (IS_SAVING_BATCH) return;
       if (INSPECT_ITEMS.length === 0) return;
 
       var currentCount = INSPECT_INDEX + 1;
       var totalCount = INSPECT_ITEMS.length;
       var remainingCount = totalCount - currentCount;
+      var itemsToSave = INSPECT_ITEMS.slice(0, currentCount);
+
+      // 保存前に全件検証する（不正な行があるまま一部だけ保存しない）
+      var invalid = [];
+      itemsToSave.forEach(function (item) {
+        var err = validateBatchInspectItem(item);
+        if (err) invalid.push('・' + item.name + ': ' + err);
+      });
+      if (invalid.length) {
+        showAlertModal('次の商品の入力を直してから保存してください（まだ何も保存していません）:\n' + invalid.join('\n'));
+        return;
+      }
 
       var msg = '「1商品目から ' + currentCount + '商品目 (' + INSPECT_ITEMS[INSPECT_INDEX].name + ')」までの ' + currentCount + ' 件を確定記帳し、' +
         (remainingCount > 0 ? ('未検品の残り ' + remainingCount + ' 件は買い物リストに残して一時中断しますか？') : '全件を保存して終了しますか？');
-
       if (!(await showConfirmModal(msg))) return;
+      if (IS_SAVING_BATCH) return;
 
-      var itemsToSave = INSPECT_ITEMS.slice(0, currentCount);
+      IS_SAVING_BATCH = true;
+      setBatchInspectButtonsDisabled(true);
+      var results = [];
+      var savedItems = [];
+      try {
+        // 並行実行せず1件ずつ保存する。成功した分は買い物リストと
+        // 検品リストから除くので、再実行しても二重登録にならない。
+        for (var idx = 0; idx < itemsToSave.length; idx++) {
+          var item = itemsToSave[idx];
+          try {
+            var store = item.store;
+            var taxMode = item.taxMode || 'incl';
+            var packs = Number(item.packs);
+            var iri = Number(item.iri);
+            var buyPrice = Number(item.buyPrice);
+            var sellPrice = Number(item.sellPrice);
+            var expDate = item.noExpiry ? null : item.expDate;
+            var memo = item.memo || '';
 
-      var promises = itemsToSave.map(function (item) {
-        var store = item.store || '仕入れ先';
-        var taxMode = item.taxMode || 'incl';
-        var packs = item.packs || 1;
-        var iri = item.iri || 1;
-        var buyPrice = item.buyPrice || 0;
-        var sellPrice = item.sellPrice || 0;
-        var expDate = item.expDate || addMonthsToDate(todayJST(), 3);
-        var memo = item.memo || '';
+            var totalInclTax = buyPrice;
+            if (taxMode === 'ex8') totalInclTax = Math.round(buyPrice * 1.08);
+            else if (taxMode === 'ex10') totalInclTax = Math.round(buyPrice * 1.10);
 
-        var totalInclTax = buyPrice;
-        if (taxMode === 'ex8') totalInclTax = Math.round(buyPrice * 1.08);
-        else if (taxMode === 'ex10') totalInclTax = Math.round(buyPrice * 1.10);
+            var totalQty = packs * iri;
+            var tanka = totalInclTax / totalQty;
+            var perPackPrice = buyPricePerPack(totalInclTax, packs);
+            var nmStr = '【' + store + '】' + item.name + (memo ? ' (' + memo + ')' : '');
 
-        var totalQty = packs * iri;
-        var tanka = totalQty > 0 ? (totalInclTax / totalQty) : 0;
-        var nmStr = '【' + store + '】' + item.name + (memo ? ' (' + memo + ')' : '');
+            var res = await GAS.addRestock({
+              productId: item.productId,
+              nm: nmStr,
+              iri: totalQty,
+              buy_price: totalInclTax,
+              buy_qty: iri,
+              buy_price_per_pack: perPackPrice,
+              tanka: tanka,
+              sell: sellPrice,
+              d: expDate,
+              status: 'pending'
+            });
 
-        var restockPromise = GAS.addRestock({
-          productId: item.productId,
-          nm: nmStr,
-          iri: totalQty,
-          buy_price: totalInclTax,
-          tanka: tanka,
-          sell: sellPrice,
-          d: expDate,
-          status: 'pending'
-        });
-
-        var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(item.productId); });
-        var updateProdPromise = (prod && (sellPrice !== prod.sell_price || totalInclTax !== prod.buy_price || iri !== prod.buy_qty))
-          ? GAS.updateProduct({ id: item.productId, sell_price: sellPrice, buy_price: totalInclTax, buy_qty: iri })
-          : Promise.resolve();
-
-        // 商品×店舗マスタも税込金額で育てる（失敗しても一括保存は止めない）
-        var supPromise = upsertProductSupplierForPurchase(item.productId, store, totalInclTax, totalQty);
-
-        return Promise.all([restockPromise, updateProdPromise, supPromise]);
-      });
-
-      Promise.all(promises)
-        .then(function () {
-          // Remove only saved items from SHOPPING_LIST
-          var savedProductIds = itemsToSave.map(function (it) { return String(it.productId); });
-          SHOPPING_LIST = SHOPPING_LIST.filter(function (x) {
-            return !savedProductIds.includes(String(x.productId));
-          });
-          return saveShoppingList().then(function () {
-            closeModal('batchInspectModal');
-
-            var doneMsg = currentCount + ' 件の仕入れ記帳を完了しました！🎉';
-            if (remainingCount > 0) {
-              doneMsg += '\n（残りの ' + remainingCount + ' 件は買い物リストに保存されています）';
+            var warnings = [];
+            if (res && res.productUpdateError) {
+              warnings.push('商品マスタ更新に失敗: ' + res.productUpdateError);
             }
-            showAlertModal(doneMsg);
-            initApp();
-            switchTab('expTab');
+            var createdId = (res && res.data && res.data.id) ? res.data.id : Date.now();
+            ALL_RESTOCK.unshift({
+              id: createdId,
+              productId: item.productId,
+              product_id: item.productId,
+              nm: nmStr,
+              iri: totalQty,
+              price: totalInclTax,
+              buy_price: totalInclTax,
+              tanka: tanka,
+              sell: sellPrice,
+              d: expDate,
+              status: 'pending'
+            });
+            var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(item.productId); });
+            if (prod) {
+              prod.sell_price = sellPrice;
+              prod.price = sellPrice;
+              prod.buy_price = perPackPrice;
+              prod.buy_qty = iri;
+            }
+
+            var psResult = await upsertProductSupplierForPurchase(item.productId, store, perPackPrice, iri);
+            if (!psResult.ok) warnings.push(psResult.error);
+            else if (psResult.warnings && psResult.warnings.length) warnings = warnings.concat(psResult.warnings);
+
+            savedItems.push(item);
+            results.push({ item: item, ok: true, warnings: warnings });
+          } catch (err) {
+            results.push({ item: item, ok: false, error: (err.message || String(err)) });
+          }
+        }
+
+        // 成功分だけ買い物リストから1件ずつ除く（同じ商品の未保存分は残す）
+        savedItems.forEach(function (saved) {
+          var removeIdx = SHOPPING_LIST.findIndex(function (x) {
+            return x.checked && String(x.productId) === String(saved.productId);
           });
-        })
-        .catch(function (err) {
-          showAlertModal('一括保存エラー: ' + err.message);
+          if (removeIdx < 0) {
+            removeIdx = SHOPPING_LIST.findIndex(function (x) {
+              return String(x.productId) === String(saved.productId);
+            });
+          }
+          if (removeIdx >= 0) SHOPPING_LIST.splice(removeIdx, 1);
         });
+        if (savedItems.length) await saveShoppingList();
+
+        // 検品リストからは成功分を除き、失敗分と未検品分だけ残す
+        INSPECT_ITEMS = INSPECT_ITEMS.filter(function (it) {
+          return savedItems.indexOf(it) < 0;
+        });
+
+        var successCount = results.filter(function (r) { return r.ok; }).length;
+        var failCount = results.length - successCount;
+        var lines = results.map(function (r) {
+          if (r.ok) {
+            return '✅ ' + r.item.name + (r.warnings && r.warnings.length
+              ? '（⚠️ ' + r.warnings.join(' / ') + '）' : '');
+          }
+          return '❌ ' + r.item.name + ': ' + r.error;
+        });
+
+        renderStats();
+        renderExpiryList();
+        renderPriceComparison();
+
+        if (failCount === 0 && INSPECT_ITEMS.length === 0) {
+          closeModal('batchInspectModal');
+          showAlertModal(successCount + ' 件の仕入れ記帳を完了しました！🎉\n' + lines.join('\n'));
+          initApp();
+          switchTab('expTab');
+        } else if (failCount === 0) {
+          closeModal('batchInspectModal');
+          showAlertModal(successCount + ' 件の仕入れ記帳を完了しました！🎉\n' + lines.join('\n') +
+            '\n（残りの ' + INSPECT_ITEMS.length + ' 件は買い物リストに保存されています）');
+          switchTab('expTab');
+        } else {
+          // 失敗分はモーダルに残して直せるようにする（成功分は除去済み）
+          INSPECT_INDEX = 0;
+          renderBatchInspectSlide(0);
+          showAlertModal('一括保存の結果: 成功 ' + successCount + ' 件 / 失敗 ' + failCount + ' 件\n' +
+            lines.join('\n') +
+            '\n\n成功した分は買い物リストから除きました。失敗した分だけ直して、もう一度保存してください。');
+        }
+      } finally {
+        IS_SAVING_BATCH = false;
+        setBatchInspectButtonsDisabled(false);
+        if (INSPECT_ITEMS.length) renderBatchInspectSlide(INSPECT_INDEX);
+      }
     }
 
     function submitBatchInspect() {
+      if (IS_SAVING_BATCH) return;
       if (INSPECT_ITEMS.length === 0) return;
       INSPECT_INDEX = INSPECT_ITEMS.length - 1;
       submitBatchInspectPartial();
@@ -6417,6 +7007,7 @@
 
     // ================= UTILS & MODAL HELPERS =================
     function closeModal(id) {
+      if (id === 'batchInspectModal' && typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       var m = document.getElementById(id);
       if (m) {
         m.style.display = 'none';
@@ -6649,70 +7240,73 @@
         .catch(function (err) { showAlertModal('削除エラー: ' + err.message); });
     }
 
+var IS_DELETING_PRODUCT = false;
+
     async function deleteProductFromImgModal() {
+      if (IS_DELETING_PRODUCT) return;
       if (!imgPid) return;
       var p = ALL_PRODUCTS.find(function (x) { return String(x.id) === String(imgPid); });
       if (!p) {
         showAlertModal('対象の商品が見つかりません。');
         return;
       }
+      if (!(await ensureAdminRole('商品の登録削除'))) return;
 
       var msg = '⚠️【商品の登録削除の確認】\n\n本当に商品「' + p.name + '」を商品マスターから削除しますか？\n\n※この操作を実行すると商品データが完全に削除され、元に戻せません。';
       if (!(await showConfirmModal(msg))) return;
 
       var targetId = imgPid;
-      var deletePromise;
-      if (typeof sbDelete === 'function') {
-        deletePromise = sbDelete('restock', 'product_id=eq.' + targetId, { allowZero: true })
-          .then(function () {
-            return sbDelete('product_suppliers', 'product_id=eq.' + targetId, { allowZero: true });
-          })
-          .then(function () {
-            return sbDelete('purchase_orders', 'product_id=eq.' + targetId, { allowZero: true });
-          })
-          .then(function () {
-            return sbDelete('products', 'id=eq.' + targetId);
-          });
-      } else if (typeof GAS !== 'undefined' && GAS.deleteProduct) {
-        deletePromise = GAS.deleteProduct(targetId);
-      } else {
-        deletePromise = Promise.reject(new Error('削除APIが利用できません'));
-      }
+      var deleteBtn = document.getElementById('btnDeleteProduct');
+      IS_DELETING_PRODUCT = true;
+      if (deleteBtn) deleteBtn.disabled = true;
+      var step = '関連データの削除';
+      try {
+        if (typeof sbDelete === 'function') {
+          step = '仕入れロットの削除';
+          await sbDelete('restock', 'product_id=eq.' + targetId, { allowZero: true });
+          step = '仕入れ先マスタの削除';
+          await sbDelete('product_suppliers', 'product_id=eq.' + targetId, { allowZero: true });
+          step = '発注データの削除';
+          await sbDelete('purchase_orders', 'product_id=eq.' + targetId, { allowZero: true });
+          step = '商品マスターの削除';
+          await sbDelete('products', 'id=eq.' + targetId);
+        } else if (typeof GAS !== 'undefined' && GAS.deleteProduct) {
+          step = '商品の削除';
+          await GAS.deleteProduct(targetId);
+        } else {
+          throw new Error('削除APIが利用できません');
+        }
 
-      deletePromise
-        .then(function () {
-          // ローカル配列から除外
-          ALL_PRODUCTS = ALL_PRODUCTS.filter(function (item) {
-            return String(item.id) !== String(targetId);
-          });
-          if (typeof ALL_RESTOCK !== 'undefined') {
-            ALL_RESTOCK = ALL_RESTOCK.filter(function (r) {
-              return String(r.productId || r.product_id) !== String(targetId);
-            });
-          }
-          if (typeof ALL_PRODUCT_SUPPLIERS !== 'undefined') {
-            ALL_PRODUCT_SUPPLIERS = ALL_PRODUCT_SUPPLIERS.filter(function (ps) {
-              return String(ps.product_id) !== String(targetId);
-            });
-          }
-
-          closeImg();
-
-          // 詳細モーダルが開いていれば閉じる
-          if (typeof closeModal === 'function') {
-            closeModal('productDetailModal');
-          }
-
-          // 各画面の再描画
-          if (typeof renderStats === 'function') renderStats();
-          if (typeof renderExpiryList === 'function') renderExpiryList();
-          if (typeof renderPriceComparison === 'function') renderPriceComparison();
-
-          showAlertModal('商品「' + p.name + '」の登録を削除しました。');
-        })
-        .catch(function (err) {
-          showAlertModal('商品削除エラー: ' + (err.message || String(err)));
+        ALL_PRODUCTS = ALL_PRODUCTS.filter(function (item) {
+          return String(item.id) !== String(targetId);
         });
+        if (typeof ALL_RESTOCK !== 'undefined') {
+          ALL_RESTOCK = ALL_RESTOCK.filter(function (r) {
+            return String(r.productId || r.product_id) !== String(targetId);
+          });
+        }
+        if (typeof ALL_PRODUCT_SUPPLIERS !== 'undefined') {
+          ALL_PRODUCT_SUPPLIERS = ALL_PRODUCT_SUPPLIERS.filter(function (ps) {
+            return String(ps.product_id) !== String(targetId);
+          });
+        }
+
+        closeImg();
+        if (typeof closeModal === 'function') {
+          closeModal('productDetailModal');
+        }
+        if (typeof renderStats === 'function') renderStats();
+        if (typeof renderExpiryList === 'function') renderExpiryList();
+        if (typeof renderPriceComparison === 'function') renderPriceComparison();
+
+        showAlertModal('商品「' + p.name + '」の登録を削除しました。');
+      } catch (err) {
+        showAlertModal('商品削除エラー（' + step + '）: ' + (err.message || String(err)) +
+          '\n先に削除された関連データがある場合は戻りません。画面を再読み込みして状態を確認してください。');
+      } finally {
+        IS_DELETING_PRODUCT = false;
+        if (deleteBtn) deleteBtn.disabled = false;
+      }
     }
 
     // ================= STORE PRICE EDIT MODAL =================
@@ -6779,11 +7373,15 @@
 
       var productId = document.getElementById('editStorePriceProductId').value;
       var storeName = document.getElementById('editStorePriceStoreName').value;
-      var buyPrice = parseFloat(document.getElementById('editStorePriceBuyPrice').value) || 0;
-      var iri = parseInt(document.getElementById('editStorePriceIri').value) || 1;
-      var sellPrice = parseFloat(document.getElementById('editStorePriceSellPrice').value) || 0;
+      var buyPrice = parsePositiveIntStrict(document.getElementById('editStorePriceBuyPrice').value);
+      var iri = parsePositiveIntStrict(document.getElementById('editStorePriceIri').value);
+      var sellPrice = parsePositiveIntStrict(document.getElementById('editStorePriceSellPrice').value);
+      if (buyPrice === null || iri === null || sellPrice === null) {
+        showAlertModal('仕入れ総額・入数・販売価格は1以上の整数で入力してください（0円・負数・小数は保存できません）。');
+        return;
+      }
 
-      var tanka = iri > 0 ? (buyPrice / iri) : 0;
+      var tanka = buyPrice / iri;
 
       var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(productId); });
       if (!prod) return;
@@ -6814,31 +7412,8 @@
           targetLot.sell = sellPrice;
         });
       } else {
-        var newNm = '【' + storeName + '】' + prod.name;
-        updatePromise = GAS.addRestock({
-          productId: productId,
-          nm: newNm,
-          iri: iri,
-          buy_price: buyPrice,
-          tanka: tanka,
-          sell: sellPrice,
-          d: todayJST(),
-          status: 'pending'
-        }).then(function (res) {
-          ALL_RESTOCK.unshift({
-            id: (res && res.data && res.data.id) ? res.data.id : Date.now(),
-            productId: productId,
-            product_id: productId,
-            nm: newNm,
-            iri: iri,
-            price: buyPrice,
-            buy_price: buyPrice,
-            tanka: tanka,
-            sell: sellPrice,
-            d: todayJST(),
-            status: 'pending'
-          });
-        });
+        // ロットが無い店舗の価格編集で架空のロットは作らない（マスタだけ更新する）
+        updatePromise = Promise.resolve();
       }
 
       updatePromise
@@ -6847,7 +7422,11 @@
           return upsertProductSupplierForPurchase(productId, storeName, buyPrice, iri);
         })
         .then(function () {
-          return syncProductToActiveLot(productId);
+          return syncProductToActiveLot(productId, {
+            sellPrice: sellPrice,
+            buyPricePerPack: buyPrice,
+            buyQtyPerPack: iri
+          });
         })
         .then(function () {
           renderStats();
