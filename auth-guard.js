@@ -39,10 +39,10 @@ async function loadProfile(user){var sb=getClient();if(!sb||!user)return null;
  if(email===registerEmail().toLowerCase())
   return{id:user.id,loginName:'USER',displayName:'レジ用',profileRole:'register',role:'register',authMethod:'register-pin'};
  var staffId=null,m=email.match(/^staff-(.+)@hitotsugi\.local$/);if(m)staffId=m[1];
- try{var res=await sb.from('staff_profiles').select('id,login_name,display_name,role,is_active').eq('id',user.id).maybeSingle();
+ try{var res=await sb.from('staff_profiles').select('id,login_name,display_name,role,is_active,legacy_staff_id').eq('id',user.id).maybeSingle();
   if(!res.error&&res.data&&res.data.is_active&&norm(res.data.role))
-   return{id:res.data.id,staffId:staffId||res.data.login_name,loginName:res.data.login_name,displayName:res.data.display_name,profileRole:res.data.role,role:norm(res.data.role),authMethod:'staff-pin'}}catch(e){}
- if(staffId)return{id:user.id,staffId:staffId,loginName:staffId,displayName:staffId,profileRole:'staff',role:'staff',authMethod:'staff-pin'};
+   return{id:res.data.id,staffId:res.data.legacy_staff_id||staffId||res.data.login_name,legacyStaffId:res.data.legacy_staff_id||staffId||'',loginName:res.data.login_name,displayName:res.data.display_name,profileRole:res.data.role,role:norm(res.data.role),authMethod:'staff-pin'}}catch(e){}
+ if(staffId)return{id:user.id,staffId:staffId,legacyStaffId:staffId,loginName:staffId,displayName:staffId,profileRole:'staff',role:'staff',authMethod:'staff-pin'};
  var emails=cfg().accountEmails||{};
  for(var k in emails)if(emails[k].toLowerCase()===email)return{id:user.id,loginName:k,displayName:k,profileRole:k,role:k};
  return null}
@@ -176,7 +176,7 @@ async function signInStaff(staffId,pin,remember){pin=String(pin||'');var authRol
  setPersist(!!remember);clearPin();
  /* 管理者かどうかは staff_profiles.role 由来のプロフィールで決める（役職では決めない）。
     ダミーモードだけはプロフィールが無いため従来の役職判定を使う */
- var d={id:s.id,loginName:s.loginId||s.id,displayName:s.name,staffName:s.name,staffRole:s.role,role:authRole||staffRole(s),profileRole:authProfileRole||staffRole(s),authMethod:'staff-pin'};
+ var d={id:s.id,staffId:s.id,legacyStaffId:s.id,loginName:s.loginId||s.id,displayName:s.name,staffName:s.name,staffRole:s.role,role:authRole||staffRole(s),profileRole:authProfileRole||staffRole(s),authMethod:'staff-pin'};
  try{backing(!!remember).setItem(STAFF,JSON.stringify(d));backing(!!remember).setItem(START,String(Date.now()));
   sessionStorage.setItem(ACT,String(Date.now()));
   /* Porte系画面で名前+PINを二度聞かないよう既存セッションも置く */

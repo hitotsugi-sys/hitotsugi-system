@@ -7,6 +7,12 @@
 var supabase = (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.getClient()) || ((typeof window !== 'undefined' && window.supabase && window.supabase.createClient) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null);
 
 function _getSupabase() {
+  // ログインし直しでAuth側クライアントが作り直されたら、古いセッションの
+  // クライアントを使い続けないよう差し替える（研修画面のPIN再ログイン等）。
+  if (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.getClient) {
+    var _authClient = HitotsugiAuth.getClient();
+    if (_authClient && _authClient !== supabase) supabase = _authClient;
+  }
   if (!supabase && typeof window !== 'undefined' && window.supabase && window.supabase.createClient) {
     supabase = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
   }

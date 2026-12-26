@@ -1,14 +1,15 @@
 // =====================================================================
-// ai-generate — ひとつぎ 研修AI用 Supabase Edge Function（Gemini中継）
+// ai-generate — ひとつぎ 研修AI・個別支援計画AI用 Supabase Edge Function（Gemini中継）
 //
 // 目的:
-//   研修画面などのAI生成を、APIキーを画面・端末・公開ファイルに出さずに
+//   研修画面・個別支援計画画面などのAI生成を、APIキーを画面・端末・公開ファイルに出さずに
 //   サーバー側（この関数）だけで Gemini API へ中継する。
 //   キーは Supabase のシークレット GEMINI_API_KEY からのみ読む。
 //
 // 権限（用途別）:
 //   training_course / theme_suggest / committee_minutes / case_review
-//     … hq / store_admin のみ（研修・委員会の作成は管理者操作が主であり、
+//   support_plan_policy / support_plan_goals / support_plan_detail
+//     … hq / store_admin のみ（研修・委員会・個別支援計画の作成は管理者操作が主であり、
 //       任意プロンプトを送れる中継を職員全員に開けると、課金枠の私的利用や
 //       対象者情報の外部送信の入口が広がるため）
 //   reflection
@@ -28,7 +29,7 @@
 //     Edge Function はインスタンスが分散・再起動するため厳密な制限にはならない。
 //     あくまで暴走・連打の抑止であり、課金上限の保証ではない。
 //     厳密にやるなら DB 側に利用記録テーブルを作って数える方式へ移すこと。
-//   - 対象者情報を含む入力（事例検討など）は画面側で匿名化してから送る前提。
+//   - 対象者情報を含む入力（事例検討・個別支援計画の主訴など）は画面側で匿名化してから送る前提。
 //     この関数は入力内容の個人情報判定までは行わない。
 //
 // デプロイ: Supabase GitHub連携（hitotsugi-system / main）で main への push により
@@ -46,7 +47,10 @@ type Purpose =
   | "theme_suggest"
   | "committee_minutes"
   | "case_review"
-  | "reflection";
+  | "reflection"
+  | "support_plan_policy"
+  | "support_plan_goals"
+  | "support_plan_detail";
 
 interface Profile {
   id: string;
@@ -104,6 +108,9 @@ interface PurposeConfig {
   maxPromptChars: number;
   // staff（職員一般）も呼べる用途か
   allowStaff: boolean;
+  // 画面が json を指定しなかったときの JSONモード（responseMimeType）既定値。
+  // 未指定は false（既存の研修用purposeの挙動）。画面が json を明示すればそちらを優先する。
+  defaultJson?: boolean;
 }
 
 export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
@@ -146,6 +153,33 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     maxMaxOutputTokens: 1024,
     maxPromptChars: 5000,
     allowStaff: true,
+  },
+  // 個別支援計画: 主訴 → 総合的な援助の方針（1〜2文、プレーンテキスト）
+  support_plan_policy: {
+    temperature: 0.4,
+    defaultMaxOutputTokens: 1024,
+    maxMaxOutputTokens: 2048,
+    maxPromptChars: 10000,
+    allowStaff: false,
+  },
+  // 個別支援計画: 長期・短期目標の候補5件（JSON配列）。
+  // 再考案で候補の幅が要るため温度は0.5と少しだけ上げる。
+  support_plan_goals: {
+    temperature: 0.5,
+    defaultMaxOutputTokens: 2048,
+    maxMaxOutputTokens: 4096,
+    maxPromptChars: 10000,
+    allowStaff: false,
+    defaultJson: true,
+  },
+  // 個別支援計画: 具体的支援計画10件（到達目標／本人の役割／支援内容、JSON・出力大）
+  support_plan_detail: {
+    temperature: 0.4,
+    defaultMaxOutputTokens: 8192,
+    maxMaxOutputTokens: 8192,
+    maxPromptChars: 10000,
+    allowStaff: false,
+    defaultJson: true,
   },
 };
 
@@ -298,7 +332,7 @@ function validateBody(body: Record<string, unknown>): ValidatedRequest {
     maxOutputTokens = body.maxOutputTokens;
   }
 
-  let json = false;
+  let json = cfg.defaultJson ?? false;
   if (body.json !== undefined && body.json !== null) {
     if (typeof body.json !== "boolean") {
       throw new ApiError(400, "invalid_json_flag", "jsonはtrueかfalseで指定してください。");

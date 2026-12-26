@@ -2087,7 +2087,7 @@
     }
     function authIdsOf(prof) {
       if (!prof) return [];
-      return [prof.staffId, prof.loginName, prof.id].map(function (v) {
+      return [prof.staffId, prof.loginName, prof.legacyStaffId, prof.legacy_staff_id, prof.id].map(function (v) {
         return String(v || '').trim().toLowerCase().replace(/^staff-/, '');
       }).filter(Boolean);
     }
@@ -2099,7 +2099,13 @@
       var mine = [staffObj.id, staffObj.loginId].map(function (v) {
         return String(v || '').trim().toLowerCase().replace(/^staff-/, '');
       }).filter(Boolean);
-      return mine.some(function (id) { return ids.indexOf(id) >= 0; });
+      if (mine.some(function (id) { return ids.indexOf(id) >= 0; })) return true;
+      // ID対応付け（legacy_staff_id等）が欠けている職員でも、Authで確定した
+      // 本人の表示名が名簿と一致すれば本人として扱う（共通端末で前の人の
+      // 名前で提出される事故は、Auth本人と名前が違う時点で止まる）。
+      var authName = String(prof.displayName || prof.staffName || '').trim();
+      var staffName = String(staffObj.name || '').trim();
+      return !!authName && !!staffName && authName === staffName;
     }
     async function getAuthProfileSafe() {
       try {
@@ -3202,17 +3208,25 @@
         }
       } catch (e) { }
 
-      // 保存済みセッションはAuth本人と一致するときだけ復元する（共通端末対策）
-      if (restoredStaff) {
-        var prof0 = await getAuthProfileSafe();
-        var restoredInStaff = STAFF.find(function (s) { return String(s.id) === String(restoredStaff.id); });
-        if (restoredInStaff && staffMatchesAuth(restoredInStaff, prof0)) {
-          completeTrStaffLogin(restoredInStaff);
+      // 保存済みセッションはAuth本人と一致するときだけ復元する（共通端末対策）。
+      // porte_sessionが無い／別人の場合でも、TOPでAuthログイン済みなら
+      // その本人としてそのまま入れる（研修画面でPINを二度聞かない）。
+      var prof0 = await getAuthProfileSafe();
+      var restoredInStaff = restoredStaff
+        ? STAFF.find(function (s) { return String(s.id) === String(restoredStaff.id); })
+        : null;
+      if (restoredInStaff && staffMatchesAuth(restoredInStaff, prof0)) {
+        completeTrStaffLogin(restoredInStaff);
+      } else if (prof0 && prof0.role !== 'register') {
+        var authStaff = STAFF.find(function (s) { return staffMatchesAuth(s, prof0); });
+        if (authStaff) {
+          completeTrStaffLogin(authStaff);
         } else {
           clearPorteSessionOnly();
           showTrLoginScreen();
         }
       } else {
+        clearPorteSessionOnly();
         showTrLoginScreen();
       }
 
@@ -3320,14 +3334,24 @@
         return;
       }
       try {
-        await HitotsugiAuth.signInStaff(s.id, entered, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+        // signInStaffは選んだ職員のAuthアカウントへPINでログインする。
+        // 成功した時点で本人確定なので、戻り値のID一致で受け付ける
+        // （getCurrentProfileの再取得・ID照合の不整合で弾かない）。
+        var signedPin = await HitotsugiAuth.signInStaff(s.id, entered, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
         var profPin = await getAuthProfileSafe();
-        if (!staffMatchesAuth(s, profPin)) throw new Error('本人確認ができませんでした');
+        if (!(signedPin && String(signedPin.id) === String(s.id)) && !staffMatchesAuth(s, profPin)) {
+          throw new Error('本人確認ができませんでした');
+        }
         await loadAllTrainingData();
-        completeTrStaffLogin(s);
+        completeTrStaffLogin(s, true);
       } catch (e) {
         var errEl = el('tr-pin-err');
-        if (errEl) { errEl.style.display = 'block'; errEl.textContent = '暗証番号（PIN）が違います'; }
+        var msgPin = (e && e.message) ? String(e.message) : '';
+        if (errEl) {
+          errEl.style.display = 'block';
+          errEl.textContent = /PIN|暗証番号/.test(msgPin) ? '暗証番号（PIN）が違います'
+            : ('ログインできませんでした' + (msgPin ? '（' + msgPin + '）' : ''));
+        }
         _trPinInput = '';
         updateTrPinDots();
       }
@@ -3355,21 +3379,30 @@
         return;
       }
       try {
-        await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+        var signedTrad = await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
         var found = STAFF.find(function (x) { return String(x.id) === id; });
         if (!found) throw new Error('not found');
         var profTrad = await getAuthProfileSafe();
-        if (!staffMatchesAuth(found, profTrad)) throw new Error('本人確認ができませんでした');
+        if (!(signedTrad && String(signedTrad.id) === String(found.id)) && !staffMatchesAuth(found, profTrad)) {
+          throw new Error('本人確認ができませんでした');
+        }
         await loadAllTrainingData();
-        completeTrStaffLogin(found);
+        completeTrStaffLogin(found, true);
       } catch (e) {
-        if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'IDまたはPINが違います'; }
+        var msgTrad = (e && e.message) ? String(e.message) : '';
+        if (errEl) {
+          errEl.style.display = 'block';
+          errEl.textContent = /PIN|暗証番号|not found|スタッフを選/.test(msgTrad) ? 'IDまたはPINが違います'
+            : ('ログインできませんでした' + (msgTrad ? '（' + msgTrad + '）' : ''));
+        }
       }
     }
 
-    async function completeTrStaffLogin(staffObj) {
-      var profLogin = await getAuthProfileSafe();
-      if (!staffMatchesAuth(staffObj, profLogin)) {
+    async function completeTrStaffLogin(staffObj, justAuthenticated) {
+      // justAuthenticated: 直前にsignInStaff（PIN照合）成功済み。
+      // その場合は本人確定のため再照合で弾かない。復元経路は従来通り照合する。
+      var profLogin = justAuthenticated ? _authProfile : await getAuthProfileSafe();
+      if (!justAuthenticated && !staffMatchesAuth(staffObj, profLogin)) {
         clearPorteSessionOnly();
         _curStaff = null;
         showTrLoginScreen();
