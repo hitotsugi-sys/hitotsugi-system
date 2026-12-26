@@ -67,6 +67,7 @@ interface GeminiCallArgs {
   temperature: number;
   maxOutputTokens: number;
   json: boolean;
+  responseJsonSchema?: Record<string, unknown>;
   thinkingLevel: ThinkingLevel;
   timeoutMs: number;
 }
@@ -126,9 +127,63 @@ interface PurposeConfig {
   // staff（職員一般）も呼べる用途か
   allowStaff: boolean;
   // 画面が json を指定しなかったときの JSONモード（responseMimeType）既定値。
-  // 未指定は false（既存の研修用purposeの挙動）。画面が json を明示すればそちらを優先する。
+  // 画面が json を明示すればそちらを優先する。
   defaultJson?: boolean;
+  // JSON用途の構造化出力スキーマ（generationConfig.responseJsonSchema）。
+  // responseMimeTypeだけでは項目名・型・件数が保証されず、配列ルートや
+  // 項目欠けで画面側の解析が落ちるため、用途ごとに形式を固定する。
+  responseJsonSchema?: Record<string, unknown>;
 }
+
+const str = { type: "string" } as const;
+function objSchema(
+  properties: Record<string, unknown>,
+  required: string[],
+): Record<string, unknown> {
+  return { type: "object", properties, required, additionalProperties: false };
+}
+function arrSchema(
+  items: Record<string, unknown>,
+  minItems: number,
+  maxItems: number,
+): Record<string, unknown> {
+  return { type: "array", items, minItems, maxItems };
+}
+
+export const PURPOSE_RESPONSE_SCHEMAS: Partial<Record<Purpose, Record<string, unknown>>> = {
+  training_course: objSchema({
+    title: str,
+    desc: str,
+    caseSlides: arrSchema(objSchema({ heading: str, body: str }, ["heading", "body"]), 3, 5),
+    keypoints: arrSchema(str, 4, 6),
+    quizzes: arrSchema(objSchema({
+      q: str,
+      choices: arrSchema(str, 4, 4),
+      ans: { type: "integer", minimum: 0, maximum: 3 },
+      exp: str,
+    }, ["q", "choices", "ans", "exp"]), 4, 4),
+  }, ["title", "desc", "caseSlides", "keypoints", "quizzes"]),
+  theme_suggest: objSchema({
+    themes: arrSchema(objSchema({
+      angle: str, category: str, title: str, desc: str, ytQuery: str,
+    }, ["angle", "category", "title", "desc", "ytQuery"]), 5, 5),
+  }, ["themes"]),
+  committee_minutes: objSchema(
+    { title: str, agenda: str, decisions: str },
+    ["title", "agenda", "decisions"],
+  ),
+  case_review: objSchema(
+    { title: str, problem: str, analysis: str, measures: str, report: str },
+    ["title", "problem", "analysis", "measures", "report"],
+  ),
+  support_plan_goals: objSchema({ goals: arrSchema(str, 5, 5) }, ["goals"]),
+  support_plan_detail: objSchema({
+    plans: arrSchema(objSchema(
+      { goal: str, role: str, support: str },
+      ["goal", "role", "support"],
+    ), 1, 10),
+  }, ["plans"]),
+};
 
 export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
   // 研修コース生成（スライド＋要点＋クイズの長文JSON）
@@ -138,10 +193,14 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 75000,
     retryTimeoutMs: 30000,
     temperature: 0.4,
-    defaultMaxOutputTokens: 8192,
+    // maxOutputTokensには思考トークンも含まれる（公式仕様）。小さくすると
+    // 本文が途中で切れてJSONが壊れるため、思考分込みで十分に取る。
+    defaultMaxOutputTokens: 12288,
     maxMaxOutputTokens: 16384,
     maxPromptChars: 30000,
     allowStaff: false,
+    defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.training_course,
   },
   // テーマ別切り口の提案（5件の小さいJSON。軽量モデル＋思考最小で速く返す）
   theme_suggest: {
@@ -150,10 +209,14 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 40000,
     retryTimeoutMs: 30000,
     temperature: 0.6,
-    defaultMaxOutputTokens: 1536,
-    maxMaxOutputTokens: 2048,
+    // 5件JSON自体は小さいが、思考トークン込みの上限のため1536では
+    // 途切れ・項目欠けが起きた。4096を既定にする。
+    defaultMaxOutputTokens: 4096,
+    maxMaxOutputTokens: 8192,
     maxPromptChars: 10000,
     allowStaff: false,
+    defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.theme_suggest,
   },
   // 委員会議事録の整形（事実系なので温度低め）
   committee_minutes: {
@@ -162,10 +225,12 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 60000,
     retryTimeoutMs: 30000,
     temperature: 0.3,
-    defaultMaxOutputTokens: 3072,
+    defaultMaxOutputTokens: 6144,
     maxMaxOutputTokens: 8192,
     maxPromptChars: 20000,
     allowStaff: false,
+    defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.committee_minutes,
   },
   // 事例検討（匿名化済み入力が前提）
   case_review: {
@@ -174,10 +239,12 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 60000,
     retryTimeoutMs: 30000,
     temperature: 0.3,
-    defaultMaxOutputTokens: 3072,
+    defaultMaxOutputTokens: 6144,
     maxMaxOutputTokens: 8192,
     maxPromptChars: 20000,
     allowStaff: false,
+    defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.case_review,
   },
   // 受講所感の下書き（短文）
   reflection: {
@@ -186,8 +253,8 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 30000,
     retryTimeoutMs: 20000,
     temperature: 0.5,
-    defaultMaxOutputTokens: 512,
-    maxMaxOutputTokens: 1024,
+    defaultMaxOutputTokens: 1024,
+    maxMaxOutputTokens: 2048,
     maxPromptChars: 5000,
     allowStaff: true,
   },
@@ -198,8 +265,8 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 45000,
     retryTimeoutMs: 30000,
     temperature: 0.4,
-    defaultMaxOutputTokens: 1024,
-    maxMaxOutputTokens: 2048,
+    defaultMaxOutputTokens: 2048,
+    maxMaxOutputTokens: 4096,
     maxPromptChars: 10000,
     allowStaff: false,
   },
@@ -211,11 +278,12 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 60000,
     retryTimeoutMs: 30000,
     temperature: 0.5,
-    defaultMaxOutputTokens: 2048,
-    maxMaxOutputTokens: 4096,
+    defaultMaxOutputTokens: 4096,
+    maxMaxOutputTokens: 8192,
     maxPromptChars: 10000,
     allowStaff: false,
     defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.support_plan_goals,
   },
   // 個別支援計画: 具体的支援計画10件（到達目標／本人の役割／支援内容、JSON・出力大）
   support_plan_detail: {
@@ -224,11 +292,12 @@ export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
     timeoutMs: 75000,
     retryTimeoutMs: 30000,
     temperature: 0.4,
-    defaultMaxOutputTokens: 8192,
-    maxMaxOutputTokens: 8192,
+    defaultMaxOutputTokens: 12288,
+    maxMaxOutputTokens: 16384,
     maxPromptChars: 10000,
     allowStaff: false,
     defaultJson: true,
+    responseJsonSchema: PURPOSE_RESPONSE_SCHEMAS.support_plan_detail,
   },
 };
 
@@ -380,7 +449,9 @@ function validateBody(body: Record<string, unknown>): ValidatedRequest {
         `maxOutputTokensは1〜${cfg.maxMaxOutputTokens.toLocaleString("ja-JP")}の整数で指定してください。`,
       );
     }
-    maxOutputTokens = body.maxOutputTokens;
+    // 古い画面キャッシュが小さい上限（例: テーマ1536）を送っても、
+    // 思考トークンで本文が切れないよう用途別既定を下限にする。
+    maxOutputTokens = Math.max(body.maxOutputTokens, cfg.defaultMaxOutputTokens);
   }
 
   let json = cfg.defaultJson ?? false;
@@ -492,11 +563,11 @@ function parseGeminiResult(result: GeminiCallResult): GeminiParsed {
     ? candidate.finishReason
     : undefined;
   if (finishReason && finishReason !== "STOP") {
-    if (finishReason === "MAX_TOKENS") {
+    if (finishReason === "MAX_TOKENS" || finishReason === "CONTINUATION") {
       throw new ApiError(
         502,
         "ai_max_tokens",
-        "AIの出力が長さ上限で途中で切れました（MAX_TOKENS）。入力を短くするか、生成し直してください。",
+        "AIの出力が出力上限で途中で切れました（" + finishReason + "）。生成し直してください。",
       );
     }
     if (
@@ -614,12 +685,16 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
         model: string,
         thinkingLevel: ThinkingLevel,
         timeoutMs: number,
+        useSchema = true,
       ): Promise<GeminiCallResult> => {
         // 認証・職員確認の分も含め、予算の残りから2秒引いた範囲で打ち切る
         const capped = Math.max(1_000, Math.min(timeoutMs, remainingMs() - 2_000));
         try {
           return await deps.callGemini({
             apiKey, ...validated, model, thinkingLevel, timeoutMs: capped,
+            responseJsonSchema: useSchema && validated.json
+              ? cfg.responseJsonSchema
+              : undefined,
           });
         } catch (e) {
           const name = (e as Error)?.name || "";
@@ -662,6 +737,16 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
         usedModel = nextModel;
         fallbackUsed = true;
         result = await callOnce(usedModel, cfg.thinkingLevel, cfg.retryTimeoutMs);
+      }
+
+      if (
+        result.status === 400 && validated.json && cfg.responseJsonSchema &&
+        remainingMs() >= 10_000
+      ) {
+        // スキーマが現行モデルで受け付けられない場合に全滅させない。
+        // スキーマなしJSONモードで1回だけ再試行する（画面側解析が受ける）。
+        console.error("ai-generate: schema rejected, retrying without schema", validated.purpose);
+        result = await callOnce(usedModel, cfg.thinkingLevel, cfg.retryTimeoutMs, false);
       }
 
       const parsed = parseGeminiResult(result);
@@ -859,12 +944,19 @@ export function buildGenerationConfig(args: {
   model?: string;
   maxOutputTokens: number;
   json: boolean;
+  responseJsonSchema?: Record<string, unknown>;
   thinkingLevel?: ThinkingLevel;
 }): Record<string, unknown> {
   const generationConfig: Record<string, unknown> = {
     maxOutputTokens: args.maxOutputTokens,
   };
-  if (args.json) generationConfig.responseMimeType = "application/json";
+  if (args.json) {
+    generationConfig.responseMimeType = "application/json";
+    // 構造化出力: 項目名・型・件数を形式として強制する（公式: responseJsonSchema）
+    if (args.responseJsonSchema) {
+      generationConfig.responseJsonSchema = args.responseJsonSchema;
+    }
+  }
   if (args.thinkingLevel) {
     generationConfig.thinkingConfig = {
       thinkingLevel: normalizeThinkingLevel(args.model || DEFAULT_MODEL, args.thinkingLevel),

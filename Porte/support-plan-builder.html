@@ -1208,7 +1208,7 @@ ${supportPlanCommonRulesText()}
         let isLiveAI = false;
         let aiReason = '';
 
-        const aiRaw = await callLLMApi(prompt, 'support_plan_policy', { temperature: 0.4, maxOutputTokens: 1024 });
+        const aiRaw = await callLLMApi(prompt, 'support_plan_policy', { temperature: 0.4, maxOutputTokens: 2048 });
         aiReason = lastAiCallStatus.errorDetail || '';
         if (aiRaw) {
           let cleaned = aiRaw.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -1588,17 +1588,38 @@ ${supportPlanCommonRulesText()}
     // Helper: Parse JSON from AI response text
     function parseJsonResponse(raw) {
       if (!raw || typeof raw !== 'string') return null;
-      try {
-        let cleaned = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
-        const jsonMatch = cleaned.match(/\[[\s\S]*\]/) || cleaned.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          return JSON.parse(jsonMatch[0]);
+      // コードフェンス・前後の説明文・配列ルートに耐えるよう、
+      // 括弧の対応を走査してJSON候補を切り出す（途切れたJSONは null）
+      const text = raw.replace(/^\uFEFF/, '');
+      try { return JSON.parse(text.trim()); } catch (e) { }
+      const cleaned = text.replace(/```[a-zA-Z]*/g, '');
+      for (let start = 0; start < cleaned.length; start++) {
+        const open = cleaned[start];
+        if (open !== '{' && open !== '[') continue;
+        let depth = 0, inStr = false, esc = false, end = -1;
+        for (let i = start; i < cleaned.length; i++) {
+          const ch = cleaned[i];
+          if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+            continue;
+          }
+          if (ch === '"') inStr = true;
+          else if (ch === '{' || ch === '[') depth++;
+          else if (ch === '}' || ch === ']') {
+            depth--;
+            if (depth === 0) { end = i; break; }
+            if (depth < 0) break;
+          }
         }
-        return JSON.parse(cleaned);
-      } catch (e) {
-        console.warn('Failed to parse JSON from AI response:', raw, e);
-        return null;
+        if (end < 0) continue;
+        const candidate = cleaned.slice(start, end + 1);
+        try { return JSON.parse(candidate); } catch (e) { }
+        try { return JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch (e) { }
       }
+      console.warn('Failed to parse JSON from AI response');
+      return null;
     }
 
     // Step 1: Generate Long-term Goals (5 items)
@@ -1644,7 +1665,7 @@ ${supportPlanCommonRulesText()}
 
       let aiGoals = [];
       let aiReason = '';
-      const aiRaw = await callLLMApi(prompt, 'support_plan_goals', { temperature: 0.4, maxOutputTokens: 2048, json: true });
+      const aiRaw = await callLLMApi(prompt, 'support_plan_goals', { temperature: 0.4, maxOutputTokens: 4096, json: true });
       aiReason = lastAiCallStatus.errorDetail || '';
       if (aiRaw) {
         aiGoals = cleanGoalCandidates(normalizeGoalList(parseJsonResponse(aiRaw)), 5);
@@ -1744,7 +1765,7 @@ ${supportPlanCommonRulesText()}
 
       let aiGoals = [];
       let aiReason = '';
-      const aiRaw = await callLLMApi(prompt, 'support_plan_goals', { temperature: 0.4, maxOutputTokens: 2048, json: true });
+      const aiRaw = await callLLMApi(prompt, 'support_plan_goals', { temperature: 0.4, maxOutputTokens: 4096, json: true });
       aiReason = lastAiCallStatus.errorDetail || '';
       if (aiRaw) {
         aiGoals = cleanGoalCandidates(normalizeGoalList(parseJsonResponse(aiRaw)), 5);
@@ -1901,7 +1922,7 @@ ${supportPlanCommonRulesText()}
 【形式】説明文を付けず、次のJSON形式のみで出力してください:
 {"plans": [{"goal": "到達目標1", "role": "本人の役割1", "support": "支援内容・留意事項1"}]}`;
 
-        const aiRaw = await callLLMApi(prompt, 'support_plan_detail', { temperature: 0.4, maxOutputTokens: 8192, json: true });
+        const aiRaw = await callLLMApi(prompt, 'support_plan_detail', { temperature: 0.4, maxOutputTokens: 12288, json: true });
         detailAiReason = lastAiCallStatus.errorDetail || '';
         if (aiRaw) {
           const parsed = parseJsonResponse(aiRaw);

@@ -2608,7 +2608,9 @@
     function validateThemesJson(parsed, existingTitles) {
       var problems = [];
       if (!parsed || typeof parsed !== 'object') return ['JSONとして読み取れませんでした'];
-      var themes = Array.isArray(parsed.themes) ? parsed.themes : null;
+      var themes = Array.isArray(parsed) ? parsed
+        : (Array.isArray(parsed.themes) ? parsed.themes
+        : (Array.isArray(parsed.items) ? parsed.items : null));
       if (!themes || themes.length < 5) {
         problems.push('テーマ案が5件ではなく' + (themes ? themes.length : 0) + '件です');
         if (!themes) return problems;
@@ -2654,7 +2656,28 @@
     // 接続エラー（未接続・キー未設定・通信エラー等）は再試行しない。
     // 戻り値: { ok, parsed, res, problems, retried }
     async function callPorteAIJson(promptText, options, validateFn) {
+      options = options || {};
+      // 再生成時は出力上限を増やす（思考トークン込みで本文が切れるのを防ぐ）。
+      // 上限はサーバー側の用途別上限に合わせる。
+      var tokenCaps = { theme_suggest: 8192, training_course: 16384, committee_minutes: 8192, case_review: 8192 };
+      var retryOptions = Object.assign({}, options, {
+        maxOutputTokens: Math.min((options.maxOutputTokens || 4096) * 2, tokenCaps[options.purpose] || 8192)
+      });
       var res = await callPorteAI(promptText, options);
+      if (res && res.error && res.code === 'ai_max_tokens') {
+        // 出力上限で途切れた場合は、不足点の再生成ではなく上限を増やして1回だけ再試行する
+        res = await callPorteAI(promptText +
+          '\n\n【注意】前回は出力が長さ上限で途中で切れました。各項目を短めにし、指定のJSON形式のみで最後まで出力してください。',
+          retryOptions);
+        if (!res || res.error) return { ok: false, parsed: null, res: res, problems: [], retried: true };
+        var parsedMax = extractJsonFromText(res.text);
+        var problemsMax = validateFn(parsedMax);
+        if (!problemsMax.length) return { ok: true, parsed: parsedMax, res: res, problems: [], retried: true };
+        return {
+          ok: false, parsed: null, retried: true, problems: problemsMax,
+          res: { error: '生成内容不足', message: problemsMax.join('／'), purpose: options.purpose || null }
+        };
+      }
       if (!res || res.error) return { ok: false, parsed: null, res: res, problems: [], retried: false };
       var parsed = extractJsonFromText(res.text);
       var problems = validateFn(parsed);
@@ -2663,8 +2686,10 @@
       var retryPrompt = promptText +
         '\n\n【再生成のお願い】前回の出力は次の点で不足していました：\n' +
         problems.map(function (p) { return '・' + p; }).join('\n') +
-        '\n不足点をすべて直し、指定のJSON形式のみで最初から出力し直してください。説明文やマークダウン装飾は付けないでください。';
-      var res2 = await callPorteAI(retryPrompt, options);
+        '\n不足点をすべて直し、指定のJSON形式のみで最初から出力し直してください。' +
+        '出力は { で始めて } で終えるJSONオブジェクトだけにし、説明文・前置き・コードフェンス（```）は付けないでください。' +
+        '各項目は短めにし、途中で切れないようにしてください。';
+      var res2 = await callPorteAI(retryPrompt, retryOptions);
       if (!res2 || res2.error) return { ok: false, parsed: null, res: res2, problems: problems, retried: true };
       var parsed2 = extractJsonFromText(res2.text);
       var problems2 = validateFn(parsed2);
@@ -2676,15 +2701,39 @@
     }
     /* AI-ENGINE-END */
 
+    // AI応答からJSONを取り出す。コードフェンス・前後の説明文・配列ルートに耐える。
+    // 文字列内の括弧・引用符を数え間違えないよう、括弧の対応を走査して
+    // 候補を切り出し、JSON.parseできた最初のものを返す。途切れたJSONは null。
     function extractJsonFromText(raw) {
       if (!raw) return null;
-      var cleaned = String(raw).replace(/```json/gi, '').replace(/```/g, '').trim();
-      var firstBrace = cleaned.indexOf('{');
-      var lastBrace = cleaned.lastIndexOf('}');
-      if (firstBrace >= 0 && lastBrace > firstBrace) {
-        try {
-          return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
-        } catch (e) { }
+      var text = String(raw).replace(/^\uFEFF/, '');
+      try { return JSON.parse(text.trim()); } catch (e) { }
+      var cleaned = text.replace(/```[a-zA-Z]*/g, '');
+      for (var start = 0; start < cleaned.length; start++) {
+        var open = cleaned[start];
+        if (open !== '{' && open !== '[') continue;
+        var depth = 0, inStr = false, esc = false, end = -1;
+        for (var i = start; i < cleaned.length; i++) {
+          var ch = cleaned[i];
+          if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+            continue;
+          }
+          if (ch === '"') inStr = true;
+          else if (ch === '{' || ch === '[') depth++;
+          else if (ch === '}' || ch === ']') {
+            depth--;
+            if (depth === 0) { end = i; break; }
+            if (depth < 0) break;
+          }
+        }
+        if (end < 0) continue;
+        var candidate = cleaned.slice(start, end + 1);
+        try { return JSON.parse(candidate); } catch (e) { }
+        // 末尾カンマだけが原因の崩れは直して再試行する
+        try { return JSON.parse(candidate.replace(/,\s*([}\]])/g, '$1')); } catch (e) { }
       }
       return null;
     }
@@ -5430,11 +5479,12 @@
         '}';
 
       var aiJsonResult = await callPorteAIJson(prompt,
-        { purpose: 'theme_suggest', temperature: 0.6, maxOutputTokens: 1536, json: true },
+        { purpose: 'theme_suggest', temperature: 0.6, maxOutputTokens: 4096, json: true },
         function (parsed) { return validateThemesJson(parsed, existingTitleList); });
       var parsed = aiJsonResult.parsed;
       if (aiJsonResult.ok && parsed) {
-        var newAiList = parsed.themes.slice(0, 5).map(function (t) {
+        var parsedThemes = Array.isArray(parsed) ? parsed : (parsed.themes || parsed.items || []);
+        var newAiList = parsedThemes.slice(0, 5).map(function (t) {
           return {
             isAi: true,
             angle: t.angle || '【新規切り口】',
@@ -7329,7 +7379,7 @@
         '}';
 
       var aiJsonResult = await callPorteAIJson(prompt,
-        { purpose: 'training_course', temperature: 0.4, maxOutputTokens: isSlideOnly ? 8192 : 6144, json: true },
+        { purpose: 'training_course', temperature: 0.4, maxOutputTokens: isSlideOnly ? 12288 : 8192, json: true },
         function (p) {
           return validateCourseJson(p, {
             slides: isSlideOnly ? 5 : 3,
@@ -8459,7 +8509,7 @@
             '}'));
 
       var aiJsonResult = await callPorteAIJson(prompt,
-        { purpose: isCaseAi ? 'case_review' : 'committee_minutes', temperature: 0.3, maxOutputTokens: 3072, json: true },
+        { purpose: isCaseAi ? 'case_review' : 'committee_minutes', temperature: 0.3, maxOutputTokens: 6144, json: true },
         function (parsed) { return validateCommitteeJson(parsed, isCaseAi, !!meetingMemo); });
       var res = aiJsonResult.res;
       var parsed = aiJsonResult.parsed;
