@@ -4,6 +4,8 @@
 // Supabase操作に自動変換する
 // ═══════════════════════════════════════════════════
 
+/* var supabase は window.supabase（ライブラリ）を上書きする。auth-guardは読み込み時点でcreateClientを保持済み。ここでもフォールバック用に保持する */
+var _supabaseLibCreateClient = (typeof window !== 'undefined' && window.supabase && window.supabase.createClient) || null;
 var supabase = (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.getClient()) || ((typeof window !== 'undefined' && window.supabase && window.supabase.createClient) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null);
 
 function _getSupabase() {
@@ -13,8 +15,8 @@ function _getSupabase() {
     var _authClient = HitotsugiAuth.getClient();
     if (_authClient && _authClient !== supabase) supabase = _authClient;
   }
-  if (!supabase && typeof window !== 'undefined' && window.supabase && window.supabase.createClient) {
-    supabase = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+  if (!supabase && _supabaseLibCreateClient) {
+    supabase = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || _supabaseLibCreateClient(SUPABASE_URL, SUPABASE_KEY);
   }
   if (!supabase) {
     throw new Error('Supabaseライブラリの読み込みに失敗しました。ネットワーク接続をご確認いただくか、ページを再読み込みしてください。');

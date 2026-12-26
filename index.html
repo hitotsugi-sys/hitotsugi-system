@@ -1377,9 +1377,11 @@ window.HITOTSUGI_AUTH_CONFIG={
 (function(global){'use strict';
 var ROLE={register:1,staff:2,admin:3},PERSIST='hitotsugi_auth_persist',DEVICE='hitotsugi_device_type',START='hitotsugi_auth_started_at',ACT='hitotsugi_auth_last_activity_at',DUMMY='hitotsugi_dummy_session',STAFF='hitotsugi_staff_session';
 var client=null,clientPersist=null,profile=null,staffCache=null,tokenCache=null,tokenExp=0;
+/* Porte/supabase-adapter.js の var supabase（クライアント）が window.supabase（ライブラリ）を上書きするため、読み込み時点で createClient を保持する */
+var libCreateClient=(global.supabase&&global.supabase.createClient)||null;
 function cfg(){return global.HITOTSUGI_AUTH_CONFIG||{}}
 function dummy(){return cfg().dummyMode===true}
-function configured(){var c=cfg();return dummy()||!!(c.supabaseUrl&&c.supabaseAnonKey&&global.supabase&&global.supabase.createClient)}
+function configured(){var c=cfg();if(!libCreateClient&&global.supabase&&global.supabase.createClient)libCreateClient=global.supabase.createClient;return dummy()||!!(c.supabaseUrl&&c.supabaseAnonKey&&libCreateClient)}
 function pinPassword(pin){return (cfg().pinPasswordPrefix||'hitotsugi-')+String(pin||'')}
 function registerEmail(){return cfg().registerEmail||(cfg().accountEmails||{}).register||'user@hitotsugi.local'}
 function staffEmail(id){return 'staff-'+String(id||'')+'@hitotsugi.local'}
@@ -1393,7 +1395,7 @@ function setPersist(r){try{localStorage.setItem(PERSIST,r?'1':'0')}catch(e){}}
 function backing(r){return r?localStorage:sessionStorage}
 function storageFor(r){var b=backing(r);return{getItem:function(k){try{return b.getItem(k)}catch(e){return null}},setItem:function(k,v){try{b.setItem(k,v)}catch(e){}},removeItem:function(k){try{b.removeItem(k)}catch(e){}}}}
 function getClient(){if(dummy()||!configured())return null;var r=persistPref();if(client&&clientPersist===r)return client;
- client=global.supabase.createClient(cfg().supabaseUrl,cfg().supabaseAnonKey,{auth:{storage:storageFor(r),persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});clientPersist=r;return client}
+ client=libCreateClient(cfg().supabaseUrl,cfg().supabaseAnonKey,{auth:{storage:storageFor(r),persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});clientPersist=r;return client}
 function hide(){try{document.documentElement.style.visibility='hidden'}catch(e){}}
 function show(){try{document.documentElement.style.visibility=''}catch(e){}}
 function block(msg){hide();function render(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン設定を確認してください</h1><p></p></main>';document.body.querySelector('p').textContent=msg;show()}
