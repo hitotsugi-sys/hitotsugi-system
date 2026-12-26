@@ -56,7 +56,7 @@ async function current(){if(dummy()){profile=dummyProfile()||staffProfile();retu
  var sp=staffProfile();
  if(profile&&sp&&(String(sp.id)===String(profile.staffId||'')||String(sp.id)===String(profile.loginName||''))){
   profile.displayName=sp.displayName||profile.displayName;profile.staffName=sp.staffName||sp.displayName;
-  profile.staffRole=sp.staffRole;if(sp.role==='admin')profile.role='admin'}
+  profile.staffRole=sp.staffRole}
  return profile}
 async function getAccessToken(){if(dummy())return null;var sb=getClient();if(!sb)return null;
  if(tokenCache&&tokenExp&&Date.now()<tokenExp-30000)return tokenCache;
@@ -78,6 +78,9 @@ async function requireRole(min,opt){hide();opt=opt||{};if(!configured()){block('
      管理者は締め出され防止のため止めない。設定が読めないときは
      初期の権限判定（min）へ落とす。 */
   var belowMin=(ROLE[p.role]||0)<(ROLE[min]||99);
+  if(opt.screen&&global.HitotsugiMenuSettings&&!global.HitotsugiMenuSettings.screenByKey(opt.screen)
+     &&opt.screen!==global.HitotsugiMenuSettings.ADMIN_SETTINGS_SCREEN.key){
+   redirect(opt.loginPage,'forbidden');return null}
   if(opt.screen&&p.role!=='admin'&&global.HitotsugiMenuSettings){
    var decided=false;
    try{
@@ -146,7 +149,7 @@ async function listStaff(){var rows;
 function staffRole(s){return(s.isAdmin||s.role==='管理者'||s.role==='サービス管理責任者')?'admin':'staff'}
 function staffProfile(){try{var raw=backing(persistPref()).getItem(STAFF)||sessionStorage.getItem(STAFF)||localStorage.getItem(STAFF);
  if(!raw)return null;var d=JSON.parse(raw);return d&&(d.role==='staff'||d.role==='admin')?d:null}catch(e){return null}}
-async function signInStaff(staffId,pin,remember){pin=String(pin||'');
+async function signInStaff(staffId,pin,remember){pin=String(pin||'');var authRole=null,authProfileRole=null;
  if(!/^\d{4}$/.test(pin))throw new Error('4桁のPINを入れてください');
  if(!staffCache)await listStaff();
  var s=(staffCache||[]).filter(function(x){return String(x.id)===String(staffId)})[0];
@@ -161,9 +164,12 @@ async function signInStaff(staffId,pin,remember){pin=String(pin||'');
   if(r.error||!r.data||!r.data.user)throw new Error('暗証番号（PIN）が違います');
   var p=await loadProfile(r.data.user);
   if(!p||(p.role!=='staff'&&p.role!=='admin')){await sb.auth.signOut();throw new Error('このアカウントには権限が設定されていません')}
+  authRole=p.role;authProfileRole=p.profileRole;
   if(r.data.session){tokenCache=r.data.session.access_token;tokenExp=r.data.session.expires_at?Number(r.data.session.expires_at)*1000:0}}
  setPersist(!!remember);clearPin();
- var d={id:s.id,loginName:s.loginId||s.id,displayName:s.name,staffName:s.name,staffRole:s.role,role:staffRole(s),profileRole:staffRole(s),authMethod:'staff-pin'};
+ /* 管理者かどうかは staff_profiles.role 由来のプロフィールで決める（役職では決めない）。
+    ダミーモードだけはプロフィールが無いため従来の役職判定を使う */
+ var d={id:s.id,loginName:s.loginId||s.id,displayName:s.name,staffName:s.name,staffRole:s.role,role:authRole||staffRole(s),profileRole:authProfileRole||staffRole(s),authMethod:'staff-pin'};
  try{backing(!!remember).setItem(STAFF,JSON.stringify(d));backing(!!remember).setItem(START,String(Date.now()));
   sessionStorage.setItem(ACT,String(Date.now()));
   /* Porte系画面で名前+PINを二度聞かないよう既存セッションも置く */

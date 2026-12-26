@@ -1380,7 +1380,7 @@
 
     <!-- ポータルリンク -->
     <div>
-      <a href="../DagashiShop-main/index.html" class="top-link-btn" title="だがし屋TOPへ">🏠 TOP</a>
+      <a href="../index.html" class="top-link-btn" title="TOPメニューへ">🏠 TOP</a>
     </div>
   </header>
 
@@ -1642,8 +1642,15 @@
     }
 
     async function saveBeanOrigins(list) {
+      var prev = BEAN_ORIGINS;
       BEAN_ORIGINS = list;
-      await saveHaccpJson('haccp_bean_origins', list);
+      try {
+        await saveHaccpJson('haccp_bean_origins', list);
+      } catch (e) {
+        BEAN_ORIGINS = prev;
+        alert('保存できませんでした: ' + (e.message || e));
+        throw e;
+      }
     }
 
     // 生豆受入先・仕入先（初期標準：一般社団法人ショーマネ）
@@ -1665,8 +1672,15 @@
     }
 
     async function saveSuppliers(list) {
+      var prev = SUPPLIERS;
       SUPPLIERS = list;
-      await saveHaccpJson('haccp_suppliers', list);
+      try {
+        await saveHaccpJson('haccp_suppliers', list);
+      } catch (e) {
+        SUPPLIERS = prev;
+        alert('保存できませんでした: ' + (e.message || e));
+        throw e;
+      }
     }
 
     // ─── ユーティリティ ─────────────────────────────────────
@@ -1708,24 +1722,24 @@
     }
 
     async function saveHaccpJson(key, data) {
-      try {
-        try { localStorage.setItem(key, JSON.stringify(data)); } catch (_e) { }
-        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
-        if (!sb) return true;
-        var valStr = JSON.stringify(data);
-        var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
-        if (chk.data && chk.data.length > 0) {
-          var ur = await sb.from('設定').update({ value: valStr }).eq('key', key);
-          if (ur.error) console.warn('Supabase update warning for ' + key, ur.error);
-        } else {
-          var ir = await sb.from('設定').insert([{ key: key, value: valStr }]);
-          if (ir.error) console.warn('Supabase insert warning for ' + key, ir.error);
-        }
-        return true;
-      } catch (e) {
-        console.error('saveHaccpJson failed for ' + key, e);
-        return true;
+      // 保存失敗を握りつぶさない。失敗時は例外にして呼び出し側で失敗表示する
+      // （この端末のlocalStorageには残るが、共有保存はできていない）
+      try { localStorage.setItem(key, JSON.stringify(data)); } catch (_e) { }
+      var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
+      if (!sb) throw new Error('権限がないため保存できませんでした（接続を確認してください）');
+      var valStr = JSON.stringify(data);
+      var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
+      if (chk.error) throw chk.error;
+      if (chk.data && chk.data.length > 0) {
+        var ur = await sb.from('設定').update({ value: valStr }).eq('key', key).select();
+        if (ur.error) throw ur.error;
+        if (!ur.data || ur.data.length === 0) throw new Error('権限がないため保存できませんでした');
+      } else {
+        var ir = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
+        if (ir.error) throw ir.error;
+        if (!ir.data || ir.data.length === 0) throw new Error('権限がないため保存できませんでした');
       }
+      return true;
     }
 
     // ─── メインタブ切り替え（珈琲HACCP / 日報記録） ───────────
@@ -4231,7 +4245,12 @@
       var key = 'haccp_hygiene_' + ym;
       var list = await getHaccpJson(key, []);
       list = list.filter(function (x) { return x.id !== id; });
-      await saveHaccpJson(key, list);
+      try {
+        await saveHaccpJson(key, list);
+      } catch (e) {
+        alert('削除できませんでした: ' + (e.message || e));
+        return;
+      }
       renderAdminView();
     }
 
@@ -4516,7 +4535,12 @@
       var key = 'haccp_roast_batches';
       var list = await getHaccpJson(key, []);
       list = list.filter(function (x) { return x.id !== id; });
-      await saveHaccpJson(key, list);
+      try {
+        await saveHaccpJson(key, list);
+      } catch (e) {
+        alert('削除できませんでした: ' + (e.message || e));
+        return;
+      }
       renderAdminView();
     }
     var deleteRoastRecord = deleteBatchRecord;
@@ -4590,7 +4614,12 @@
       var key = 'haccp_monthly_records';
       var list = await getHaccpJson(key, []);
       list = list.filter(function (x) { return x.id !== id; });
-      await saveHaccpJson(key, list);
+      try {
+        await saveHaccpJson(key, list);
+      } catch (e) {
+        alert('削除できませんでした: ' + (e.message || e));
+        return;
+      }
       renderAdminView();
     }
 
@@ -4662,7 +4691,12 @@
       var key = 'haccp_abnormal_records';
       var list = await getHaccpJson(key, []);
       list = list.filter(function (x) { return x.id !== id; });
-      await saveHaccpJson(key, list);
+      try {
+        await saveHaccpJson(key, list);
+      } catch (e) {
+        alert('削除できませんでした: ' + (e.message || e));
+        return;
+      }
       renderAdminView();
     }
 

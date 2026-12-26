@@ -1032,7 +1032,7 @@
           .from('設定')
           .select('key, value')
           .in('key', providers.map(p => 'ai_key_' + p).concat(providers.map(p => 'ai_model_' + p)).concat(['ai_last_provider']));
-        if (error || !data) return;
+        if (error || !data || data.length === 0) return;
         data.forEach(row => {
           if (row.key.startsWith('ai_key_')) {
             const provider = row.key.replace('ai_key_', '');
@@ -2317,8 +2317,9 @@ ${focusPrompt}${keptPrompt}
           }
         });
 
-        const { error } = await supabaseClient.from('個別支援計画').insert([row]);
+        const { data: inserted, error } = await supabaseClient.from('個別支援計画').insert([row]).select();
         if (error) throw error;
+        if (!inserted || inserted.length === 0) throw new Error('権限がないため保存できませんでした');
 
         showToast('🎉 Porteのデータベースに正常に保存されました！');
 
@@ -2417,12 +2418,16 @@ ${document.getElementById('sheetShortGoal').value}
             { key: 'ai_last_provider', value: provider }
           ];
           for (const row of upsertRows) {
-            const { data: exist } = await supabaseClient.from('設定').select('key').eq('key', row.key).limit(1);
+            const { data: exist, error: existErr } = await supabaseClient.from('設定').select('key').eq('key', row.key).limit(1);
+            if (existErr) throw existErr;
+            let res;
             if (exist && exist.length > 0) {
-              await supabaseClient.from('設定').update({ value: row.value }).eq('key', row.key);
+              res = await supabaseClient.from('設定').update({ value: row.value }).eq('key', row.key).select();
             } else {
-              await supabaseClient.from('設定').insert([row]);
+              res = await supabaseClient.from('設定').insert([row]).select();
             }
+            if (res.error) throw res.error;
+            if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
           }
           showToast(`☁️ ${providerNames[provider] || provider} のAPI KeyをSupabase（全端末共有）に保存しました！`);
         } catch (e) {

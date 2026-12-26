@@ -140,9 +140,9 @@
   function canAccess(opts) {
     opts = opts || {};
     var role = opts.role, device = opts.device, screen = screenByKey(opts.screenKey);
+    if (opts.screenKey === ADMIN_SETTINGS_SCREEN.key) return role === 'admin';
+    if (!screen) return false; /* 未知の画面キーは止める側に倒す（キー打ち間違いで素通りさせない） */
     if (role === 'admin') return true;
-    if (opts.screenKey === ADMIN_SETTINGS_SCREEN.key) return false;
-    if (!screen) return true; /* カタログ外の画面は今の権限判定に任せる */
     if (!ROLE_LEVEL[role]) return false;
     if (screen.menu === false) return false; /* 旧店舗TOPは直接URLでも戻す */
     if (DEVICES.indexOf(device) >= 0 && screen.devices.indexOf(device) < 0) return false;
@@ -252,17 +252,23 @@
       };
     });
     var res = await client.from('menu_settings')
-      .upsert(rows, { onConflict: 'store_id,role,device,screen_key' });
+      .upsert(rows, { onConflict: 'store_id,role,device,screen_key' })
+      .select('screen_key');
     if (res.error) throw res.error;
+    if (!res.data || res.data.length !== rows.length) {
+      throw new Error('権限がないため保存できませんでした（' +
+        (res.data ? res.data.length : 0) + '/' + rows.length + '件）');
+    }
     /* 操作ログ（失敗しても保存自体は止めない） */
     try {
-      await client.from('operation_logs').insert({
+      var _logRes = await client.from('operation_logs').insert({
         store_id: storeId, actor_id: uid,
         action: action || 'menu_settings_update',
         target: 'menu_settings:' + role + '/' + device,
         detail: { items: clean }
       });
-    } catch (e) {}
+      if (_logRes.error) console.warn('operation_logs insert:', _logRes.error);
+    } catch (e) { console.warn('operation_logs insert:', e); }
     return { storeId: storeId, rows: rows };
   }
 

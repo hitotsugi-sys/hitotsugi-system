@@ -1850,8 +1850,8 @@
     }
     (function () { var c = el('chk-keep-login'); if (c) try { c.checked = (localStorage.getItem('porte_keep_login') === '1'); } catch (e) { } })();
 
-    el('btn-logout').onclick = function () {
-      try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
+    el('btn-logout').onclick = async function () {
+      try { if (window.HitotsugiAuth) await HitotsugiAuth.signOut(); } catch (e) {}
       clearPorteSession();
       ME = null;
       showTbCardView();
@@ -2564,12 +2564,15 @@
         }
         var valStr = JSON.stringify(data);
         var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
+        if (chk.error) throw chk.error;
         if (chk.data && chk.data.length > 0) {
-          var ur = await sb.from('設定').update({ value: valStr }).eq('key', key);
+          var ur = await sb.from('設定').update({ value: valStr }).eq('key', key).select();
           if (ur.error) throw ur.error;
+          if (!ur.data || ur.data.length === 0) throw new Error('権限がないため保存できませんでした');
         } else {
-          var ir = await sb.from('設定').insert([{ key: key, value: valStr }]);
+          var ir = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
           if (ir.error) throw ir.error;
+          if (!ir.data || ir.data.length === 0) throw new Error('権限がないため保存できませんでした');
         }
         return true;
       } catch (e) {

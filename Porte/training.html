@@ -1439,7 +1439,7 @@
             style="background:rgba(255,255,255,0.18);font-size:12px;padding:5px 12px;" title="ログアウトしてスタッフ選択に戻る">
             🚪 ログアウト
           </button>
-          <a href="../DagashiShop-main/index.html" class="mode-switch-btn"
+          <a href="../index.html" class="mode-switch-btn"
             style="background:rgba(0,0,0,0.22);font-size:12px;padding:5px 12px;" title="HITOTSUGI TOPへ戻る">
             🏠 TOP
           </a>
@@ -1582,7 +1582,7 @@
   <div class="modal-overlay" id="settings-modal-overlay">
     <div class="modal-box" style="max-width:520px;">
       <div class="modal-header">
-        <div class="modal-title">⚙️ 自動配信・管理者暗証番号（PIN）設定</div>
+        <div class="modal-title">⚙️ 自動配信・管理者設定</div>
         <button type="button" class="modal-close-btn"
           onclick="el('settings-modal-overlay').classList.remove('active')">✕</button>
       </div>
@@ -1601,24 +1601,10 @@
         </div>
 
         <div style="border:1.5px solid var(--bdr);border-radius:14px;padding:14px;">
-          <div style="font-size:14px;font-weight:700;color:var(--pri-dark);margin-bottom:10px;">🔑 管理者暗証番号（PIN）の変更</div>
-          <div style="display:flex;flex-direction:column;gap:10px;">
-            <div class="form-field">
-              <label>現在の暗証番号</label>
-              <input type="password" id="pin-current" placeholder="初期値: 0000" maxlength="8">
-            </div>
-            <div class="form-field">
-              <label>新しい暗証番号（4〜8桁の数字）</label>
-              <input type="password" id="pin-new" placeholder="例: 1234" maxlength="8">
-            </div>
-            <div class="form-field">
-              <label>新しい暗証番号（確認用）</label>
-              <input type="password" id="pin-new-confirm" placeholder="もう一度入力" maxlength="8">
-            </div>
-            <button type="button" class="btn-print" style="justify-content:center;margin-top:4px;"
-              onclick="changeAdminPin()">
-              🔑 暗証番号を変更する
-            </button>
+          <div style="font-size:14px;font-weight:700;color:var(--pri-dark);margin-bottom:10px;">🔑 管理者判定について</div>
+          <div style="font-size:12px;color:var(--sub);line-height:1.7;">
+            管理者メニューは、ログインした人の役割（管理者）で判定します。
+            画面内の管理者暗証番号（PIN）は廃止しました。
           </div>
         </div>
       </div>
@@ -1637,7 +1623,7 @@
       <div class="modal-body" style="padding:24px 20px;">
         <div style="font-size:36px;margin-bottom:8px;">🔐</div>
         <div style="font-size:15px;font-weight:600;color:var(--pri-dark);margin-bottom:6px;">管理者暗証番号を入力</div>
-        <div style="font-size:12px;color:var(--sub);margin-bottom:16px;">星取表および研修作成は管理者のみ閲覧可能です<br>※初期設定: 0000</div>
+        <div style="font-size:12px;color:var(--sub);margin-bottom:16px;">星取表および研修作成は管理者のみ閲覧可能です<br>管理者はログイン時の役割で判定します</div>
         <form onsubmit="event.preventDefault();verifyAdminPin();"
           style="display:flex;flex-direction:column;align-items:center;">
           <input type="password" id="input-admin-pin" inputmode="numeric" pattern="[0-9]*" maxlength="8"
@@ -2010,7 +1996,6 @@
     var _quizAnswers = {};
     var _curTraining = null;
     var _isAdminAuthenticated = false;
-    var _adminPin = '0000';
     var _editingCourseId = null;
     var _wizShowCreator = false;
     var _aiGeneratedDraft = null;
@@ -2133,33 +2118,30 @@
       return true;
     }
 
+    // ─── 管理者判定（Authプロフィールの役割のみ） ─────────
+    async function refreshTrainingAdminAuth() {
+      _isAdminAuthenticated = false;
+      try {
+        if (window.HitotsugiAuth && HitotsugiAuth.getCurrentProfile) {
+          var prof = await HitotsugiAuth.getCurrentProfile();
+          _isAdminAuthenticated = !!(prof && prof.role === 'admin');
+        }
+      } catch (e) { _isAdminAuthenticated = false; }
+      return _isAdminAuthenticated;
+    }
+
     // ─── Supabase / localStorage データ同期 ───────────────
     async function loadAllTrainingData() {
       try {
-        // 管理者暗証番号の取得
-        var savedPin = await getStorageData('porte_training_admin_pin', '0000');
-        _adminPin = String(savedPin || '0000');
+        // 管理者判定はAuthプロフィールの役割のみ（画面内PIN・初期値は使わない）
+        await refreshTrainingAdminAuth();
 
         // 月替わり自動同期設定（デフォルトON）
         var autoSyncVal = await getStorageData('porte_training_auto_month', true);
         _autoMonthSync = (autoSyncVal === false) ? false : true;
         if (el('chk-auto-month-sync')) el('chk-auto-month-sync').checked = _autoMonthSync;
 
-        // セッション認証状態の復元（Porteセッションとの連動）
-        if (sessionStorage.getItem('porte_training_admin_auth') === 'true') {
-          _isAdminAuthenticated = true;
-        } else {
-          try {
-            var sessStr = localStorage.getItem('porte_session') || sessionStorage.getItem('porte_session');
-            if (sessStr) {
-              var sess = JSON.parse(sessStr);
-              if (sess && (sess.role === '管理者' || sess.role === 'サービス管理責任者' || (sess.name && sess.name.indexOf('友田') >= 0))) {
-                _isAdminAuthenticated = true;
-                sessionStorage.setItem('porte_training_admin_auth', 'true');
-              }
-            }
-          } catch (e) { }
-        }
+        try { sessionStorage.removeItem('porte_training_admin_auth'); } catch (e) { }
 
         // 事業所設定・職員マスターの動的取得（Supabase / GAS連携）
         if (typeof gas === 'function') {
@@ -2210,7 +2192,7 @@
             }
           });
           if (seqContentSynced) {
-            saveStorageData('porte_training_courses', TRAINING_COURSES).catch(function () { });
+            saveStorageData('porte_training_courses', TRAINING_COURSES, true).catch(function () { });
           }
         }
 
@@ -2232,7 +2214,7 @@
             }
           });
           if (autoMonthChanged) {
-            saveStorageData('porte_training_courses', TRAINING_COURSES).catch(function () { });
+            saveStorageData('porte_training_courses', TRAINING_COURSES, true).catch(function () { });
           }
         }
 
@@ -2276,14 +2258,15 @@
     async function upsertSettingSafe(sb, key, val) {
       var jsonStr = JSON.stringify(val);
       var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
-      if (chk.error) { console.warn('upsertSettingSafe select error:', chk.error); return; }
+      if (chk.error) throw chk.error;
+      var res;
       if (chk.data && chk.data.length > 0) {
-        var ur = await sb.from('設定').update({ value: jsonStr }).eq('key', key);
-        if (ur.error) console.warn('upsertSettingSafe update error:', ur.error);
+        res = await sb.from('設定').update({ value: jsonStr }).eq('key', key).select();
       } else {
-        var ir = await sb.from('設定').insert([{ key: key, value: jsonStr }]);
-        if (ir.error) console.warn('upsertSettingSafe insert error:', ir.error);
+        res = await sb.from('設定').insert([{ key: key, value: jsonStr }]).select();
       }
+      if (res.error) throw res.error;
+      if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
     }
 
     async function upsertTrainingRecordsToTable(sb, arr) {
@@ -2304,7 +2287,12 @@
           updated_at: new Date().toISOString()
         };
       });
-      await sb.from('研修受講記録').upsert(rows, { onConflict: 'id' });
+      var res = await sb.from('研修受講記録').upsert(rows, { onConflict: 'id' }).select();
+      if (res.error) throw res.error;
+      if (!res.data || res.data.length !== rows.length) {
+        throw new Error('権限がないため保存できませんでした（受講記録 ' +
+          (res.data ? res.data.length : 0) + '/' + rows.length + '件）');
+      }
     }
 
     async function upsertCommitteeMinutesToTable(sb, arr) {
@@ -2320,7 +2308,12 @@
           updated_at: new Date().toISOString()
         };
       });
-      await sb.from('委員会議事録').upsert(rows, { onConflict: 'id' });
+      var res = await sb.from('委員会議事録').upsert(rows, { onConflict: 'id' }).select();
+      if (res.error) throw res.error;
+      if (!res.data || res.data.length !== rows.length) {
+        throw new Error('権限がないため保存できませんでした（議事録 ' +
+          (res.data ? res.data.length : 0) + '/' + rows.length + '件）');
+      }
     }
 
     async function getStorageData(key, defVal) {
@@ -2340,7 +2333,7 @@
             var list = trRes.data.map(function (row) { return row.data; }).filter(Boolean);
             if (Array.isArray(locVal) && locVal.length > 0) {
               var mergedTr = mergeRecordsArrays(list, locVal);
-              if (mergedTr.length > list.length) await upsertTrainingRecordsToTable(sb, mergedTr);
+              if (mergedTr.length > list.length) await upsertTrainingRecordsToTable(sb, mergedTr).catch(function (e) { console.warn('training records migration:', e); });
               list = mergedTr;
             }
             localStorage.setItem(key, JSON.stringify(list));
@@ -2358,9 +2351,9 @@
         var res = await sb.from('設定').select('value').eq('key', key).limit(1);
         if (res.error || !res.data || res.data.length === 0) {
           if (locVal !== null) {
-            if (key === 'porte_training_records') await upsertTrainingRecordsToTable(sb, locVal);
-            else if (key === 'porte_committee_minutes') await upsertCommitteeMinutesToTable(sb, locVal);
-            else await upsertSettingSafe(sb, key, locVal);
+            if (key === 'porte_training_records') await upsertTrainingRecordsToTable(sb, locVal).catch(function (e) { console.warn('training records migration:', e); });
+            else if (key === 'porte_committee_minutes') await upsertCommitteeMinutesToTable(sb, locVal).catch(function (e) { console.warn('committee minutes migration:', e); });
+            else await upsertSettingSafe(sb, key, locVal).catch(function (e) { console.warn('training setting migration:', e); });
             return locVal;
           }
           return defVal;
@@ -2370,12 +2363,12 @@
 
         if (key === 'porte_training_records') {
           var migrated = (Array.isArray(locVal) && locVal.length > 0) ? mergeRecordsArrays(sbVal, locVal) : (Array.isArray(sbVal) ? sbVal : []);
-          if (migrated.length > 0) await upsertTrainingRecordsToTable(sb, migrated);
+          if (migrated.length > 0) await upsertTrainingRecordsToTable(sb, migrated).catch(function (e) { console.warn('training records migration:', e); });
           localStorage.setItem(key, JSON.stringify(migrated));
           return migrated;
         }
         if (key === 'porte_committee_minutes' && Array.isArray(sbVal) && sbVal.length > 0) {
-          await upsertCommitteeMinutesToTable(sb, sbVal);
+          await upsertCommitteeMinutesToTable(sb, sbVal).catch(function (e) { console.warn('committee minutes migration:', e); });
         }
         localStorage.setItem(key, JSON.stringify(sbVal));
         return sbVal;
@@ -2384,22 +2377,25 @@
       }
     }
 
-    async function saveStorageData(key, val) {
+    async function saveStorageData(key, val, quiet) {
+      var toSave = val;
+      try { localStorage.setItem(key, JSON.stringify(toSave)); } catch (e) { }
       try {
-        var toSave = val;
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : (typeof supabase !== 'undefined' ? supabase : null);
-        localStorage.setItem(key, JSON.stringify(toSave));
-        if (sb) {
-          if (key === 'porte_training_records' && Array.isArray(toSave)) {
-            await upsertTrainingRecordsToTable(sb, toSave);
-          } else if (key === 'porte_committee_minutes' && Array.isArray(toSave)) {
-            await upsertCommitteeMinutesToTable(sb, toSave);
-          } else {
-            await upsertSettingSafe(sb, key, toSave);
-          }
+        if (!sb) throw new Error('接続を確認してください');
+        if (key === 'porte_training_records' && Array.isArray(toSave)) {
+          await upsertTrainingRecordsToTable(sb, toSave);
+        } else if (key === 'porte_committee_minutes' && Array.isArray(toSave)) {
+          await upsertCommitteeMinutesToTable(sb, toSave);
+        } else {
+          await upsertSettingSafe(sb, key, toSave);
         }
       } catch (e) {
         console.warn('saveStorageData error:', e);
+        if (!quiet) {
+          alert('保存できませんでした（この端末内にだけ残っています）: ' + ((e && e.message) || e));
+        }
+        throw e;
       }
     }
 
@@ -2419,10 +2415,8 @@
     }
 
     function isStaffAdminRole(s) {
-      if (!s) return false;
-      var n = String(s.name || '');
-      var r = String(s.role || '');
-      return n.indexOf('友田') >= 0 || r === '管理者' || r === 'サービス管理責任者' || s.isAdmin === true;
+      // 管理者判定はAuthプロフィールの役割のみ（氏名・役職では決めない）
+      return _isAdminAuthenticated === true;
     }
 
     // ─── Porte 共通ログイン管理（スタッフカード ＋ 4桁PIN / IDログイン） ───
@@ -2587,7 +2581,7 @@
       }
     }
 
-    function completeTrStaffLogin(staffObj) {
+    async function completeTrStaffLogin(staffObj) {
       _curStaff = staffObj;
       try {
         var keepEl = el('chk-keep-login');
@@ -2604,12 +2598,8 @@
         else localStorage.removeItem('porte_session');
       } catch (e) { }
 
-      if (isStaffAdminRole(staffObj)) {
-        _isAdminAuthenticated = true;
-        sessionStorage.setItem('porte_training_admin_auth', 'true');
-      } else {
-        _isAdminAuthenticated = (sessionStorage.getItem('porte_training_admin_auth') === 'true');
-      }
+      await refreshTrainingAdminAuth();
+      try { sessionStorage.removeItem('porte_training_admin_auth'); } catch (e) { }
 
       if (el('pg-login')) el('pg-login').style.display = 'none';
       if (el('pg-app')) el('pg-app').style.display = 'block';
@@ -2628,8 +2618,8 @@
       renderPublishedCoursesList();
     }
 
-    function logoutStaffSession() {
-      try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
+    async function logoutStaffSession() {
+      try { if (window.HitotsugiAuth) await HitotsugiAuth.signOut(); } catch (e) {}
       _curStaff = null;
       _isAdminAuthenticated = false;
       try {
@@ -2686,28 +2676,23 @@
       var btnAdmin = el('btn-mode-admin');
       if (!btnAdmin) return;
 
-      var canSeeAdmin = _isAdminAuthenticated || isStaffAdminRole(_curStaff);
-      btnAdmin.style.display = canSeeAdmin ? '' : 'none';
-      if (_isAdminAuthenticated) {
-        btnAdmin.innerHTML = '👔 管理者メニュー';
-      } else {
-        btnAdmin.innerHTML = '🔒 管理者メニュー';
-      }
+      btnAdmin.style.display = _isAdminAuthenticated ? '' : 'none';
+      btnAdmin.innerHTML = '👔 管理者メニュー';
     }
 
-    function trySwitchAdminMode() {
+    async function trySwitchAdminMode() {
+      await refreshTrainingAdminAuth();
+      updateHeaderLockState();
       if (_isAdminAuthenticated) {
         switchMode('admin');
-      } else if (isStaffAdminRole(_curStaff)) {
-        openPinModal();
+      } else {
+        alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
       }
     }
 
     function openPinModal() {
-      el('input-admin-pin').value = '';
-      el('pin-error-msg').style.display = 'none';
-      el('pin-modal-overlay').classList.add('active');
-      setTimeout(function () { el('input-admin-pin').focus(); }, 150);
+      // 画面内PINは廃止。管理者はログイン時の役割で判定する
+      alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
     }
 
     function closePinModal() {
@@ -2715,57 +2700,24 @@
     }
 
     function verifyAdminPin() {
-      var input = el('input-admin-pin').value.trim();
-      if (input === _adminPin) {
-        _isAdminAuthenticated = true;
-        sessionStorage.setItem('porte_training_admin_auth', 'true');
-        closePinModal();
-        updateHeaderLockState();
-        switchMode('admin');
-      } else {
-        el('pin-error-msg').style.display = 'block';
-        el('input-admin-pin').value = '';
-        el('input-admin-pin').focus();
-      }
+      closePinModal();
+      alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
     }
 
     function logoutAdmin() {
-      _isAdminAuthenticated = false;
-      sessionStorage.removeItem('porte_training_admin_auth');
+      try { sessionStorage.removeItem('porte_training_admin_auth'); } catch (e) { }
       updateHeaderLockState();
       switchMode('staff');
     }
 
     async function changeAdminPin() {
-      var cur = el('pin-current').value.trim();
-      var pNew = el('pin-new').value.trim();
-      var pConf = el('pin-new-confirm').value.trim();
-
-      if (cur !== _adminPin) {
-        alert('現在の暗証番号が正しくありません。');
-        return;
-      }
-      if (!pNew || pNew.length < 4) {
-        alert('新しい暗証番号は4桁以上の数字で入力してください。');
-        return;
-      }
-      if (pNew !== pConf) {
-        alert('新しい暗証番号（確認用）が一致しません。');
-        return;
-      }
-
-      _adminPin = pNew;
-      await saveStorageData('porte_training_admin_pin', _adminPin);
-      alert('✅ 管理者暗証番号を変更しました。次回以降はこの暗証番号で解除してください。');
-      el('pin-current').value = '';
-      el('pin-new').value = '';
-      el('pin-new-confirm').value = '';
+      alert('管理者暗証番号（PIN）は廃止しました。管理者はログイン時の役割で判定します。');
     }
 
     // ─── モード切替 ─────────────────────────────────────────
     function switchMode(mode) {
       if (mode === 'admin' && !_isAdminAuthenticated) {
-        openPinModal();
+        alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
         return;
       }
 
@@ -3338,7 +3290,8 @@
 
       await saveStorageData('porte_training_records', _trainingRecords);
 
-      // Porte本体の「研修報告」テーブルにも自動同期（エラー時は無視）
+      // Porte本体の「研修報告」テーブルにも自動同期
+      var _repSyncError = null;
       try {
         if (typeof gas === 'function') {
           var existingReports = await gas('getTrainingReports').catch(function () { return []; });
@@ -3358,9 +3311,10 @@
             await gas('addTrainingReport', repPayload);
           }
         }
-      } catch (e) { }
+      } catch (e) { _repSyncError = e; }
 
-      alert('🎉 合格おめでとうございます！\n得点: ' + score + '点\n受講完了として実地指導記録簿に保存されました。');
+      alert('🎉 合格おめでとうございます！\n得点: ' + score + '点\n受講完了として実地指導記録簿に保存されました。' +
+        (_repSyncError ? '\n※Porte本体への同期に失敗しました: ' + ((_repSyncError && _repSyncError.message) || _repSyncError) : ''));
 
       closeTrainingModal();
       renderStaffGrid();
@@ -6677,6 +6631,7 @@
       await saveStorageData('porte_training_courses', TRAINING_COURSES);
 
       // Porte本体の「研修」テーブルにも自動同期
+      var _trSyncError = null;
       try {
         if (typeof gas === 'function') {
           var allTr = await gas('getTrainings').catch(function () { return []; });
@@ -6697,9 +6652,10 @@
             await gas('addTraining', trPayload);
           }
         }
-      } catch (e) { }
+      } catch (e) { _trSyncError = e; }
 
-      alert('🎉 「' + month + '」の研修カリキュラム「' + title + '」をカレンダーに登録・配信しました！\nスタッフ視聴側および星取表に即座に反映されます。');
+      alert('🎉 「' + month + '」の研修カリキュラム「' + title + '」をカレンダーに登録・配信しました！\nスタッフ視聴側および星取表に即座に反映されます。' +
+        (_trSyncError ? '\n※Porte本体への同期に失敗しました: ' + ((_trSyncError && _trSyncError.message) || _trSyncError) : ''));
 
       _editingCourseId = null;
       _aiGeneratedDraft = null;
@@ -7327,7 +7283,7 @@
             try {
               if (typeof gas === 'function') {
                 var ym = todayStr().slice(0, 7);
-                var reps = await gas('getReports', ym);
+                var reps = await gas('getDaily', ym);
                 var uReps = (reps || []).filter(function (r) { return String(r.userId) === String(uId) && r.content; }).slice(-4);
                 if (uReps.length > 0) {
                   caseContext += '・直近の作業・支援メモ:\n' + uReps.map(function (r) { return '  (' + r.date + ') ' + String(r.content).replace(/\s+/g, ' ').slice(0, 60); }).join('\n') + '\n';
@@ -7465,6 +7421,7 @@
       await saveStorageData('porte_committee_minutes', _committeeMinutes);
 
       // Porte本体の「研修（委員会・事例検討会）」テーブルにも自動同期
+      var _cmSyncError = null;
       try {
         if (typeof gas === 'function') {
           var syncCat = (cat.indexOf('事例検討会') >= 0) ? '事例検討会' : '委員会';
@@ -7478,13 +7435,14 @@
             required: '必須'
           });
         }
-      } catch (e) { }
+      } catch (e) { _cmSyncError = e; }
 
       closeCommitteeModal();
       renderFyCalendar();
       renderCommitteeList();
       renderPublishedCoursesList();
-      alert(isCase ? '💬 事例検討会報告書を保存しました。カレンダーおよび一覧からA4印刷が可能です。' : '🏛️ 委員会議事録を保存しました。実地指導用A4印刷が可能です。');
+      alert((isCase ? '💬 事例検討会報告書を保存しました。カレンダーおよび一覧からA4印刷が可能です。' : '🏛️ 委員会議事録を保存しました。実地指導用A4印刷が可能です。') +
+        (_cmSyncError ? '\n※Porte本体への同期に失敗しました: ' + ((_cmSyncError && _cmSyncError.message) || _cmSyncError) : ''));
     }
 
     function printCommitteeMinutes(id) {

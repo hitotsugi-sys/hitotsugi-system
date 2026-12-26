@@ -92,12 +92,13 @@
     return null;
   }
 
-  function clearSessionAndGoLogin() {
+  async function clearSessionAndGoLogin() {
     var keys = ['porte_session', 'porte_user', 'dagashi_staff'];
     for (var i = 0; i < keys.length; i++) {
       try { sessionStorage.removeItem(keys[i]); } catch (e) {}
       try { localStorage.removeItem(keys[i]); } catch (e) {}
     }
+    try { if (window.HitotsugiAuth) await HitotsugiAuth.signOut(); } catch (e) {}
     location.href = getTopUrl();
   }
 

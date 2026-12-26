@@ -677,6 +677,7 @@
       sb.from('products').select('id,name,name_kana,barcode,price,sell_price').eq('status', 'active')
         .order('name', { ascending: true })
         .then(function (res) {
+          if (res.error) { showToast('商品一覧の取得に失敗しました: ' + res.error.message, 'warn'); return; }
           allProducts = res.data || [];
           barcodeMap = {};
           allProducts.forEach(function (p) {
@@ -724,8 +725,11 @@
 
     function registerBarcode(productId, productName) {
       if (!pendingBarcode) { showToast('先にバーコードを読み取ってください', 'warn'); return; }
-      sb.from('products').update({ barcode: pendingBarcode }).eq('id', productId).then(function (res) {
+      sb.from('products').update({ barcode: pendingBarcode }).eq('id', productId).select().then(function (res) {
         if (res.error) { showToast('登録エラー: ' + res.error.message, 'warn'); return; }
+        if (!res.data || res.data.length === 0) {
+          showToast('権限がないため登録できませんでした（管理者に確認してください）', 'warn'); return;
+        }
         showToast('✅ ' + productName + ' にバーコードを登録しました', 'ok');
         pendingBarcode = null;
         document.getElementById('register-barcode-card').style.display = 'none';
@@ -755,8 +759,9 @@
         cash_amount: cash,
         thanks: !!thanks,
         updated_at: new Date().toISOString()
-      }).eq('id', 1).then(function (res) {
+      }).eq('id', 1).select().then(function (res) {
         if (res.error) showToast('表示更新エラー: ' + res.error.message, 'warn');
+        else if (!res.data || res.data.length === 0) showToast('表示更新エラー: 客側表示の初期データがありません', 'warn');
       });
     }
 
@@ -969,7 +974,9 @@
     });
 
     // ── 会計確定（order_itemsに保存し、タブレットに「ありがとう」表示） ──
+    var _checkoutSending = false;
     function completeCheckout() {
+      if (_checkoutSending) return;
       if (!sentCart.length || !sentCart.some(function (it) { return !it.isDivider && it.qty > 0; })) {
         showToast('リストは空です', 'warn'); return;
       }
@@ -989,7 +996,9 @@
       }
 
       // receivedは現金のみ、売上合計はポイント含む商品合計
+      _checkoutSending = true;
       GAS.saveOrderFromRegi({ orders: orders, received: received, change: change }).then(function () {
+        _checkoutSending = false;
         sb.from('display_state').update({
           cart: sentCart.filter(function (it) { return !it.isDivider && it.qty > 0; }).map(function (it) { return { name: it.name, price: it.price, qty: it.qty }; }),
           received: received,
@@ -1015,6 +1024,7 @@
           }, 3000);
         });
       }).catch(function (e) {
+        _checkoutSending = false;
         showToast('保存エラー: ' + (e.message || e), 'warn');
       });
     }

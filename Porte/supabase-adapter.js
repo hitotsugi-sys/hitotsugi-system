@@ -69,8 +69,11 @@ function _humanizeError(err) {
   }
 
   // 7. 権限・セッションエラー
-  if (msg.indexOf('row-level security') >= 0 || msg.indexOf('permission denied') >= 0 || msg.indexOf('JWT') >= 0) {
-    return '【権限・認証エラー】ログインの有効期限が切れた可能性があります。\n一度ブラウザを再読み込み（リロード）して再度ログインしてください。';
+  if (msg.indexOf('row-level security') >= 0 || msg.indexOf('permission denied') >= 0 || msg.indexOf('42501') >= 0) {
+    return '権限がないため保存できませんでした（この操作は管理者だけができます）。';
+  }
+  if (msg.indexOf('JWT') >= 0 || msg.indexOf('invalid token') >= 0) {
+    return '【認証エラー】ログインの有効期限が切れた可能性があります。\n一度ブラウザを再読み込み（リロード）して再度ログインしてください。';
   }
 
   // 8. 外部キー制約エラー
@@ -305,13 +308,21 @@ function _encodeAttendanceAdj(obj) {
   }
 }
 
+// 更新・削除の影響件数確認。RLSで0件になった場合に成功扱いしない。
+function _assertAffected(data) {
+  if (!data || data.length === 0) {
+    throw new Error('権限がないため保存できませんでした（対象が見つからないか、更新・削除の権限がありません）');
+  }
+  return data;
+}
+
 // 追加（不明カラム自動除去リトライ付き）
 async function _add(table, obj) {
   if (table === '出欠') _encodeAttendanceAdj(obj);
   var safe = await _filterCols(table, obj);
   for (var retry = 0; retry < 10; retry++) {
     var r = await supabase.from(table).insert([safe]).select();
-    if (!r.error) return (r.data && r.data[0]) || obj;
+    if (!r.error) { _assertAffected(r.data); return r.data[0]; }
     if (r.error.message && r.error.message.indexOf('Could not find the') >= 0) {
       var m = r.error.message.match(/find the '([^']+)'/);
       if (m) { console.warn('カラム除去:', table + '.' + m[1]); delete safe[m[1]]; continue; }
@@ -327,7 +338,7 @@ async function _update(table, obj) {
   var id = obj.id; var safe = await _filterCols(table, obj);
   for (var retry = 0; retry < 10; retry++) {
     var r = await supabase.from(table).update(safe).eq('id', id).select();
-    if (!r.error) return (r.data && r.data[0]) || obj;
+    if (!r.error) { _assertAffected(r.data); return r.data[0]; }
     if (r.error.message && r.error.message.indexOf('Could not find the') >= 0) {
       var m = r.error.message.match(/find the '([^']+)'/);
       if (m) { console.warn('カラム除去:', table + '.' + m[1]); delete safe[m[1]]; continue; }
@@ -338,7 +349,12 @@ async function _update(table, obj) {
 }
 
 // 削除
-async function _del(table, id) { var r = await supabase.from(table).delete().eq('id', id); if (r.error) _throwErr(r.error); return true; }
+async function _del(table, id) {
+  var r = await supabase.from(table).delete().eq('id', id).select();
+  if (r.error) _throwErr(r.error);
+  _assertAffected(r.data);
+  return true;
+}
 
 // Upsert（userId+dateで既存チェック＆出欠は重複排除・既存時刻情報非上書き統合）
 async function _upsertByUserDate(table, obj, idPrefix) {
@@ -366,7 +382,9 @@ async function _upsertByUserDate(table, obj, idPrefix) {
         }
       }
       if (r.data.length > 1 || !validId) {
-        await supabase.from(table).delete().eq('userId', obj.userId).eq('date', obj.date).catch(function () { });
+        var _dupDel = await supabase.from(table).delete().eq('userId', obj.userId).eq('date', obj.date).select();
+        if (_dupDel.error) _throwErr(_dupDel.error);
+        _assertAffected(_dupDel.data);
         return _add(table, obj);
       }
     }
@@ -377,8 +395,9 @@ async function _upsertByUserDate(table, obj, idPrefix) {
 
 // 日付+ユーザー指定削除
 async function _delByUserDate(table, userId, date) {
-  var r = await supabase.from(table).delete().eq('userId', userId).eq('date', date);
+  var r = await supabase.from(table).delete().eq('userId', userId).eq('date', date).select();
   if (r.error) _throwErr(r.error);
+  _assertAffected(r.data);
   return true;
 }
 
@@ -398,13 +417,14 @@ async function _updateSetting(key, value) {
   var r = await supabase.from('設定').select('key').eq('key', key).limit(1);
   if (r.error) _throwErr(r.error);
   if (r.data && r.data.length > 0) {
-    var ur = await supabase.from('設定').update({ value: value }).eq('key', key);
+    var ur = await supabase.from('設定').update({ value: value }).eq('key', key).select();
     if (ur.error) _throwErr(ur.error);
+    _assertAffected(ur.data);
   } else {
     var obj = { key: key, value: value };
     for (var retry = 0; retry < 5; retry++) {
-      var r2 = await supabase.from('設定').insert([obj]);
-      if (!r2.error) break;
+      var r2 = await supabase.from('設定').insert([obj]).select();
+      if (!r2.error) { _assertAffected(r2.data); break; }
       if (r2.error.message && r2.error.message.indexOf('Could not find the') >= 0) {
         var m = r2.error.message.match(/find the '([^']+)'/); if (m) { delete obj[m[1]]; continue; }
       }
@@ -499,7 +519,9 @@ async function gas(fn) {
         });
         a1.loginId = 'temp' + String(maxNum + 1).padStart(3, '0');
       }
-      if (!a1.password) a1.password = '0000';
+      // ログイン用PINはAuth側が正。ここで初期PINをコードから入れない
+      // （新規スタッフのログイン用アカウント作成は別途必要）
+      if (!a1.password) delete a1.password;
       return _add('スタッフ', a1);
     case 'updateStaff': return _update('スタッフ', a1);
     case 'deleteStaff': return _del('スタッフ', a1);
@@ -598,7 +620,11 @@ async function gas(fn) {
           if (missingUserIdPlans.data && missingUserIdPlans.data.length > 0) {
             for (var mIdx = 0; mIdx < missingUserIdPlans.data.length; mIdx++) {
               var mPlan = missingUserIdPlans.data[mIdx];
-              await supabase.from('個別支援計画').update({ userId: a1 }).eq('id', mPlan.id);
+              var _repair = await supabase.from('個別支援計画').update({ userId: a1 }).eq('id', mPlan.id).select();
+              if (_repair.error || !_repair.data || _repair.data.length === 0) {
+                console.warn('getSupportPlans auto-repair not applied:', mPlan.id);
+                continue;
+              }
               mPlan.userId = a1;
               if (!pList.some(function (x) { return x.id === mPlan.id; })) {
                 pList.push(mPlan);
@@ -731,26 +757,34 @@ async function gas(fn) {
       for (var di = 0; di < _toDelIds.length; di += 100) {
         (function (chunk) {
           _ops.push((async function () {
-            var dr = await supabase.from('シフト').delete().in('id', chunk);
+            var dr = await supabase.from('シフト').delete().in('id', chunk).select();
             if (dr.error) _throwErr(dr.error);
+            if (!dr.data || dr.data.length !== chunk.length) {
+              throw new Error('権限がないため保存できませんでした（シフト削除 ' + (dr.data ? dr.data.length : 0) + '/' + chunk.length + '件）');
+            }
           })());
         })(_toDelIds.slice(di, di + 100));
       }
       for (var ii = 0; ii < _toIns.length; ii += 100) {
         (function (chunk) {
           _ops.push((async function () {
-            var ir = await supabase.from('シフト').insert(chunk);
+            var ir = await supabase.from('シフト').insert(chunk).select();
             if (ir.error) _throwErr(ir.error);
+            if (!ir.data || ir.data.length !== chunk.length) {
+              throw new Error('権限がないため保存できませんでした（シフト登録 ' + (ir.data ? ir.data.length : 0) + '/' + chunk.length + '件）');
+            }
           })());
         })(_toIns.slice(ii, ii + 100));
       }
       for (var ui = 0; ui < _toUpd.length; ui += 100) {
         (function (chunk) {
           _ops.push((async function () {
-            var ur = await supabase.from('シフト').upsert(chunk, { onConflict: 'id' });
+            var ur = await supabase.from('シフト').upsert(chunk, { onConflict: 'id' }).select();
             if (ur.error) {
               // upsert非対応環境向けフォールバック（並列UPDATE）
               await Promise.all(chunk.map(function (row) { return _update('シフト', row); }));
+            } else if (!ur.data || ur.data.length !== chunk.length) {
+              throw new Error('権限がないため保存できませんでした（シフト更新 ' + (ur.data ? ur.data.length : 0) + '/' + chunk.length + '件）');
             }
           })());
         })(_toUpd.slice(ui, ui + 100));
@@ -771,10 +805,14 @@ async function gas(fn) {
     case 'saveSignatureForDate':
       // a1=userId, a2=date, a3=signatureDataUrl
       var sigR = await supabase.from('出欠').select('id').eq('userId', a1).eq('date', a2);
-      if (sigR.data && sigR.data.length > 0) {
-        for (var sidx = 0; sidx < sigR.data.length; sidx++) {
-          await supabase.from('出欠').update({ signature: a3 }).eq('id', sigR.data[sidx].id);
-        }
+      if (sigR.error) _throwErr(sigR.error);
+      if (!sigR.data || sigR.data.length === 0) {
+        throw new Error('出欠記録が見つからないため、サインを保存できませんでした');
+      }
+      for (var sidx = 0; sidx < sigR.data.length; sidx++) {
+        var _sigU = await supabase.from('出欠').update({ signature: a3 }).eq('id', sigR.data[sidx].id).select();
+        if (_sigU.error) _throwErr(_sigU.error);
+        _assertAffected(_sigU.data);
       }
       return { success: true };
 
@@ -1671,9 +1709,8 @@ async function _saveBmiRecordHelper(obj) {
     list.unshift(obj);
   }
 
-  try {
-    await _updateSetting('bmi_records', JSON.stringify(list));
-  } catch (e) { }
+  // 専用テーブルに書けなかった場合は設定JSONへ。ここも失敗したら成功表示にしない
+  await _updateSetting('bmi_records', JSON.stringify(list));
   try {
     localStorage.setItem('porte_bmi_records', JSON.stringify(list));
   } catch (e) { }
@@ -1682,18 +1719,25 @@ async function _saveBmiRecordHelper(obj) {
 }
 
 async function _deleteBmiRecordHelper(id) {
+  var deletedFromTable = false;
   try {
-    var r = await supabase.from('BMI測定').delete().eq('id', id);
-    if (!r.error) {
-      // 成功
-    }
+    var r = await supabase.from('BMI測定').delete().eq('id', id).select();
+    if (!r.error && r.data && r.data.length > 0) deletedFromTable = true;
   } catch (e) { }
 
   var list = await _getBmiRecordsHelper('');
+  var before = list.length;
   list = list.filter(function (b) { return String(b.id) !== String(id); });
-  try {
+  if (!deletedFromTable && list.length === before) {
+    throw new Error('権限がないため削除できませんでした（対象が見つからないか、削除の権限がありません）');
+  }
+  if (deletedFromTable) {
+    // 専用テーブル側は削除済み。設定JSON側の同期失敗で失敗表示にはしない
+    try { await _updateSetting('bmi_records', JSON.stringify(list)); }
+    catch (e) { console.warn('bmi_records sync after delete:', e); }
+  } else {
     await _updateSetting('bmi_records', JSON.stringify(list));
-  } catch (e) { }
+  }
   try {
     localStorage.setItem('porte_bmi_records', JSON.stringify(list));
   } catch (e) { }

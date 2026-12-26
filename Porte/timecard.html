@@ -183,6 +183,14 @@ async function getTimecardUsers(){
   return{users:result,date:today2,dow:dow2,isTodayClosed:isTodayClosed};
 }
 
+function _mustAffected(res) {
+  if (res && res.error) throw res.error;
+  if (!res || !res.data || res.data.length === 0) {
+    throw new Error('権限がないため保存できませんでした');
+  }
+  return res;
+}
+
 // --- スタッフモード ---
 async function getStaffTimecard(){
   var today2=_today();var dow2=_dow();
@@ -224,12 +232,12 @@ async function staffClockIn(staffId){
   var planned=(rShift.data&&rShift.data.length>0&&rShift.data[0].pattern&&rShift.data[0].pattern!=='休')?rShift.data[0].pattern:'日勤';
   var shift=(existing&&existing.shift)?existing.shift:planned;
   if(existing){
-    await sb.from('スタッフ出欠').update({startTime:now,shift:shift}).eq('id',existing.id);
+    _mustAffected(await sb.from('スタッフ出欠').update({startTime:now,shift:shift}).eq('id',existing.id).select());
   }else{
     var rec={id:_genId('sa'),staffId:staffId,date:today2,startTime:now,endTime:null,shift:shift};
     for(var retry=0;retry<10;retry++){
-      var ir=await sb.from('スタッフ出欠').insert([rec]);
-      if(!ir.error)break;
+      var ir=await sb.from('スタッフ出欠').insert([rec]).select();
+      if(!ir.error){_mustAffected(ir);break;}
       if(ir.error.message&&ir.error.message.indexOf('Could not find the')>=0){
         var m=ir.error.message.match(/find the '([^']+)'/);if(m){delete rec[m[1]];continue;}
       }
@@ -243,7 +251,7 @@ async function staffClockOut(staffId){
   var today2=_today();var now=_now();
   var r=await sb.from('スタッフ出欠').select('id').eq('staffId',staffId).eq('date',today2).limit(1);
   if(!r.data||r.data.length===0)throw new Error('出勤記録がありません');
-  await sb.from('スタッフ出欠').update({endTime:now}).eq('id',r.data[0].id);
+  _mustAffected(await sb.from('スタッフ出欠').update({endTime:now}).eq('id',r.data[0].id).select());
   return{success:true,time:now};
 }
 
@@ -258,7 +266,7 @@ async function clockIn(userId,signatureDataUrl){
   var r3=await sb.from('作業種別').select('id').limit(1);
   var defaultWt=(r3.data&&r3.data.length>0)?r3.data[0].id:'';
   if(existing){
-    await sb.from('出欠').update({startTime:now,status:'出席',signature:signatureDataUrl||null}).eq('userId',userId).eq('date',today2);
+    _mustAffected(await sb.from('出欠').update({startTime:now,status:'出席',signature:signatureDataUrl||null}).eq('userId',userId).eq('date',today2).select());
   }else{
     var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(user, today2) : user;
     var rec={id:_genId('a'),userId:userId,date:today2,status:'出席',startTime:now,endTime:null,
@@ -267,8 +275,8 @@ async function clockIn(userId,signatureDataUrl){
     var safe={};var cols=Object.keys(rec);
     for(var i=0;i<cols.length;i++){var v=rec[cols[i]];safe[cols[i]]=v===''?null:v;}
     for(var retry=0;retry<10;retry++){
-      var ir=await sb.from('出欠').insert([safe]);
-      if(!ir.error)break;
+      var ir=await sb.from('出欠').insert([safe]).select();
+      if(!ir.error){_mustAffected(ir);break;}
       if(ir.error.message&&ir.error.message.indexOf('Could not find the')>=0){
         var m=ir.error.message.match(/find the '([^']+)'/);if(m){delete safe[m[1]];continue;}
       }
@@ -282,9 +290,9 @@ async function clockOut(userId){
   var r=await sb.from('出欠').select('*').eq('userId',userId).eq('date',today2);
   if(!r.data||r.data.length===0){
     // If missing attendance row, create one with clock-out time
-    await sb.from('出欠').insert([{id:_genId('a'),userId:userId,date:today2,status:'出席',startTime:'10:00',endTime:now}]);
+    _mustAffected(await sb.from('出欠').insert([{id:_genId('a'),userId:userId,date:today2,status:'出席',startTime:'10:00',endTime:now}]).select());
   }else{
-    await sb.from('出欠').update({endTime:now,status:'出席'}).eq('userId',userId).eq('date',today2);
+    _mustAffected(await sb.from('出欠').update({endTime:now,status:'出席'}).eq('userId',userId).eq('date',today2).select());
   }
   return{success:true,time:now};
 }

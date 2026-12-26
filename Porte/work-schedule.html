@@ -936,21 +936,35 @@
       try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
     }
 
-    async function syncScheduleDayToSupabase(dateStr, isDelete) {
+    var _scheduleSyncWarnedAt = 0;
+    async function syncScheduleDayToSupabase(dateStr, isDelete, quiet) {
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
-        if (!sb || !dateStr) return;
+        if (!sb || !dateStr) throw new Error('接続を確認してください');
+        var res;
         if (isDelete) {
-          await sb.from('作業スケジュール').delete().eq('date', dateStr);
+          res = await sb.from('作業スケジュール').delete().eq('date', dateStr).select();
+          // 削除は対象が無い場合もあるため0件は許すが、エラーは失敗にする
+          if (res.error) throw res.error;
         } else {
-          await sb.from('作業スケジュール').upsert({
+          res = await sb.from('作業スケジュール').upsert({
             date: dateStr,
             slots: SAVED_SCHEDULES[dateStr] || {},
             updated_at: new Date().toISOString()
-          }, { onConflict: 'date' });
+          }, { onConflict: 'date' }).select();
+          if (res.error) throw res.error;
+          if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
         }
+        return true;
       } catch (e) {
         console.warn('syncScheduleDayToSupabase:', e);
+        if (!quiet && Date.now() - _scheduleSyncWarnedAt > 15000) {
+          _scheduleSyncWarnedAt = Date.now();
+          if (typeof showToast === 'function') {
+            showToast('⚠️ スケジュールを共有保存できませんでした（この端末内にだけ残っています）');
+          }
+        }
+        return false;
       }
     }
 
@@ -973,7 +987,7 @@
         for (var i = 0; i < localKeys.length; i++) {
           var k = localKeys[i];
           if (!sbDates[k] && SAVED_SCHEDULES[k] && Object.keys(SAVED_SCHEDULES[k]).length > 0) {
-            await syncScheduleDayToSupabase(k, false);
+            await syncScheduleDayToSupabase(k, false, true);
           }
         }
         saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);

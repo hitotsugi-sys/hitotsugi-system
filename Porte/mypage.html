@@ -365,12 +365,21 @@ async function safeQuery(promise){
   catch(e){ return []; }
 }
 
+// 更新・削除・登録の影響件数確認（0件は権限不足として失敗にする）
+function mustAffected(res){
+  if(res && res.error) throw res.error;
+  if(!res || !res.data || res.data.length === 0){
+    throw new Error('権限がないため保存できませんでした');
+  }
+  return res;
+}
+
 // 不明カラム自動除外付き安全insert
 async function safeInsert(table, obj){
   var safe = Object.assign({}, obj);
   for(var retry = 0; retry < 10; retry++){
     var r = await SB.from(table).insert([safe]).select();
-    if(!r.error) return r;
+    if(!r.error){ mustAffected(r); return r; }
     if(r.error.message && r.error.message.indexOf('Could not find the') >= 0){
       var m = r.error.message.match(/find the '([^']+)'/);
       if(m){
@@ -468,8 +477,8 @@ el('btn-login').onclick = async function(){
 
 el('inp-pw').onkeydown=function(e){if(e.key==='Enter')el('btn-login').onclick();};
 
-el('btn-logout').onclick=function(){
-  try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
+el('btn-logout').onclick=async function(){
+  try { if (window.HitotsugiAuth) await HitotsugiAuth.signOut(); } catch (e) {}
   clearPorteSession();
   ME=null;
   showMpCardView();
@@ -678,8 +687,8 @@ async function saveNewPassword(){
   try {
     var _au = await SB.auth.updateUser({ password: 'hitotsugi-' + newPw });
     if (_au.error) throw _au.error;
-    /* スタッフ表側も合わせる（権限で書けない場合はAuth側を正とする） */
-    try { await SB.from('スタッフ').update({ password: newPw }).eq('id', ME.id); } catch (e) {}
+    /* ログイン用PINはAuth側が正。スタッフ表のpassword列には書かない
+       （列とAuthがずれると旧PINが通る経路が残るため） */
     savePorteSession(ME);
 
     alert('✅ 暗証番号（パスワード）を変更しました！');
@@ -868,15 +877,15 @@ async function clockIn(){
   var t=nowTime(), td=today();
   try{
     if(TC_REC){
-      await SB.from('スタッフ出欠').update({startTime:t}).eq('id',TC_REC.id);
+      mustAffected(await SB.from('スタッフ出欠').update({startTime:t}).eq('id',TC_REC.id).select());
       TC_REC.startTime=t;
     }else{
       var id='sa'+Date.now();
-      await SB.from('スタッフ出欠').insert({id:id,staffId:ME.id,date:td,startTime:t});
+      mustAffected(await SB.from('スタッフ出欠').insert({id:id,staffId:ME.id,date:td,startTime:t}).select());
       TC_REC={id:id,staffId:ME.id,date:td,startTime:t,endTime:null};
     }
     renderTC();
-  }catch(e){alert('エラー: '+e.message);}
+  }catch(e){alert('打刻できませんでした: '+(e.message||e)); if(btn)btn.disabled=false;}
 }
 
 async function clockOut(){
@@ -886,9 +895,9 @@ async function clockOut(){
 
   var t=nowTime();
   try{
-    await SB.from('スタッフ出欠').update({endTime:t}).eq('id',TC_REC.id);
+    mustAffected(await SB.from('スタッフ出欠').update({endTime:t}).eq('id',TC_REC.id).select());
     TC_REC.endTime=t; renderTC();
-  }catch(e){alert('エラー: '+e.message);}
+  }catch(e){alert('打刻できませんでした: '+(e.message||e)); if(btn)btn.disabled=false;}
 }
 
 // ─── シフト ──────────────────────────
@@ -1042,7 +1051,7 @@ function renderPLRList(){
 async function cancelPLR(id){
   if(!confirm('申請を取り消しますか？'))return;
   try{
-    await SB.from('有給申請').delete().eq('id',id);
+    mustAffected(await SB.from('有給申請').delete().eq('id',id).select());
     PLR_LIST=await safeQuery(SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}));
     renderPLRList();
   }catch(e){alert('失敗: '+e.message);}
@@ -1456,20 +1465,20 @@ async function approveAdminReq(source, id){
     if(source==='paid_request'){
       var req = ADMIN_PAID_REQS.find(function(x){return x.id===id;});
       if(!req) return;
-      await SB.from('有給申請').update({status:'approved', comment:comment}).eq('id',id);
+      mustAffected(await SB.from('有給申請').update({status:'approved', comment:comment}).eq('id',id).select());
       var days = req.type==='有給'?1:0.5;
       await safeInsert('有給取得記録',{id:'pl'+Date.now(), staffId:req.staffId, date:req.date, days:days, reason:req.reason||'有給申請承認'});
       var shiftPat = req.type==='有給'?'有給':req.type==='午前半休'?'有給（午前半休）':'有給（午後半休）';
       var sEx = await SB.from('シフト').select('id').eq('staffId',req.staffId).eq('date',req.date).limit(1);
       if(sEx.data && sEx.data.length>0){
-        await SB.from('シフト').update({pattern:shiftPat}).eq('id',sEx.data[0].id);
+        mustAffected(await SB.from('シフト').update({pattern:shiftPat}).eq('id',sEx.data[0].id).select());
       }else{
         await safeInsert('シフト',{id:'sh'+Date.now(), staffId:req.staffId, date:req.date, pattern:shiftPat});
       }
     }else{
       var req2 = ADMIN_SHIFT_REQS.find(function(x){return x.id===id;});
       if(!req2) return;
-      await SB.from('変更申請').update({status:'approved', comment:comment}).eq('id',id);
+      mustAffected(await SB.from('変更申請').update({status:'approved', comment:comment}).eq('id',id).select());
       if(req2.type==='shift'){
         var reqPattern='';
         try{
@@ -1479,7 +1488,7 @@ async function approveAdminReq(source, id){
         if(reqPattern){
           var sEx2 = await SB.from('シフト').select('id').eq('staffId',req2.staffId).eq('date',req2.date).limit(1);
           if(sEx2.data && sEx2.data.length>0){
-            await SB.from('シフト').update({pattern:reqPattern}).eq('id',sEx2.data[0].id);
+            mustAffected(await SB.from('シフト').update({pattern:reqPattern}).eq('id',sEx2.data[0].id).select());
           }else{
             await safeInsert('シフト',{id:'sh'+Date.now(), staffId:req2.staffId, date:req2.date, pattern:reqPattern});
           }
@@ -1496,7 +1505,7 @@ async function approveAdminReq(source, id){
         if(saEx.data && saEx.data.length>0){
           var upd = { endTime: et, breakMin: brk };
           if(st) upd.startTime = st;
-          await SB.from('スタッフ出欠').update(upd).eq('id',saEx.data[0].id);
+          mustAffected(await SB.from('スタッフ出欠').update(upd).eq('id',saEx.data[0].id).select());
         }else{
           await safeInsert('スタッフ出欠',{
             id: 'sa'+Date.now(),
@@ -1524,9 +1533,9 @@ async function rejectAdminReq(source, id){
   var comment = prompt('却下理由・コメント（任意）:') || '';
   try{
     if(source==='paid_request'){
-      await SB.from('有給申請').update({status:'rejected', comment:comment}).eq('id',id);
+      mustAffected(await SB.from('有給申請').update({status:'rejected', comment:comment}).eq('id',id).select());
     }else{
-      await SB.from('変更申請').update({status:'rejected', comment:comment}).eq('id',id);
+      mustAffected(await SB.from('変更申請').update({status:'rejected', comment:comment}).eq('id',id).select());
     }
     alert('❌ 却下しました');
     await loadAdminReqs();

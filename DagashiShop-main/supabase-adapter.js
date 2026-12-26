@@ -27,18 +27,62 @@ function sbFetch(path, opts) {
   }).then(function(r) {
     if (r.status === 204) return null;
     return r.json().then(function(d) {
-      if (!r.ok) throw new Error(JSON.stringify(d));
+      if (!r.ok) throw new Error(sbErrorMessage(d));
       return d;
+    }, function() {
+      if (!r.ok) throw new Error('通信エラー（HTTP ' + r.status + '）');
+      return null;
     });
   });
 }
 
-function sbGet(table, query)   { return sbFetch(table + (query ? '?' + query : '')); }
-function sbPost(table, body)   { return sbFetch(table, { method:'POST', body:JSON.stringify(body) }); }
-function sbPatch(table, query, body) {
-  return sbFetch(table + '?' + query, { method:'PATCH', body:JSON.stringify(body), prefer:'return=representation' });
+// RLS・権限エラーを「ログイン期限切れ」と誤誘導しないための文言変換
+function sbErrorMessage(d) {
+  var msg = (d && (d.message || d.hint || d.details)) || '';
+  var code = (d && d.code) || '';
+  if (code === '42501' || /row-level security|permission denied/i.test(msg)) {
+    return '権限がないため保存できませんでした（この操作は管理者だけができます）';
+  }
+  if (/JWT|invalid token|token.*expired/i.test(msg)) {
+    return 'ログインの有効期限が切れています。再度ログインしてください';
+  }
+  if (msg) return code ? msg + '（' + code + '）' : msg;
+  return JSON.stringify(d);
 }
-function sbDelete(table, query){ return sbFetch(table + '?' + query, { method:'DELETE', prefer:'' }); }
+
+// 更新・削除・登録の影響件数確認。RLSで0件になった場合に成功扱いしない。
+function sbAssertAffected(rows) {
+  if (Array.isArray(rows) && rows.length === 0) {
+    throw new Error('権限がないため保存できませんでした（対象が見つからないか、更新・削除の権限がありません）');
+  }
+  return rows;
+}
+
+function sbGet(table, query)   { return sbFetch(table + (query ? '?' + query : '')); }
+function sbPost(table, body)   {
+  return sbFetch(table, { method:'POST', body:JSON.stringify(body) }).then(function(rows) {
+    var sent = Array.isArray(body) ? body.length : 1;
+    if (sent > 0) sbAssertAffected(rows);
+    return rows;
+  });
+}
+// opts.allowZero=true のときだけ0件を許す（関連データ削除など、無いのが正常な場合）
+function sbPatch(table, query, body, opts) {
+  return sbFetch(table + '?' + query, { method:'PATCH', body:JSON.stringify(body), prefer:'return=representation' })
+    .then(function(rows) { return (opts && opts.allowZero) ? rows : sbAssertAffected(rows); });
+}
+function sbDelete(table, query, opts) {
+  return sbFetch(table + '?' + query, { method:'DELETE', prefer:'return=representation' })
+    .then(function(rows) { return (opts && opts.allowZero) ? rows : sbAssertAffected(rows); });
+}
+// settings の upsert（merge-duplicates）。0件なら権限不足として失敗にする
+function sbUpsertSetting(key, value) {
+  return sbFetch('settings', {
+    method: 'POST',
+    body: JSON.stringify({ key: key, value: value }),
+    prefer: 'resolution=merge-duplicates,return=representation'
+  }).then(sbAssertAffected);
+}
 
 // ── JST日付ユーティリティ ─────────────────────────────
 
@@ -52,6 +96,33 @@ function nowJST() {
   var d = new Date();
   var jst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
   return jst.toISOString().replace('Z', '+09:00');
+}
+
+// レジ保存分の日時をISO（JST壁時計＋09:00）に統一する。
+// 旧形式 'YYYY/MM/DD HH:mm:ss'（送信キューに残っている分）もここで変換する。
+function normalizeRegiTimestamp(ts) {
+  if (!ts) return nowJST();
+  var str = String(ts).trim();
+  var m = str.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (m) {
+    var pad = function(n) { return String(n).padStart(2, '0'); };
+    return m[1] + '-' + pad(m[2]) + '-' + pad(m[3]) + 'T' + pad(m[4]) + ':' + m[5] + ':' + (m[6] || '00') + '+09:00';
+  }
+  if (/^\d{4}-\d{2}-\d{2}T/.test(str)) return str;
+  var d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    var jst = new Date(d.getTime() + 9 * 60 * 60 * 1000);
+    return jst.toISOString().replace('Z', '+09:00');
+  }
+  return nowJST();
+}
+
+// 既存行の読み取り互換: ISO形式（YYYY-MM-DD...）と旧形式（YYYY/MM/DD...）の両方を拾う
+function orderItemsDateQuery(dateStr, select) {
+  var d = String(dateStr).replace(/\//g, '-');
+  var slash = d.replace(/-/g, '/');
+  var orCond = '(ts.like.' + d + '*,ts.like.' + slash + '*)';
+  return 'select=' + select + '&or=' + encodeURIComponent(orCond) + '&order=id.asc&limit=10000';
 }
 
 // ── run1 / run2 互換 ──────────────────────────────────
@@ -136,7 +207,8 @@ var GAS = {};
 
 // ─ testConnection ─
 GAS.testConnection = function() {
-  return Promise.resolve({ ok: true, message: 'Supabase接続OK' });
+  return sbGet('products', 'select=id&limit=1')
+    .then(function() { return { ok: true, message: 'Supabase接続OK' }; });
 };
 
 // ─ getAllData ─
@@ -225,6 +297,8 @@ GAS.updateProduct = function(p) {
   if (p.buy_qty   !== undefined) body.buy_qty    = Number(p.buy_qty);
   if (p.memo      !== undefined) body.memo       = p.memo;
   if (p.status    !== undefined) body.status     = p.status;
+  if (p.img_url   !== undefined) body.img_url    = p.img_url || null;
+  if (p.img       !== undefined) body.img        = p.img || null;
   return sbPatch('products', 'id=eq.' + p.id, body)
     .then(function() { return { ok: true }; });
 };
@@ -467,11 +541,8 @@ GAS.saveSupplierColor = function(supplierIdOrName, colorHex) {
     } else {
       delete map[String(supplierIdOrName)];
     }
-    return sbFetch('settings', {
-      method: 'POST',
-      body: JSON.stringify({ key: 'supplierColors', value: JSON.stringify(map) }),
-      prefer: 'resolution=merge-duplicates,return=representation'
-    }).then(function() { return map; });
+    return sbUpsertSetting('supplierColors', JSON.stringify(map))
+      .then(function() { return map; });
   });
 };
 
@@ -501,8 +572,10 @@ GAS.addSupplier = function(s) {
     .then(function(res) {
       var r = Array.isArray(res)?res[0]:res;
       if (s.color) {
-        GAS.saveSupplierColor(r.id, s.color);
-        if (s.name) GAS.saveSupplierColor(s.name, s.color);
+        var colorSaves = [GAS.saveSupplierColor(r.id, s.color)];
+        if (s.name) colorSaves.push(GAS.saveSupplierColor(s.name, s.color));
+        return Promise.all(colorSaves).then(function() { return { ok:true, id:r.id }; })
+          .catch(function(e) { throw new Error('仕入れ先は登録しましたが、色の保存に失敗しました: ' + (e.message || e)); });
       }
       return { ok:true, id:r.id };
     });
@@ -513,8 +586,10 @@ GAS.updateSupplier = function(s) {
   return sbPatch('suppliers', 'id=eq.' + s.id, { name:s.name, fax:s.fax, tel:s.tel, address:s.address, memo:s.memo })
     .then(function() {
       if (s.color !== undefined) {
-        GAS.saveSupplierColor(s.id, s.color);
-        if (s.name) GAS.saveSupplierColor(s.name, s.color);
+        var colorSaves = [GAS.saveSupplierColor(s.id, s.color)];
+        if (s.name) colorSaves.push(GAS.saveSupplierColor(s.name, s.color));
+        return Promise.all(colorSaves).then(function() { return { ok:true }; })
+          .catch(function(e) { throw new Error('仕入れ先は更新しましたが、色の保存に失敗しました: ' + (e.message || e)); });
       }
       return { ok:true };
     });
@@ -649,9 +724,9 @@ GAS.receiveOrderItem = function(arg) {
     });
 };
 
-// ─ sendFaxEmail（後回し：ダミー返却） ─
+// ─ sendFaxEmail（未対応。送信していないことを失敗として返す） ─
 GAS.sendFaxEmail = function(data) {
-  return Promise.resolve({ error: 'FAX送信はEdge Function移行後に対応予定です' });
+  return Promise.reject(new Error('FAX直接送信は未対応です。送信されていません。印刷してFAXしてください'));
 };
 
 // ─ getSettings ─
@@ -673,12 +748,12 @@ GAS.saveSettings = function(customButtonsJson, customDiscountsJson, customCatego
   var btnStr      = typeof customButtonsJson   === 'string' ? customButtonsJson   : JSON.stringify(customButtonsJson);
   var discountStr = typeof customDiscountsJson  === 'string' ? customDiscountsJson  : JSON.stringify(customDiscountsJson);
   var promises = [
-    sbFetch('settings', { method:'POST', body:JSON.stringify({ key:'customButtons',   value:btnStr      }), prefer:'resolution=merge-duplicates,return=representation' }),
-    sbFetch('settings', { method:'POST', body:JSON.stringify({ key:'customDiscounts', value:discountStr }), prefer:'resolution=merge-duplicates,return=representation' })
+    sbUpsertSetting('customButtons', btnStr),
+    sbUpsertSetting('customDiscounts', discountStr)
   ];
   if (customCategoriesJson !== undefined && customCategoriesJson !== null) {
     var catStr = typeof customCategoriesJson === 'string' ? customCategoriesJson : JSON.stringify(customCategoriesJson);
-    promises.push(sbFetch('settings', { method:'POST', body:JSON.stringify({ key:'customCategories', value:catStr }), prefer:'resolution=merge-duplicates,return=representation' }));
+    promises.push(sbUpsertSetting('customCategories', catStr));
   }
   return Promise.all(promises).then(function() { return 'OK'; });
 };
@@ -686,13 +761,13 @@ GAS.saveSettings = function(customButtonsJson, customDiscountsJson, customCatego
 // ─ saveCategories ─
 GAS.saveCategories = function(customCategoriesJson) {
   var catStr = typeof customCategoriesJson === 'string' ? customCategoriesJson : JSON.stringify(customCategoriesJson);
-  return sbFetch('settings', { method:'POST', body:JSON.stringify({ key:'customCategories', value:catStr }), prefer:'resolution=merge-duplicates,return=representation' })
+  return sbUpsertSetting('customCategories', catStr)
     .then(function() { return 'OK'; });
 };
 
 // ─ saveRegiDefaults ─
 GAS.saveRegiDefaults = function(jsonStr) {
-  return sbFetch('settings', { method:'POST', body:JSON.stringify({ key:'regiDefaults', value:jsonStr }), prefer:'resolution=merge-duplicates,return=representation' })
+  return sbUpsertSetting('regiDefaults', jsonStr)
     .then(function() { return 'OK'; });
 };
 
@@ -733,11 +808,7 @@ GAS.getMakers = function() {
 // ─ saveMakers ─
 GAS.saveMakers = function(makersArray) {
   var str = typeof makersArray === 'string' ? makersArray : JSON.stringify(makersArray);
-  return sbFetch('settings', {
-    method: 'POST',
-    body: JSON.stringify({ key: 'makers', value: str }),
-    prefer: 'resolution=merge-duplicates,return=representation'
-  }).then(function() { return { ok: true }; });
+  return sbUpsertSetting('makers', str).then(function() { return { ok: true }; });
 };
 
 // ─ getShoppingList ─
@@ -756,11 +827,7 @@ GAS.getShoppingList = function() {
 // ─ saveShoppingList ─
 GAS.saveShoppingList = function(list) {
   var str = typeof list === 'string' ? list : JSON.stringify(Array.isArray(list) ? list : []);
-  return sbFetch('settings', {
-    method: 'POST',
-    body: JSON.stringify({ key: 'shoppingList', value: str }),
-    prefer: 'resolution=merge-duplicates,return=representation'
-  }).then(function() { return { ok: true }; });
+  return sbUpsertSetting('shoppingList', str).then(function() { return { ok: true }; });
 };
 
 // ─ getProductsForBarcode ─
@@ -778,10 +845,8 @@ GAS.updateProductBarcode = function(productId, barcode) {
 // ─ getTodaySalesData ─
 GAS.getTodaySalesData = function() {
   var today = todayJST();
-  var gte = today + 'T00:00:00+00:00';
-  var lte = today + 'T23:59:59+00:00';
   return sbGet('order_items',
-    'select=order_code,label,qty,subtotal,status&ts=gte.' + encodeURIComponent(gte) + '&ts=lte.' + encodeURIComponent(lte) + '&limit=10000'
+    orderItemsDateQuery(today, 'order_code,label,qty,subtotal,status')
   ).then(function(rows) {
     var orderIds = {};
     var itemMap  = {};
@@ -807,7 +872,7 @@ GAS.saveOrderFromRegi = function(jsonStr) {
   var payload = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
   var jst     = new Date(new Date().getTime() + 9*60*60*1000);
   var orderCode = jst.toISOString().replace(/[-:T]/g,'').slice(0,14) + '_' + Math.floor(Math.random()*1000);
-  var ts        = payload.timestamp || nowJST();
+  var ts        = normalizeRegiTimestamp(payload.timestamp);
   var deposit   = payload.received  || 0;
   var change    = payload.change    || 0;
   var items     = [
@@ -899,21 +964,17 @@ GAS.saveClosingData = function(payload) {
 // ─ getLatestOrderDate ─
 GAS.getLatestOrderDate = function() {
   return sbGet('order_items', 'select=ts&order=id.desc&limit=1').then(function(rows) {
-    if (!rows || !rows.length) return null;
-    // tsはJST時刻が+00:00タグで保存 → 先頭10文字がYYYY-MM-DD
-    return rows[0].ts.substring(0, 10);
+    if (!rows || !rows.length || !rows[0].ts) return null;
+    // ts先頭10文字が日付（旧形式 YYYY/MM/DD も YYYY-MM-DD に寄せる）
+    return String(rows[0].ts).substring(0, 10).replace(/\//g, '-');
   });
 };
 
 // ─ getDetailByDate ─
 GAS.getDetailByDate = function(searchDate) {
   var d = searchDate.replace(/\//g, '-');
-  // tsはJST時刻が+00:00タグで保存されているため、日付部分の前方一致でフィルタ
-  var gte = d + 'T00:00:00+00:00';
-  var lte = d + 'T23:59:59+00:00';
-  return sbGet('order_items',
-    'select=*&ts=gte.' + encodeURIComponent(gte) + '&ts=lte.' + encodeURIComponent(lte) + '&order=id.asc&limit=10000'
-  ).then(function(rows) {
+  // tsはISO（JST壁時計）と旧形式（YYYY/MM/DD ...）が混在するため両方を前方一致で拾う
+  return sbGet('order_items', orderItemsDateQuery(d, '*')).then(function(rows) {
     return (rows || []).map(function(r) {
       return [r.order_code, r.ts, r.label, r.price, r.qty, r.subtotal, r.deposit, r.change, r.status, r.id];
     });
@@ -937,7 +998,7 @@ GAS.updateDetailRow = function(rowNumber, values) {
   // values = [orderId, ts, label, price, qty, subtotal, deposit, change, status]
   return sbPatch('order_items', 'id=eq.' + rowNumber, {
     order_code: values[0],
-    ts:         values[1],
+    ts:         normalizeRegiTimestamp(values[1]),
     label:      values[2],
     price:      values[3],
     qty:        values[4],
@@ -1121,12 +1182,13 @@ GAS.deleteProductSupplier = function(id) {
 
 // ─ deleteProduct ─
 GAS.deleteProduct = function(productId) {
-  return sbDelete('restock', 'product_id=eq.' + productId).catch(function() {})
+  // 関連データは無い場合もあるため0件は許すが、権限エラー等は握りつぶさない
+  return sbDelete('restock', 'product_id=eq.' + productId, { allowZero: true })
     .then(function() {
-      return sbDelete('product_suppliers', 'product_id=eq.' + productId).catch(function() {});
+      return sbDelete('product_suppliers', 'product_id=eq.' + productId, { allowZero: true });
     })
     .then(function() {
-      return sbDelete('purchase_orders', 'product_id=eq.' + productId).catch(function() {});
+      return sbDelete('purchase_orders', 'product_id=eq.' + productId, { allowZero: true });
     })
     .then(function() {
       return sbDelete('products', 'id=eq.' + productId);

@@ -1281,7 +1281,7 @@
         </div>
       </div>
       <div class="nav-links">
-        <a href="index.html" class="nav-btn">🏠 TOP</a>
+        <a href="../index.html" class="nav-btn">🏠 TOP</a>
       </div>
     </header>
 
@@ -2282,7 +2282,7 @@
         if (document.referrer || history.length > 2) {
           history.back();
         } else {
-          location.href = 'index.html';
+          location.href = '../index.html';
         }
       });
     }
@@ -3151,11 +3151,19 @@
       var btn = document.getElementById('btn-wipeout-stock');
       if (btn) { btn.disabled = true; btn.textContent = 'クリア中...'; }
 
+      var expectedProducts = ALL_PRODUCTS.length;
+      var expectedRestock = ALL_RESTOCK.filter(function (r) { return r.status !== 'consumed'; }).length;
       Promise.all([
-        sbPatch('products', 'id=gt.0', { stock: 0 }),
-        sbPatch('restock', 'status=neq.consumed', { status: 'consumed' })
+        sbPatch('products', 'id=gt.0', { stock: 0 }, { allowZero: true }),
+        sbPatch('restock', 'status=neq.consumed', { status: 'consumed' }, { allowZero: true })
       ])
-        .then(function () {
+        .then(function (results) {
+          var doneProducts = Array.isArray(results[0]) ? results[0].length : 0;
+          var doneRestock = Array.isArray(results[1]) ? results[1].length : 0;
+          if (doneProducts < expectedProducts || doneRestock < expectedRestock) {
+            throw new Error('権限がないため完了できませんでした（在庫0化 ' + doneProducts + '/' + expectedProducts +
+              '件、ロット完売化 ' + doneRestock + '/' + expectedRestock + '件）。管理者で実行してください');
+          }
           ALL_PRODUCTS.forEach(function (p) { p.stock = 0; });
           ALL_RESTOCK.forEach(function (r) { r.status = 'consumed'; });
           renderStats();
@@ -3180,11 +3188,19 @@
       var btn = document.getElementById('btn-purge-restock');
       if (btn) { btn.disabled = true; btn.textContent = '消去中...'; }
 
+      var expectedRestockAll = ALL_RESTOCK.length;
+      var expectedProductsAll = ALL_PRODUCTS.length;
       Promise.all([
-        sbDelete('restock', 'id=gt.0'),
-        sbPatch('products', 'id=gt.0', { stock: 0 })
+        sbDelete('restock', 'id=gt.0', { allowZero: true }),
+        sbPatch('products', 'id=gt.0', { stock: 0 }, { allowZero: true })
       ])
-        .then(function () {
+        .then(function (results) {
+          var deletedRestock = Array.isArray(results[0]) ? results[0].length : 0;
+          var zeroedProducts = Array.isArray(results[1]) ? results[1].length : 0;
+          if (deletedRestock < expectedRestockAll || zeroedProducts < expectedProductsAll) {
+            throw new Error('権限がないため完了できませんでした（ロット削除 ' + deletedRestock + '/' + expectedRestockAll +
+              '件、在庫0化 ' + zeroedProducts + '/' + expectedProductsAll + '件）。管理者で実行してください');
+          }
           ALL_RESTOCK = [];
           ALL_PRODUCTS.forEach(function (p) { p.stock = 0; });
           renderStats();
@@ -6241,9 +6257,12 @@
       var faxHtml = document.getElementById('printableFaxArea').innerHTML;
       GAS.sendFaxEmail({ faxNumber: sup.fax, html: faxHtml })
         .then(function (res) {
+          if (res && res.error) throw new Error(res.error);
           showAlertModal('FAX送信を実行しました！');
         })
-        .catch(function (err) { showAlertModal('送信エラー: ' + err.message); });
+        .catch(function (err) {
+          showAlertModal('FAXは送信されていません: ' + (err.message || err) + '\n印刷してFAXしてください。');
+        });
     }
 
     // ================= CUSTOM CONFIRM / ALERT MODAL =================
@@ -6570,13 +6589,12 @@
       var targetId = imgPid;
       var deletePromise;
       if (typeof sbDelete === 'function') {
-        deletePromise = sbDelete('restock', 'product_id=eq.' + targetId)
-          .catch(function () { })
+        deletePromise = sbDelete('restock', 'product_id=eq.' + targetId, { allowZero: true })
           .then(function () {
-            return sbDelete('product_suppliers', 'product_id=eq.' + targetId).catch(function () { });
+            return sbDelete('product_suppliers', 'product_id=eq.' + targetId, { allowZero: true });
           })
           .then(function () {
-            return sbDelete('purchase_orders', 'product_id=eq.' + targetId).catch(function () { });
+            return sbDelete('purchase_orders', 'product_id=eq.' + targetId, { allowZero: true });
           })
           .then(function () {
             return sbDelete('products', 'id=eq.' + targetId);

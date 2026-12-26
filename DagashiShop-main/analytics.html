@@ -60,7 +60,7 @@
 
 <!-- ヘッダー -->
 <header class="bg-slate-800 text-white px-5 py-3 flex items-center gap-4 sticky top-0 z-50">
-  <a href="index.html" class="text-slate-400 hover:text-white transition material-icons text-lg">arrow_back</a>
+  <a href="../index.html" class="text-slate-400 hover:text-white transition material-icons text-lg">arrow_back</a>
   <div class="text-base font-bold">📊 売上分析</div>
   <div class="ml-auto flex items-center gap-3">
     <select id="period-type" onchange="onPeriodChange()" class="text-slate-800 bg-white">
@@ -297,27 +297,40 @@ function getDateRange() {
   return { from: from, to: to };
 }
 
+async function fetchJsonRows(url, headers, label) {
+  var res = await fetch(url, { headers: headers });
+  if (!res.ok) throw new Error(label + 'の取得に失敗しました');
+  var rows = await res.json().catch(function() { return null; });
+  if (!Array.isArray(rows)) throw new Error(label + 'の取得に失敗しました');
+  return rows;
+}
+
 async function fetchAll(from, to) {
   var headers = { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON };
   var [dr, ir, sr] = await Promise.all([
-    fetch(SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + from + '&date=lte.' + to + '&select=date,sales_total,diff&order=date.asc', { headers: headers }).then(r => r.json()),
+    fetchJsonRows(SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + from + '&date=lte.' + to + '&select=date,sales_total,diff&order=date.asc', headers, '日計表'),
     fetchAllItems(from, to, headers),
-    fetch(SUPABASE_URL + '/rest/v1/savings?date=gte.' + from + '&date=lte.' + to + '&select=id,date,partner,content,withdrawal&order=date.asc', { headers: headers }).then(r => r.json())
+    fetchJsonRows(SUPABASE_URL + '/rest/v1/savings?date=gte.' + from + '&date=lte.' + to + '&select=id,date,partner,content,withdrawal&order=date.asc', headers, '積立金')
   ]);
-  return { daily: Array.isArray(dr) ? dr : [], items: Array.isArray(ir) ? ir : [], savings: Array.isArray(sr) ? sr : [] };
+  return { daily: dr, items: ir, savings: sr };
 }
 
 async function fetchAllItems(from, to, headers) {
   var all = [], offset = 0, PAGE = 1000;
   while (true) {
+    // ISO形式と旧形式（YYYY/MM/DD ...）の両方を対象にする
+    var fromSlash = from.replace(/-/g, '/'), toSlash = to.replace(/-/g, '/');
+    var orCond = '(and(ts.gte.' + from + 'T00:00:00,ts.lte.' + to + 'T23:59:59),' +
+                 'and(ts.gte.' + fromSlash + ',ts.lte.' + toSlash + ' 23:59:59))';
     var res = await fetch(
-      SUPABASE_URL + '/rest/v1/order_items?ts=gte.' + encodeURIComponent(from + 'T00:00:00') +
-      '&ts=lte.' + encodeURIComponent(to + 'T23:59:59') +
-      '&select=ts,order_code,label,price,qty,subtotal,status&order=ts.asc&limit=' + PAGE + '&offset=' + offset +
+      SUPABASE_URL + '/rest/v1/order_items?or=' + encodeURIComponent(orCond) +
+      '&select=ts,order_code,label,price,qty,subtotal,status&order=id.asc&limit=' + PAGE + '&offset=' + offset +
       '&status=neq.無効',
       { headers: headers }
     );
-    var rows = await res.json();
+    if (!res.ok) throw new Error('売上明細の取得に失敗しました');
+    var rows = await res.json().catch(function() { return null; });
+    if (!Array.isArray(rows)) throw new Error('売上明細の取得に失敗しました');
     all = all.concat(rows);
     if (rows.length < PAGE) break;
     offset += PAGE;
@@ -343,6 +356,7 @@ async function loadAll() {
     loadMonthlySummary();
   } catch(e) {
     console.error(e);
+    alert('データの取得に失敗しました。表示されている数値は古い可能性があります: ' + (e.message || e));
   }
   setLoading(false);
 }

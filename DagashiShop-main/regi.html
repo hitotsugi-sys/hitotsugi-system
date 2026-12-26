@@ -1234,7 +1234,7 @@
             <div class="queue-badge" id="queue-badge" style="display:none;"></div>
             <div class="clock-display" id="clock-display">00:00</div>
             <button class="cfg-gear-btn" onclick="openCfgModal(); if(event)event.stopPropagation();" title="設定">⚙️</button>
-            <a href="index.html" class="header-home-btn" title="TOPメニューに戻る" aria-label="TOPメニューに戻る" onclick="if(event)event.stopPropagation();">🏠</a>
+            <a href="../index.html" class="header-home-btn" title="TOPメニューに戻る" aria-label="TOPメニューに戻る" onclick="if(event)event.stopPropagation();">🏠</a>
         </div>
     </header>
 
@@ -1587,8 +1587,7 @@
 <script>
 // ═══ メニューに戻る ══════════════════════════════
 function goMenu() {
-    var baseUrl = location.href.split('?')[0];
-    location.href = baseUrl + '?page=menu';
+    location.href = '../index.html';
 }
 
 // ═══ 全画面（拡大化） ════════════════════════════
@@ -1625,7 +1624,9 @@ updateClock();
 setInterval(updateClock, 10000);
 
 // ═══ 売上管理 ════════════════════════════════════
-let salesLog = JSON.parse(localStorage.getItem('salesLog') || '[]');
+let salesLog = [];
+try { salesLog = JSON.parse(localStorage.getItem('salesLog') || '[]'); if (!Array.isArray(salesLog)) salesLog = []; }
+catch (e) { salesLog = []; }
 let g_todaySalesData = null;
 let g_localAddedTotal = 0; // GAS取得後にローカルで追加した売上
 
@@ -1977,7 +1978,7 @@ function printHistoryReceipt(orderCode) {
     var order = g_phAllOrders.find(function(o){ return o.orderCode === orderCode; });
     if (!order) return;
 
-    var dateStr = order.ts ? order.ts.split('T')[0].replace(/-/g, '/') : getTodayJSTDate().replace(/-/g, '/');
+    var dateStr = order.ts ? String(order.ts).slice(0, 10).replace(/-/g, '/') : getTodayJSTDate().replace(/-/g, '/');
     var timeStr = order.ts ? order.ts.replace('T', ' ').replace(/\+00:00$/, '').substring(11, 16) : '';
     
     var validItems = order.items || [];
@@ -2095,9 +2096,14 @@ function saveCustomCategories() {
         GAS.saveSettings(JSON.stringify(customButtons), JSON.stringify(customDiscounts), JSON.stringify(customCategories))
             .then(function() {
                 if (typeof showRegiToast === 'function') showRegiToast('タブ設定を保存しました');
-            }).catch(function(){});
+            }).catch(function(e) {
+                if (typeof showRegiToast === 'function') showRegiToast('タブ設定の保存に失敗しました: ' + ((e && e.message) || e));
+                else alert('タブ設定の保存に失敗しました: ' + ((e && e.message) || e));
+            });
     } else if (typeof GAS !== 'undefined' && GAS.saveCategories) {
-        GAS.saveCategories(JSON.stringify(customCategories)).catch(function(){});
+        GAS.saveCategories(JSON.stringify(customCategories)).catch(function(e) {
+            if (typeof showRegiToast === 'function') showRegiToast('タブ設定の保存に失敗しました: ' + ((e && e.message) || e));
+        });
     }
 }
 
@@ -2802,7 +2808,10 @@ async function confirmCheckout() {
         orders.push({ label: '🪙 マチカネポイント', price: -points, qty: 1, subtotal: -points });
     }
     const payload = {
-        timestamp: new Date().toLocaleString('ja-JP'),
+        timestamp: (function () {
+            var jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+            return jst.toISOString().replace('Z', '+09:00');
+        })(),
         orders,
         free:      summarize(cart.filter(i => i.isFree && !i.isBreak)),
         discounts: summarize(cart.filter(i => i.isDiscount && !i.isBreak)),
@@ -2844,20 +2853,31 @@ function enqueue(payload) {
     sendQueueAsync();
 }
 
+var _queueSending = false;
+var _queueRetryTimer = null;
 function sendQueueAsync() {
+    if (_queueSending) return;
     const q = loadQueue();
     updateQueueBadge();
     if (q.length === 0) return;
+    _queueSending = true;
     const item = q[0];
     GAS.saveOrderFromRegi(JSON.stringify(item)).then(function() {
+            _queueSending = false;
             const q2 = loadQueue();
             q2.shift();
             saveQueue(q2);
             if (q2.length > 0) {
                 sendQueueAsync();
             }
-        }).catch(function() {
+        }).catch(function(e) {
+            _queueSending = false;
             updateQueueBadge();
+            var badge = document.getElementById('queue-badge');
+            if (badge) badge.innerHTML = '⚠️ 未送信 ' + loadQueue().length + '件（送信失敗: ' +
+                String((e && e.message) || e).slice(0, 60) + '／自動で再試行します）';
+            if (_queueRetryTimer) clearTimeout(_queueRetryTimer);
+            _queueRetryTimer = setTimeout(sendQueueAsync, 30000);
         });
 }
 

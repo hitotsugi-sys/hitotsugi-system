@@ -1830,8 +1830,8 @@
         '</div></div></div>';
     }
 
-    function doLogout() {
-      try { if (window.HitotsugiAuth) HitotsugiAuth.signOut(); } catch (e) {}
+    async function doLogout() {
+      try { if (window.HitotsugiAuth) await HitotsugiAuth.signOut(); } catch (e) {}
       clearSession();
       S = { tab: 'dashboard', users: [], staff: [], workTypes: [], settings: {}, dashboard: null, ready: false, attSubTab: 'daily', attUserId: '', attMonth: '', dailySubTab: 'daily', dailyUserId: '', dailyMonth: '', vehicles: [], templates: [], calAtt: null, calTemp: null, trials: [] };
       _cache = {};
@@ -9511,33 +9511,38 @@
       return cfg;
     }
 
+    // 店舗側テーブル（日計・積立金）を新DBからログインセッションで読む
+    async function _fetchShopRows(table, cols, fromDate, toDate) {
+      var sb = (window.HitotsugiAuth && HitotsugiAuth.getClient()) ||
+        ((typeof _getSupabase === 'function') ? _getSupabase() : null) ||
+        ((typeof supabase !== 'undefined') ? supabase : null);
+      if (!sb) throw new Error('接続を確認してください');
+      var rows = [], pageSize = 1000, offset = 0;
+      while (true) {
+        var q = sb.from(table).select(cols);
+        if (fromDate) q = q.gte('date', fromDate);
+        if (toDate) q = q.lte('date', toDate);
+        var res = await q.order('date', { ascending: true }).range(offset, offset + pageSize - 1);
+        if (res.error) throw res.error;
+        var data = res.data || [];
+        rows = rows.concat(data);
+        if (data.length < pageSize) break;
+        offset += pageSize;
+      }
+      return rows;
+    }
+
     async function syncRevenueFromDagashiSavings(silent) {
       var btn = document.getElementById('btn-sync-dagashi-savings');
       if (btn) { btn.disabled = true; btn.textContent = silent ? '🔄 積立金同期中...' : '⏳ 取得中...'; }
       var targetYm = wM;
       try {
-        var DG_URL = 'https://wkaijkredavfjvfzunte.supabase.co';
-        var DG_KEY = 'REDACTED_KEY_PLACEHOLDER';
-        var token = DG_KEY;
-        try {
-          var authRes = await fetch(DG_URL + '/auth/v1/signup', {
-            method: 'POST',
-            headers: { 'apikey': DG_KEY, 'Content-Type': 'application/json' },
-            body: '{}'
-          });
-          if (authRes.ok) {
-            var authData = await authRes.json();
-            if (authData && authData.access_token) token = authData.access_token;
-          }
-        } catch (e) { }
-        var hdrs = { 'apikey': DG_KEY, 'Authorization': 'Bearer ' + token };
         var resArr = await Promise.all([
-          fetch(DG_URL + '/rest/v1/daily_summary?select=date,sales_total,diff&order=date.asc', { headers: hdrs }),
-          fetch(DG_URL + '/rest/v1/savings?select=id,date,withdrawal&order=date.asc', { headers: hdrs })
+          _fetchShopRows('daily_summary', 'date,sales_total,diff'),
+          _fetchShopRows('savings', 'id,date,withdrawal')
         ]);
-        if (!resArr[0].ok || !resArr[1].ok) throw new Error('売上管理データ取得エラー');
-        var daily = await resArr[0].json();
-        var savings = await resArr[1].json();
+        var daily = resArr[0];
+        var savings = resArr[1];
 
         var balance = 0;
         var monthNet = 0;
@@ -9565,19 +9570,22 @@
         var applied = Math.max(0, Math.round(balance));
         setWageProrateRevenue(applied);
         if (!silent) {
+          var _saveErr = null;
           try {
             var cfg = getWageProrateConfig(wM);
             var mKey = 'wageProrate_' + wM;
             var val = JSON.stringify({ revenue: applied, reserve: cfg.reserve || 0, enabled: true });
             await gas('saveSetting', mKey, val);
             if (S.settings) S.settings[mKey] = val;
-          } catch (e) { }
+          } catch (e) { _saveErr = e; }
           var curRes = (getWageProrateConfig(wM).reserve || 0);
           var netDist = applied - curRes;
-          toast('🏦 積立金残高 ¥' + applied.toLocaleString() + (curRes > 0 ? (' − 留保 ¥' + curRes.toLocaleString() + ' ＝ 配分可能額 ¥' + Math.max(0, netDist).toLocaleString()) : '') + ' を反映しました！');
+          toast('🏦 積立金残高 ¥' + applied.toLocaleString() + (curRes > 0 ? (' − 留保 ¥' + curRes.toLocaleString() + ' ＝ 配分可能額 ¥' + Math.max(0, netDist).toLocaleString()) : '') + ' を反映しました！' +
+            (_saveErr ? '（ただし設定の保存に失敗しました: ' + ((_saveErr && _saveErr.message) || _saveErr) + '）' : ''));
         }
       } catch (e) {
-        if (!silent) await cAlert('売上管理（積立金）の取得に失敗しました: ' + e);
+        console.warn('syncRevenueFromDagashiSavings:', e);
+        if (!silent) await cAlert('売上管理（積立金）の取得に失敗しました: ' + ((e && e.message) || e));
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '🏦 積立金から取得'; }
       }
@@ -12266,13 +12274,15 @@
         }
         var valStr = JSON.stringify(data);
         var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
+        if (chk.error) throw chk.error;
+        var res;
         if (chk.data && chk.data.length > 0) {
-          var ur = await sb.from('設定').update({ value: valStr }).eq('key', key);
-          if (ur.error) throw ur.error;
+          res = await sb.from('設定').update({ value: valStr }).eq('key', key).select();
         } else {
-          var ir = await sb.from('設定').insert([{ key: key, value: valStr }]);
-          if (ir.error) throw ir.error;
+          res = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
         }
+        if (res.error) throw res.error;
+        if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
         return true;
       } catch (e) {
         console.error('saveHaccpJson (' + key + '):', e);
@@ -16630,42 +16640,50 @@
       if (!lockUI()) return;
       try {
         var r = await supabase.from('スタッフ出欠').select('id,shift').eq('staffId', staffId).eq('date', date).limit(1);
+        if (r.error) throw r.error;
+        var res;
         if (r.data && r.data.length > 0) {
           shift = r.data[0].shift || planned;
-          await supabase.from('スタッフ出欠').update({ startTime: startTime, endTime: endTime || null, breakMin: breakMin, shift: shift }).eq('id', r.data[0].id);
+          res = await supabase.from('スタッフ出欠').update({ startTime: startTime, endTime: endTime || null, breakMin: breakMin, shift: shift }).eq('id', r.data[0].id).select();
         } else {
-          await supabase.from('スタッフ出欠').insert([{ id: _genId('sa'), staffId: staffId, date: date, startTime: startTime, endTime: endTime || null, breakMin: breakMin, shift: shift }]);
+          res = await supabase.from('スタッフ出欠').insert([{ id: _genId('sa'), staffId: staffId, date: date, startTime: startTime, endTime: endTime || null, breakMin: breakMin, shift: shift }]).select();
         }
+        if (res.error) throw res.error;
+        if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
         toast('✅ 保存しました'); closeModal('st-modal'); renderStaffAttendance();
-      } catch (e) { await cAlert('保存失敗: ' + e); } finally { unlockUI(); }
+      } catch (e) { await cAlert('保存失敗: ' + ((e && e.message) || e)); } finally { unlockUI(); }
     }
     async function deleteStaffAtt(staffId, date) {
       if (!await cConfirm('この打刻を削除しますか？\n\n有給設定がある場合、有給取得記録とシフトも合わせて削除されます。')) return;
       try {
         // スタッフ出欠の打刻を確認
         var r = await supabase.from('スタッフ出欠').select('id,shift').eq('staffId', staffId).eq('date', date).limit(1);
-        if (r.data && r.data.length > 0) {
-          var rec = r.data[0];
-          var shift = rec.shift || '';
-          await supabase.from('スタッフ出欠').delete().eq('id', rec.id);
-          // 連鎖：有給系のシフトなら有給取得記録・シフトも削除
-          if (shift === '有給' || shift === '有給（午前半休）' || shift === '有給（午後半休）') {
-            try {
-              // 有給取得記録を削除
-              var pu = await supabase.from('有給取得記録').select('id').eq('staffId', staffId).eq('date', date);
-              if (pu.data && pu.data.length > 0) {
-                await supabase.from('有給取得記録').delete().eq('staffId', staffId).eq('date', date);
-              }
-              // シフトも削除
-              await gas('saveShiftCell', { staffId: staffId, date: date, pattern: '' });
-              // キャッシュをクリア
-              if (_plUsages && _plUsages[staffId]) delete _plUsages[staffId];
-            } catch (e) { }
+        if (r.error) throw r.error;
+        if (!r.data || r.data.length === 0) throw new Error('削除する打刻が見つかりませんでした');
+        var rec = r.data[0];
+        var shift = rec.shift || '';
+        var delRes = await supabase.from('スタッフ出欠').delete().eq('id', rec.id).select();
+        if (delRes.error) throw delRes.error;
+        if (!delRes.data || delRes.data.length === 0) throw new Error('権限がないため削除できませんでした');
+        // 連鎖：有給系のシフトなら有給取得記録・シフトも削除
+        if (shift === '有給' || shift === '有給（午前半休）' || shift === '有給（午後半休）') {
+          var pu = await supabase.from('有給取得記録').select('id').eq('staffId', staffId).eq('date', date);
+          if (pu.error) throw pu.error;
+          if (pu.data && pu.data.length > 0) {
+            var puDel = await supabase.from('有給取得記録').delete().eq('staffId', staffId).eq('date', date).select();
+            if (puDel.error) throw puDel.error;
+            if (!puDel.data || puDel.data.length === 0) {
+              throw new Error('打刻は削除しましたが、有給取得記録を削除できませんでした（権限不足）');
+            }
           }
+          // シフトも削除
+          await gas('saveShiftCell', { staffId: staffId, date: date, pattern: '' });
+          // キャッシュをクリア
+          if (_plUsages && _plUsages[staffId]) delete _plUsages[staffId];
         }
         toast('削除しました'); closeModal('st-modal'); renderStaffAttendance();
       }
-      catch (e) { await cAlert('削除失敗: ' + e); }
+      catch (e) { await cAlert('削除失敗: ' + ((e && e.message) || e)); }
     }
 
     function generateStaffLoginId() {
@@ -16691,7 +16709,6 @@
       s = s || { name: '', role: '', employment: '', loginId: '', password: '', startDate: '', endDate: '', qualifications: '' };
       if (!isE) {
         if (!s.loginId) s.loginId = generateStaffLoginId();
-        if (!s.password) s.password = '0000';
       }
       var roles = getStaffRoles();
       if (s.role && roles.indexOf(s.role) < 0) roles.push(s.role);
@@ -16745,10 +16762,10 @@
         '<th style="padding:5px 8px;border:1px solid #ddd;width:36px"></th>' +
         '</tr></thead><tbody id="sq-body">' + qRows + '</tbody></table></div>' +
         '<div style="text-align:right;margin-top:6px"><button onclick="addQualRow()" style="font-size:11px;padding:3px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer">＋ 資格を追加</button></div>' +
-        '<div class="section-title">ログイン情報 <span style="font-size:11px;font-weight:normal;color:var(--sub)">※PINコード方式のためIDは自動設定されます</span></div>' +
+        '<div class="section-title">ログイン情報 <span style="font-size:11px;font-weight:normal;color:var(--sub)">※ログイン用PINは本人がマイページで変更します。ここで入力してもログイン用PINは変わりません</span></div>' +
         '<div class="grid2">' +
         '<div class="field"><label>ログインID <span style="font-size:10px;color:var(--sub)">（自動設定）</span></label><input id="sm-lid" value="' + esc(s.loginId || '') + '" style="width:100%" placeholder="自動採番"></div>' +
-        '<div class="field"><label>暗証番号（PIN / パスワード）</label><input type="text" id="sm-pwd" value="' + esc(s.password || '0000') + '" style="width:100%" placeholder="4桁数字 (例: 0000)"></div>' +
+        '<div class="field"><label>暗証番号（PIN / パスワード）</label><input type="text" id="sm-pwd" value="" style="width:100%" placeholder="' + (isE ? '変更する場合のみ入力（ログイン用PINは変わりません）' : 'ログイン用アカウント作成時に別途設定') + '"></div>' +
         '</div>' +
         '<div class="btns" style="border-top:1px solid #eee;padding-top:12px;margin-top:12px">' +
         (isE ? '<button style="background:#c62828;color:#fff;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:12px" onclick="delS(\'' + s.id + '\')">🗑️ 削除</button>' : '') +
@@ -16786,7 +16803,11 @@
       var lid = document.getElementById('sm-lid') ? document.getElementById('sm-lid').value.trim() : '';
       if (!lid && !id) lid = generateStaffLoginId();
       var pwd = document.getElementById('sm-pwd') ? document.getElementById('sm-pwd').value.trim() : '';
-      if (!pwd) pwd = '0000';
+      if (!id) {
+        if (!await cConfirm('新規スタッフは、この画面だけではログインできません。\nログイン用アカウントの作成が別途必要です。\n\nスタッフ情報だけ登録しますか？')) { unlockUI(); return; }
+      } else if (pwd) {
+        if (!await cConfirm('この画面ではログイン用PINは変わりません。\n本人のログインPINは今のままです。\n\nスタッフ表の記録だけ更新しますか？')) { unlockUI(); return; }
+      }
       var d = {
         name: document.getElementById('sm-n').value,
         role: document.getElementById('sm-r').value,
@@ -16795,9 +16816,9 @@
         startDate: document.getElementById('sm-sd').value,
         endDate: document.getElementById('sm-ed').value,
         loginId: lid,
-        password: pwd,
         qualifications: JSON.stringify(collectQuals())
       };
+      if (pwd) d.password = pwd;
       var permVal = document.getElementById('sm-perm') ? document.getElementById('sm-perm').value : '';
       if (!d.name) { unlockUI(); await cAlert('氏名を入力'); return; }
       try {
@@ -18787,28 +18808,12 @@
         byMonth[ym] = { ym: ym, sales: 0, diff: 0, dagashiCost: 0, materialCost: 0, depositOther: 0 };
       });
 
-      var DG_URL = 'https://wkaijkredavfjvfzunte.supabase.co';
-      var DG_KEY = 'REDACTED_KEY_PLACEHOLDER';
-      var token = DG_KEY;
-      try {
-        var authRes = await fetch(DG_URL + '/auth/v1/signup', {
-          method: 'POST',
-          headers: { 'apikey': DG_KEY, 'Content-Type': 'application/json' },
-          body: '{}'
-        });
-        if (authRes.ok) {
-          var authData = await authRes.json();
-          if (authData && authData.access_token) token = authData.access_token;
-        }
-      } catch (e) { }
-      var hdrs = { 'apikey': DG_KEY, 'Authorization': 'Bearer ' + token };
       var resArr = await Promise.all([
-        fetch(DG_URL + '/rest/v1/daily_summary?date=gte.' + fyStart + '&date=lte.' + fyEnd + '&select=date,sales_total,diff&order=date.asc', { headers: hdrs }),
-        fetch(DG_URL + '/rest/v1/savings?date=gte.' + fyStart + '&date=lte.' + fyEnd + '&select=id,date,partner,content,withdrawal&order=date.asc', { headers: hdrs })
+        _fetchShopRows('daily_summary', 'date,sales_total,diff', fyStart, fyEnd),
+        _fetchShopRows('savings', 'id,date,partner,content,withdrawal', fyStart, fyEnd)
       ]);
-      if (!resArr[0].ok || !resArr[1].ok) throw new Error('DagashiShop収支データ取得エラー');
-      var daily = await resArr[0].json();
-      var savings = await resArr[1].json();
+      var daily = resArr[0];
+      var savings = resArr[1];
 
       var totalSales = 0, totalDiff = 0, totalDagashiCost = 0, totalMaterialCost = 0, totalDepositOther = 0;
       (daily || []).forEach(function (r) {

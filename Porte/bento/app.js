@@ -706,17 +706,34 @@ function saveDailyOrders() {
   saveDailyOrdersToSupabase();
 }
 
+let _bentoSaveWarnedAt = 0;
+function notifyBentoSaveFailure(e) {
+  console.warn('bento save failed:', e);
+  if (Date.now() - _bentoSaveWarnedAt < 15000) return;
+  _bentoSaveWarnedAt = Date.now();
+  const msg = '⚠️ 保存できませんでした（この端末内にだけ残っています）。権限・接続を確認してください';
+  if (typeof showToast === 'function') showToast(msg, 'error');
+  else alert(msg);
+}
+
 async function saveSettingToSupabase(keyName, jsonValueStr) {
   try {
     const SB = await getAuthenticatedSupabaseClient();
-    if (!SB) return;
+    if (!SB) throw new Error('接続を確認してください');
     const checkRes = await SB.from('設定').select('key').eq('key', keyName);
+    if (checkRes.error) throw checkRes.error;
+    let res;
     if (checkRes.data && checkRes.data.length > 0) {
-      await SB.from('設定').update({ value: jsonValueStr }).eq('key', keyName);
+      res = await SB.from('設定').update({ value: jsonValueStr }).eq('key', keyName).select();
     } else {
-      await SB.from('設定').insert({ key: keyName, value: jsonValueStr });
+      res = await SB.from('設定').insert({ key: keyName, value: jsonValueStr }).select();
     }
-  } catch(e) {}
+    if (res.error) throw res.error;
+    if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
+  } catch(e) {
+    notifyBentoSaveFailure(e);
+    throw e;
+  }
 }
 
 async function saveDailyOrdersToSupabase() {
@@ -1110,8 +1127,9 @@ async function saveMasterToSupabase() {
       description: b.desc || '',
       lots: b.lots || []
     }));
-    await SB.from('bento_master').upsert(rows);
-  } catch(e) {}
+    var _r1 = await SB.from('bento_master').upsert(rows);
+    if (_r1.error) console.warn('bento_master secondary save:', _r1.error);
+  } catch(e) { console.warn('bento_master secondary save:', e); }
 }
 
 async function saveTodaysMenuToSupabase() {
@@ -1122,12 +1140,13 @@ async function saveTodaysMenuToSupabase() {
   try {
     const SB = await getAuthenticatedSupabaseClient();
     if (!SB) return;
-    await SB.from('bento_todays_menu').upsert({
+    var _r2 = await SB.from('bento_todays_menu').upsert({
       id: 'today',
       todays_ids: todaysMenuIds,
       updated_at: new Date().toISOString()
     });
-  } catch(e) {}
+    if (_r2.error) console.warn('bento_todays_menu secondary save:', _r2.error);
+  } catch(e) { console.warn('bento_todays_menu secondary save:', e); }
 }
 
 async function saveOrderHistoryToSupabase() {
@@ -1139,7 +1158,7 @@ async function saveOrderHistoryToSupabase() {
     if (!SB) return;
     if (orderHistory.length > 0) {
       const top = orderHistory[0];
-      await SB.from('bento_orders').upsert({
+      var _r3 = await SB.from('bento_orders').upsert({
         id: top.id,
         user_name: top.userName,
         bento_id: top.bentoId,
@@ -1148,8 +1167,9 @@ async function saveOrderHistoryToSupabase() {
         order_date: top.date,
         created_at: new Date().toISOString()
       });
+      if (_r3.error) console.warn('bento_orders secondary save:', _r3.error);
     }
-  } catch(e) {}
+  } catch(e) { console.warn('bento_orders secondary save:', e); }
 }
 
 function autoReplaceSoldOutMenu() {
