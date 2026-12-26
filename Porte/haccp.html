@@ -1704,7 +1704,7 @@
       return d.getFullYear() + '-' + pad(d.getMonth() + 1);
     }
     function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
-    // onclick属性の中でJS文字列として安全に渡す（引用符・改行・</script>対策）
+    // onclick属性の中でJS文字列として安全に渡す（引用符・改行・script終了タグ対策）
     function jsq(s) { return JSON.stringify(String(s == null ? '' : s)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
     function csvCell(v) {
       var t = String(v == null ? '' : v);
