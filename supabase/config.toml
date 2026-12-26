@@ -2,3 +2,6 @@ project_id = "hitotsugi-system"
 
 [functions.staff-admin]
 verify_jwt = true
+
+[functions.ai-generate]
+verify_jwt = true
