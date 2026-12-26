@@ -2842,6 +2842,24 @@
           }
         }
 
+        // AI提案テーマの復元（設定テーブルに保存済みのもの。再読み込みで消えない）
+        var savedAiThemes = await getStorageData('porte_training_ai_themes', []);
+        if (Array.isArray(savedAiThemes)) {
+          _wizAiThemes = savedAiThemes.filter(function (t) {
+            return t && t.title && t.category;
+          }).map(function (t) {
+            return {
+              isAi: true,
+              angle: t.angle || '【新規切り口】',
+              month: t.month || '',
+              category: t.category,
+              title: t.title,
+              desc: t.desc || '',
+              ytQuery: t.ytQuery || ('障害福祉 ' + t.category + ' 研修')
+            };
+          });
+        }
+
         // 受講レコードの取得（最新1件を正とし、重複旧行は次回保存で削除）
         var rawRecs = await getStorageData('porte_training_records', []);
         _trainingRecords = dedupeLatestRecords(Array.isArray(rawRecs) ? rawRecs : []);
@@ -3038,6 +3056,9 @@
         try { localStorage.setItem(key, JSON.stringify(sbVal)); } catch (e) { }
         return sbVal;
       } catch (e) {
+        // AI提案テーマは管理者だけが読める任意データ。職員一般で読めなくても
+        // エラー表示は出さず、定番候補だけで表示する。
+        if (key === 'porte_training_ai_themes') return locVal !== null ? locVal : defVal;
         var label2 = key === 'porte_training_courses' ? 'courses'
           : key === 'porte_training_records' ? '研修受講記録'
           : key === 'porte_committee_minutes' ? '委員会議事録' : key;
@@ -4147,7 +4168,11 @@
     var _wizFilterCat = '身体拘束廃止・防止';
     var _wizMaterialMode = 'video'; // 'video' | 'slide_only'
     var _wizAiThemes = [];
+    // テーマ候補の出どころ・AI提案の結果表示（定番固定に見せない）
+    var _wizThemeNotice = '';
     var _wizVideoCandidates = [];
+    // 動画候補の出どころ表示（検索結果か、定番動画か、検索できていないか）を正直に出す
+    var _wizVideoSearchNotice = '';
     var _wizInlinePreviewId = '';
     var _wizExpandedCourseId = '';
     var _editingCommitteeId = null;
@@ -4680,7 +4705,11 @@
       _wizVideoCandidates = OFFICIAL_VIDEO_LIBRARY.filter(function (v) {
         return v.category === _wizFilterCat;
       });
-      if (_wizVideoCandidates.length === 0) _wizVideoCandidates = OFFICIAL_VIDEO_LIBRARY.slice(0, 6);
+      // 区分に合う定番動画が無いときに、無関係な先頭動画（感染症・BCP等）を
+      // 候補の顔で出さない。空にして、検索してもらう案内を出す。
+      _wizVideoSearchNotice = _wizVideoCandidates.length > 0
+        ? '🏛️ 「' + _wizFilterCat + '」の定番動画です。違うテーマを探すときは上の検索を使ってください。'
+        : '「' + _wizFilterCat + '」の定番動画はありません。上の検索でYouTubeから探してください。';
     }
 
     var _wizExpandedCommitteeId = '';
@@ -5116,7 +5145,14 @@
           // 選択カテゴリの「切り口別テーマ候補」一覧（未実施を優先表示）
           var sortedEntries = getSortedFilteredThemes(_wizFilterCat, _calFY);
 
-          h += '  <div style="font-size:12.5px;font-weight:700;color:var(--pri-dark);margin-bottom:6px;">📋 「' + esc(_wizFilterCat) + '」の切り口別テーマ候補（全' + sortedEntries.length + '種類 ― 未実施のテーマを優先表示）：</div>';
+          var presetCount = sortedEntries.filter(function (e) { return !e.item.isAi; }).length;
+          var aiCount = sortedEntries.length - presetCount;
+          h += '  <div style="font-size:12.5px;font-weight:700;color:var(--pri-dark);margin-bottom:6px;">📋 「' + esc(_wizFilterCat) + '」の切り口別テーマ候補（全' + sortedEntries.length + '種類＝定番候補' + presetCount + '件＋✨AI提案' + aiCount + '件 ― 未実施のテーマを優先表示）：</div>';
+          h += '  <div id="wiz-theme-notice" style="font-size:12px;font-weight:600;color:var(--pri-dark);background:#fff;border:1.5px solid var(--bdr);border-radius:10px;padding:8px 12px;margin-bottom:8px;">'
+            + esc(_wizThemeNotice || (aiCount > 0
+              ? '✨AI提案テーマは保存済みで、再読み込みしても残ります。さらに増やすときは上の「さらに違う切り口を5つ提案」を押してください。'
+              : '下の候補は組み込みの定番候補です。新しい切り口がほしいときは上の「✨ さらに違う切り口を5つ提案」を押すと、AIがこの区分のテーマを5件追加します（管理者のみ）。'))
+            + '</div>';
           h += '  <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">';
           sortedEntries.forEach(function (entry, idx) {
             var t = entry.item;
@@ -5129,6 +5165,7 @@
             h += '        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px;">';
             h += '          <span style="background:' + (t.isAi ? '#ede7f6' : '#e3f2fd') + ';color:' + (t.isAi ? '#5e35b1' : '#1565c0') + ';font-weight:700;font-size:11px;padding:2px 7px;border-radius:5px;">' + esc(angleLabel) + '</span>';
             h += '          <span style="font-size:11px;font-weight:600;color:var(--sub);">[' + esc(t.category) + ']</span>';
+            h += '          <span style="background:' + (t.isAi ? '#ede7f6' : '#eceff1') + ';color:' + (t.isAi ? '#5e35b1' : '#546e7a') + ';font-weight:700;font-size:10.5px;padding:2px 7px;border-radius:5px;">' + (t.isAi ? '✨ AI提案' : '定番候補') + '</span>';
             if (st.currentMonth) {
               h += '          <span style="background:#e8f5e9;color:#2e7d32;font-weight:700;font-size:10.5px;padding:2px 7px;border-radius:5px;border:1px solid #a5d6a7;">✓ 今年度実施済（' + esc(st.currentMonth) + '）</span>';
             } else if (st.prevFyUsed) {
@@ -5177,7 +5214,7 @@
             h += '  <input type="hidden" id="cr-video-title" value="スライド・現場事例読本">';
           } else {
             h += '  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">';
-            h += '    <input type="text" id="yt-search-query" value="' + esc(initYtQuery) + '" placeholder="検索キーワード（YouTube・厚労省定番動画を一括検索）" style="flex:1;min-width:220px;border:1.5px solid var(--bdr);border-radius:10px;padding:8px 12px;font-size:13.5px;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();searchYouTubeVideosLive();}">';
+            h += '    <input type="text" id="yt-search-query" value="' + esc(initYtQuery) + '" placeholder="検索キーワード（YouTubeを検索。合う定番動画があれば後ろに付けます）" style="flex:1;min-width:220px;border:1.5px solid var(--bdr);border-radius:10px;padding:8px 12px;font-size:13.5px;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();searchYouTubeVideosLive();}">';
             h += '    <button type="button" id="btn-yt-live-search" onclick="searchYouTubeVideosLive()" style="background:var(--pri);color:#fff;border:none;border-radius:10px;padding:8px 20px;font-size:13px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;">🔍 検索</button>';
             h += '  </div>';
 
@@ -5191,6 +5228,7 @@
               h += '  </div>';
             }
 
+            h += '  <div id="yt-search-notice" style="font-size:12px;font-weight:600;color:var(--pri-dark);background:#fff;border:1.5px solid var(--bdr);border-radius:10px;padding:8px 12px;margin-bottom:10px;' + (_wizVideoSearchNotice ? '' : 'display:none;') + '">' + esc(_wizVideoSearchNotice) + '</div>';
             h += '  <div id="yt-search-results" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;padding:4px;margin-bottom:10px;">';
             h += renderWizardVideoCardsHTML(initVideo);
             h += '  </div>';
@@ -5408,23 +5446,24 @@
           };
         });
         _wizAiThemes = newAiList.concat(_wizAiThemes);
-        alert('✨ AI作成完了（' + aiJsonResult.res.provider + '）：「' + cat + '」の新しい切り口を5件追加しました。内容を確認してください。');
-      } else {
-        var fallbackTitle = cat + '研修「珈琲作業・日常支援におけるケーススタディと声かけの改善ワーク」';
-        var alreadyAdded = (_wizAiThemes || []).some(function (t) { return t && t.title === fallbackTitle; });
-        if (!alreadyAdded) {
-          _wizAiThemes.unshift({
-            isAi: true,
-            angle: '【定型提案・現場ケース深掘り編】',
-            month: mLabel,
-            category: cat,
-            title: fallbackTitle,
-            desc: '実際の作業場面で起きやすい迷いやヒヤリハットをもとに、具体的な対応手順を学びます。',
-            ytQuery: '障害福祉 ' + cat + ' 研修'
-          });
+        // 再読み込み・別端末でも残るよう設定テーブルへ保存する（失敗しても画面表示は維持）
+        var themeSaved = true;
+        try {
+          await saveStorageData('porte_training_ai_themes', _wizAiThemes, true);
+        } catch (saveErr) {
+          themeSaved = false;
+          console.warn('AIテーマの保存に失敗:', saveErr);
         }
-        alert(aiFallbackNoticeText(aiJsonResult.res, '定型のテーマ案') +
-          (alreadyAdded ? '（定型のテーマ案は追加済みのため重複追加していません）' : '（定型のテーマ案を1件追加しました）'));
+        _wizThemeNotice = '✨ AI提案完了（' + aiJsonResult.res.provider + '）：「' + cat + '」の新しい切り口を5件追加しました。'
+          + (themeSaved ? '保存済みなので再読み込みしても残ります。' : '⚠️ 保存に失敗したため、この画面を閉じると消えます。再度提案するか、テーマを選んで登録してください。');
+        alert(_wizThemeNotice);
+      } else {
+        // 失敗時に定型テーマをAI提案の顔で足さない。理由を画面に残す。
+        _wizThemeNotice = '⚠️ AIテーマ提案ができませんでした。理由：'
+          + ((aiJsonResult.res && aiJsonResult.res.error) || '未接続')
+          + '（' + ((aiJsonResult.res && aiJsonResult.res.message) || 'AIに接続できませんでした') + '）。'
+          + '候補は定番候補のままです。理由を確認して再度お試しください。';
+        alert(_wizThemeNotice);
       }
 
       if (btn) { btn.disabled = false; btn.textContent = '✨ 「' + cat + '」のさらに違う切り口を5つ提案させる'; }
@@ -5434,7 +5473,7 @@
     // ─── STEP 2: YouTubeリアルタイム最新検索 ＆ 公的動画カタログ ───
     function renderWizardVideoCardsHTML(currentVideoUrl) {
       if (!_wizVideoCandidates || _wizVideoCandidates.length === 0) {
-        return '<div style="grid-column:1/-1;text-align:center;padding:18px;color:var(--sub);font-size:12.5px;">上の「🔍 YouTubeで最新動画を検索」を押すと、YouTubeから最新の参考動画を取得して表示します。</div>';
+        return '<div style="grid-column:1/-1;text-align:center;padding:18px;color:var(--sub);font-size:12.5px;">表示できる動画がありません。上の検索キーワードを入れて「🔍 検索」を押してください。</div>';
       }
       return _wizVideoCandidates.map(function (v) {
         var watchUrl = 'https://www.youtube.com/watch?v=' + v.id;
@@ -5482,13 +5521,108 @@
       if (step3) step3.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
+    // 定番動画だけを表示する（検索結果ではないことを明示する）
     function showOfficialVideoCandidates() {
       var cat = el('cr-category') ? el('cr-category').value : '';
-      var matched = OFFICIAL_VIDEO_LIBRARY.filter(function (v) { return !cat || v.category === cat; });
-      var others = OFFICIAL_VIDEO_LIBRARY.filter(function (v) { return cat && v.category !== cat; });
-      _wizVideoCandidates = matched.concat(others);
+      _wizVideoCandidates = OFFICIAL_VIDEO_LIBRARY.filter(function (v) { return v.category === cat; });
+      _wizVideoSearchNotice = _wizVideoCandidates.length > 0
+        ? '🏛️ 「' + cat + '」の定番動画です（検索結果ではありません）。'
+        : '「' + cat + '」の定番動画はありません。上の検索でYouTubeから探してください。';
+      renderWizardVideoResults();
+    }
+
+    // 候補グリッドと出どころ表示をまとめて描き直す
+    function renderWizardVideoResults() {
+      var noticeBox = el('yt-search-notice');
+      if (noticeBox) {
+        noticeBox.textContent = _wizVideoSearchNotice || '';
+        noticeBox.style.display = _wizVideoSearchNotice ? '' : 'none';
+      }
       var resBox = el('yt-search-results');
-      if (resBox) resBox.innerHTML = renderWizardVideoCardsHTML(el('cr-video') ? el('cr-video').value : '');
+      if (resBox) {
+        resBox.innerHTML = renderWizardVideoCardsHTML(el('cr-video') ? el('cr-video').value : '');
+      }
+    }
+
+    // 定番動画ライブラリから、検索語に本当に合うものだけを拾う。
+    // 「福祉」「介護」「研修」のような広い語だけで当たった動画（感染症・BCP等）を
+    // 接遇マナーの検索結果に混ぜないため、広い語は判定から外し、
+    // 残った具体的な語（接遇マナー・電話対応等）がタイトル・区分・チャンネル名に
+    // 含まれるものだけを、一致した語の多い順に最大4件返す。
+    var YT_GENERIC_TOKENS = ['福祉', '介護', '障害', '障害福祉', '研修', '厚生労働省', '厚労省', '公式', '動画', '職員', '事業所', '施設', 'サービス', '法定研修', 'オンライン研修'];
+    function officialVideosMatchingQuery(query, excludeIds) {
+      var tokens = String(query || '').split(/[\s　]+/).map(function (s) { return s.trim().toLowerCase(); })
+        .filter(function (s) { return s && YT_GENERIC_TOKENS.indexOf(s) < 0; });
+      if (tokens.length === 0) return [];
+      var scored = [];
+      OFFICIAL_VIDEO_LIBRARY.forEach(function (v) {
+        if (excludeIds && excludeIds.indexOf(v.id) >= 0) return;
+        var hay = (String(v.title || '') + ' ' + String(v.category || '') + ' ' + String(v.author || '')).toLowerCase();
+        var hits = tokens.filter(function (tk) { return hay.indexOf(tk) >= 0; }).length;
+        if (hits > 0) scored.push({ video: v, hits: hits });
+      });
+      scored.sort(function (a, b) { return b.hits - a.hits; });
+      return scored.slice(0, 4).map(function (x) { return x.video; });
+    }
+
+    // Edge Function「youtube-search」を呼ぶ（YouTube Data API・キーはサーバー側のみ）。
+    // 成功: { items: [...] } / 失敗: { error, message }（例外は投げない）
+    async function callYouTubeSearch(query) {
+      function fail(error, message) { return { error: error, message: message }; }
+      var cfg = (typeof window !== 'undefined' && window.HITOTSUGI_AUTH_CONFIG) || {};
+      if (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.isDummyMode && HitotsugiAuth.isDummyMode()) {
+        return fail('未接続', 'ダミーモードのためYouTube検索に接続していません');
+      }
+      if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+        return fail('未接続', '接続設定（auth-config.js）が不足しているためYouTube検索に接続できません');
+      }
+      var token = null;
+      try {
+        token = (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.getAccessToken)
+          ? await HitotsugiAuth.getAccessToken() : null;
+      } catch (e) { token = null; }
+      if (!token) {
+        return fail('ログイン切れ', 'ログインの有効期限が切れています。再度ログインしてください');
+      }
+      var res;
+      try {
+        res = await fetchWithTimeout(String(cfg.supabaseUrl).replace(/\/+$/, '') + '/functions/v1/youtube-search', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': cfg.supabaseAnonKey,
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify({ query: query })
+        }, 30000);
+      } catch (e) {
+        if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))) {
+          return fail('タイムアウト', 'YouTube検索の応答が30秒以内に返らなかったため打ち切りました');
+        }
+        return fail('通信エラー', 'YouTube検索に接続できませんでした（通信エラー）');
+      }
+      var data = null;
+      try { data = await res.json(); } catch (e) { /* JSONでない応答（未デプロイ等） */ }
+      if (!res.ok || !data || !Array.isArray(data.items)) {
+        var serverMsg = (data && data.error && data.error.message) ? String(data.error.message) : '';
+        if (res.status === 404) {
+          return fail('未接続', 'YouTube検索機能（Edge Function「youtube-search」）がまだ公開されていません');
+        }
+        if (res.status === 503) {
+          return fail('キー未設定', serverMsg || 'YouTube検索の接続キー（サーバー側）が未設定です');
+        }
+        if (res.status === 401) {
+          return fail('ログイン切れ', serverMsg || 'ログインの有効期限が切れています。再度ログインしてください');
+        }
+        if (res.status === 403) {
+          return fail('権限なし', serverMsg || 'このアカウントでは動画検索を使えません');
+        }
+        if (res.status === 429) {
+          return fail('上限到達', serverMsg || 'YouTube検索の利用上限に達しています');
+        }
+        return fail('検索エラー', serverMsg || ('YouTube検索でエラーが発生しました（HTTP ' + res.status + '）'));
+      }
+      return { items: data.items };
     }
 
     async function searchYouTubeVideosLive() {
@@ -5503,74 +5637,53 @@
       var btn = el('btn-yt-live-search');
       var resBox = el('yt-search-results');
       if (btn) { btn.disabled = true; btn.textContent = '🔄 検索中...'; }
+      _wizVideoSearchNotice = '🔄 YouTubeで「' + query + '」を検索しています...';
+      var noticeBox = el('yt-search-notice');
+      if (noticeBox) { noticeBox.textContent = _wizVideoSearchNotice; noticeBox.style.display = ''; }
       if (resBox) {
-        resBox.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--pri-dark);font-weight:600;font-size:13px;">🔄 YouTubeと厚労省・公的機関の定番動画から「' + esc(query) + '」を検索しています...</div>';
+        resBox.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--pri-dark);font-weight:600;font-size:13px;">🔄 検索中...</div>';
       }
 
-      var foundIds = [];
-      try {
-        var searchUrl = 'https://r.jina.ai/https://www.youtube.com/results?search_query=' + encodeURIComponent(query);
-        var resp = await fetchWithTimeout(searchUrl, {}, 15000);
-        if (resp.ok) {
-          var text = await resp.text();
-          var regex = /watch\?v=([a-zA-Z0-9_-]{11})/g;
-          var m;
-          while ((m = regex.exec(text)) !== null) {
-            if (foundIds.indexOf(m[1]) < 0) foundIds.push(m[1]);
-            if (foundIds.length >= 8) break;
-          }
-        }
-      } catch (e) {
-        console.warn('Live YouTube search via r.jina.ai failed:', e);
-      }
-
+      var result = await callYouTubeSearch(query);
       var liveItems = [];
-      if (foundIds.length > 0) {
-        var metaPromises = foundIds.map(async function (vid) {
-          try {
-            var oeResp = await fetchWithTimeout('https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=' + vid + '&format=json', {}, 10000);
-            if (!oeResp.ok) {
-              oeResp = await fetchWithTimeout('https://noembed.com/embed?url=https://www.youtube.com/watch?v=' + vid, {}, 10000);
-            }
-            if (oeResp.ok) {
-              var oe = await oeResp.json();
-              if (oe && oe.title) {
-                return {
-                  id: vid,
-                  isLive: true,
-                  category: cat,
-                  badge: '🆕 YouTube最新検索',
-                  title: oe.title,
-                  author: oe.author_name || 'YouTube',
-                  thumbnail: 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg'
-                };
-              }
-            }
-          } catch (e2) { }
-          return null;
-        });
-        var resolved = await Promise.all(metaPromises);
-        liveItems = resolved.filter(function (x) { return !!x; });
+      if (!result.error) {
+        liveItems = result.items.filter(function (v) { return v && /^[A-Za-z0-9_-]{11}$/.test(String(v.id || '')); })
+          .map(function (v) {
+            return {
+              id: v.id,
+              isLive: true,
+              category: cat,
+              badge: '🆕 YouTube検索結果',
+              title: v.title || '',
+              author: v.author || 'YouTube',
+              thumbnail: v.thumbnail || ('https://i.ytimg.com/vi/' + v.id + '/mqdefault.jpg')
+            };
+          });
       }
 
-      // 厚労省・公的機関の定番動画もキーワード＋カテゴリで同時検索
-      var qTokens = query.split(/[\s　]+/).map(function (s) { return s.trim().toLowerCase(); }).filter(function (s) { return s && s !== '厚生労働省' && s !== '障害福祉' && s !== '研修'; });
-      var officialMatches = OFFICIAL_VIDEO_LIBRARY.filter(function (v) {
-        if (liveItems.some(function (lv) { return lv.id === v.id; })) return false;
-        var hay = (String(v.title || '') + ' ' + String(v.category || '') + ' ' + String(v.author || '') + ' ' + String(v.badge || '')).toLowerCase();
-        var kwHit = qTokens.length > 0 && qTokens.some(function (tk) { return hay.indexOf(tk) >= 0; });
-        return kwHit || v.category === cat;
-      });
+      // 定番動画は検索語に本当に合うものだけを、検索結果の後ろに付ける
+      var officialMatches = officialVideosMatchingQuery(query, liveItems.map(function (v) { return v.id; }));
 
-      _wizVideoCandidates = officialMatches.concat(liveItems);
-      if (_wizVideoCandidates.length === 0) {
-        _wizVideoCandidates = OFFICIAL_VIDEO_LIBRARY.slice(0, 8);
+      // 検索結果を先頭に。失敗・0件のときに無関係な定番動画で埋めない。
+      _wizVideoCandidates = liveItems.concat(officialMatches);
+
+      if (result.error) {
+        _wizVideoSearchNotice = '⚠️ YouTube検索できていません（' + result.error + '：' + result.message + '）。'
+          + (officialMatches.length > 0
+            ? '下は検索結果ではなく、検索語に合う定番動画' + officialMatches.length + '件です。'
+            : '検索語に合う定番動画もありません。キーワードを変えるか、YouTubeサイトで直接探してURLを貼ってください。');
+      } else if (liveItems.length === 0) {
+        _wizVideoSearchNotice = '「' + query + '」でYouTubeの該当動画が見つかりませんでした。'
+          + (officialMatches.length > 0
+            ? '下は検索語に合う定番動画' + officialMatches.length + '件です。'
+            : 'キーワードを変えて再度検索してください。');
+      } else {
+        _wizVideoSearchNotice = '🔍 YouTube検索結果 ' + liveItems.length + '件（「' + query + '」）'
+          + (officialMatches.length > 0 ? '＋検索語に合う定番動画' + officialMatches.length + '件（後ろに表示）' : '');
       }
 
       if (btn) { btn.disabled = false; btn.textContent = '🔍 検索'; }
-      if (resBox) {
-        resBox.innerHTML = renderWizardVideoCardsHTML(el('cr-video') ? el('cr-video').value : '');
-      }
+      renderWizardVideoResults();
     }
 
     function loadCourseIntoWizardEditor(courseId, shouldScroll) {
@@ -5592,7 +5705,8 @@
 
       // 保存済み動画を候補リストに必ず含める（YouTube検索で採用した動画も正しく「✓ 採用中」にするため）
       var catVideos = OFFICIAL_VIDEO_LIBRARY.filter(function (v) { return v.category === _wizFilterCat; });
-      if (catVideos.length === 0) catVideos = OFFICIAL_VIDEO_LIBRARY.slice(0, 6);
+      // 区分に合う定番動画が無ければ空のまま（無関係な先頭動画を出さない）。
+      // 保存済み動画は下で必ず先頭に入る。
       var vidMatch = savedVideoUrl.match(/(?:watch\?v=|embed\/|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
       if (vidMatch && vidMatch[1]) {
         var savedVidId = vidMatch[1];
@@ -5612,6 +5726,7 @@
         }
       }
       _wizVideoCandidates = catVideos;
+      _wizVideoSearchNotice = '🏛️ 現在の採用動画と「' + _wizFilterCat + '」の定番動画です。違う動画を探すときは上の検索を使ってください。';
 
       renderMonthAssignModalBody();
       if (el('cr-category')) el('cr-category').value = tc.category;

@@ -600,59 +600,109 @@ function envGet(name: string): string | undefined {
   return deno?.env.get(name);
 }
 
-function keyFromJsonEnv(name: string): string | undefined {
-  const raw = envGet(name);
-  if (!raw) return undefined;
-  try {
-    const obj = JSON.parse(raw) as Record<string, string>;
-    return obj.default || Object.values(obj)[0];
-  } catch (_e) {
-    return undefined;
+// 新形式キー（sb_secret_ / sb_publishable_）の環境変数はJSONで渡る場合があり、
+// 構造（{"default": "..."} か入れ子か）に依存して値を取り違えると
+// PostgREST / Auth Admin が 401/403 を返す。JSON内のキーらしい文字列を
+// 全部候補として集め、順に試す（ai-generate と同じ対策）。
+function collectKeyStrings(value: unknown, out: string[], depth: number): void {
+  if (depth > 4 || out.length >= 8) return;
+  if (typeof value === "string") {
+    const v = value.trim();
+    if (/^(sb_(secret|publishable)_|eyJ)/.test(v) && !out.includes(v)) out.push(v);
+    return;
   }
+  if (Array.isArray(value)) {
+    value.forEach((v) => collectKeyStrings(v, out, depth + 1));
+    return;
+  }
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    if ("default" in obj) collectKeyStrings(obj.default, out, depth + 1);
+    Object.keys(obj).forEach((k) => {
+      if (k !== "default") collectKeyStrings(obj[k], out, depth + 1);
+    });
+  }
+}
+
+function keyCandidatesFromJsonEnv(name: string): string[] {
+  const raw = envGet(name);
+  if (!raw) return [];
+  const out: string[] = [];
+  try {
+    collectKeyStrings(JSON.parse(raw), out, 0);
+  } catch (_e) {
+    collectKeyStrings(raw, out, 0);
+  }
+  return out;
+}
+
+function dedupeStrings(list: Array<string | undefined>): string[] {
+  const out: string[] = [];
+  list.forEach((v) => {
+    const s = (v || "").trim();
+    if (s && !out.includes(s)) out.push(s);
+  });
+  return out;
 }
 
 function createSupabaseDeps(): Deps {
   const url = (envGet("SUPABASE_URL") || "").replace(/\/+$/, "");
-  const adminKey =
-    envGet("SUPABASE_SERVICE_ROLE_KEY") ||
-    keyFromJsonEnv("SUPABASE_SECRET_KEYS") ||
-    envGet("SUPABASE_SECRET_KEY") ||
-    "";
-  const publicKey =
-    envGet("SUPABASE_ANON_KEY") || keyFromJsonEnv("SUPABASE_PUBLISHABLE_KEYS") || adminKey;
-  if (!url || !adminKey) {
+  const adminKeys = dedupeStrings([
+    envGet("SUPABASE_SERVICE_ROLE_KEY"),
+    ...keyCandidatesFromJsonEnv("SUPABASE_SECRET_KEYS"),
+    envGet("SUPABASE_SECRET_KEY"),
+  ]);
+  const publicKeys = dedupeStrings([
+    envGet("SUPABASE_ANON_KEY"),
+    ...keyCandidatesFromJsonEnv("SUPABASE_PUBLISHABLE_KEYS"),
+    ...adminKeys,
+  ]);
+  if (!url || adminKeys.length === 0) {
     throw new ApiError(500, "server_not_configured", "サーバー設定が不足しています。管理者に連絡してください。");
   }
+  // 一度成功した管理キーを覚えて、以降はそれを先頭で使う
+  let preferredAdminKey = adminKeys[0];
 
-  function adminHeaders(): Record<string, string> {
-    const h: Record<string, string> = { apikey: adminKey, "Content-Type": "application/json" };
-    if (!adminKey.startsWith("sb_")) h.Authorization = "Bearer " + adminKey;
+  function adminHeaders(key: string): Record<string, string> {
+    const h: Record<string, string> = { apikey: key, "Content-Type": "application/json" };
+    if (!key.startsWith("sb_")) h.Authorization = "Bearer " + key;
     return h;
+  }
+
+  function orderedAdminKeys(): string[] {
+    return [preferredAdminKey, ...adminKeys.filter((k) => k !== preferredAdminKey)];
   }
 
   async function rest(
     path: string,
     init: { method?: string; body?: unknown; prefer?: string } = {},
   ): Promise<unknown> {
-    const headers = adminHeaders();
-    if (init.prefer) headers.Prefer = init.prefer;
-    const res = await fetch(url + "/rest/v1/" + path, {
-      method: init.method || "GET",
-      headers,
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    });
-    const text = await res.text();
-    let data: unknown = null;
-    try {
-      data = text ? JSON.parse(text) : null;
-    } catch (_e) { /* JSONでない応答はエラー扱い */ }
-    if (!res.ok) {
+    let lastErr: (Error & { status: number; code?: string }) | null = null;
+    for (const key of orderedAdminKeys()) {
+      const headers = adminHeaders(key);
+      if (init.prefer) headers.Prefer = init.prefer;
+      const res = await fetch(url + "/rest/v1/" + path, {
+        method: init.method || "GET",
+        headers,
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      });
+      const text = await res.text();
+      let data: unknown = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch (_e) { /* JSONでない応答はエラー扱い */ }
+      if (res.ok) {
+        preferredAdminKey = key;
+        return data;
+      }
       const err = new Error("rest request failed") as Error & { status: number; code?: string };
       err.status = res.status;
       err.code = (data as { code?: string } | null)?.code;
-      throw err;
+      lastErr = err;
+      // 認証エラーだけ次のキー候補を試す（401/403の書き込みは実行されていない）
+      if (res.status !== 401 && res.status !== 403) throw err;
     }
-    return data;
+    throw lastErr;
   }
 
   async function authAdmin(
@@ -660,23 +710,29 @@ function createSupabaseDeps(): Deps {
     method: string,
     body: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const res = await fetch(url + "/auth/v1/admin/" + path, {
-      method,
-      headers: adminHeaders(),
-      body: JSON.stringify(body),
-    });
-    const text = await res.text();
-    let data: Record<string, unknown> = {};
-    try {
-      data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-    } catch (_e) { /* ignore */ }
-    if (!res.ok) {
+    let lastErr: (Error & { status: number; code?: string }) | null = null;
+    for (const key of orderedAdminKeys()) {
+      const res = await fetch(url + "/auth/v1/admin/" + path, {
+        method,
+        headers: adminHeaders(key),
+        body: JSON.stringify(body),
+      });
+      const text = await res.text();
+      let data: Record<string, unknown> = {};
+      try {
+        data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      } catch (_e) { /* ignore */ }
+      if (res.ok) {
+        preferredAdminKey = key;
+        return data;
+      }
       const err = new Error("auth admin request failed") as Error & { status: number; code?: string };
       err.status = res.status;
       err.code = String(data.code || data.error_code || "");
-      throw err;
+      lastErr = err;
+      if (res.status !== 401 && res.status !== 403) throw err;
     }
-    return data;
+    throw lastErr;
   }
 
   const PROFILE_COLS = "id,login_name,display_name,role,is_active,legacy_staff_id";
@@ -689,13 +745,15 @@ function createSupabaseDeps(): Deps {
 
   return {
     async getCallerUser(jwt: string) {
-      const res = await fetch(url + "/auth/v1/user", {
-        headers: { apikey: publicKey, Authorization: "Bearer " + jwt },
-      });
-      if (!res.ok) return null;
-      const user = (await res.json()) as { id?: string; email?: string };
-      if (!user.id) return null;
-      return { id: user.id, email: user.email ?? null };
+      for (const key of publicKeys) {
+        const res = await fetch(url + "/auth/v1/user", {
+          headers: { apikey: key, Authorization: "Bearer " + jwt },
+        });
+        if (!res.ok) continue;
+        const user = (await res.json()) as { id?: string; email?: string };
+        if (user.id) return { id: user.id, email: user.email ?? null };
+      }
+      return null;
     },
     getProfileById: (id) => oneProfile("id=eq." + encodeURIComponent(id)),
     getProfileByLegacyId: (legacyId) =>

@@ -76,7 +76,7 @@ interface GeminiCallResult {
 interface Deps {
   // JWTを検証して呼び出し元ユーザーを返す。無効なら null
   getCallerUser(jwt: string): Promise<{ id: string } | null>;
-  getProfileById(id: string): Promise<Profile | null>;
+  getProfileById(id: string, callerJwt?: string): Promise<Profile | null>;
   // シークレット GEMINI_API_KEY。未設定なら undefined
   getGeminiApiKey(): string | undefined;
   // Gemini generateContent 呼び出し。タイムアウト時は name="AbortError" 等の例外
@@ -228,7 +228,7 @@ async function requireActiveStaff(deps: Deps, req: Request): Promise<Profile> {
   if (!user) {
     throw new ApiError(401, "invalid_token", "ログインの有効期限が切れています。再度ログインしてください。");
   }
-  const profile = await deps.getProfileById(user.id);
+  const profile = await deps.getProfileById(user.id, m[1].trim());
   if (!profile) {
     throw new ApiError(403, "profile_not_found", "このアカウントには職員情報が登録されていません。");
   }
@@ -602,59 +602,151 @@ function envGet(name: string): string | undefined {
   return deno?.env.get(name);
 }
 
-function keyFromJsonEnv(name: string): string | undefined {
-  const raw = envGet(name);
-  if (!raw) return undefined;
-  try {
-    const obj = JSON.parse(raw) as Record<string, string>;
-    return obj.default || Object.values(obj)[0];
-  } catch (_e) {
-    return undefined;
+// 新形式キー（sb_secret_ / sb_publishable_）の環境変数はJSONで渡る場合があり、
+// 構造（{"default": "..."} か入れ子か）に依存して値を取り違えると
+// PostgREST が 401/403 を返し「職員情報の確認に失敗」になる。
+// そのためJSON内のキーらしい文字列を全部候補として集め、順に試す。
+export function collectKeyStrings(value: unknown, out: string[], depth: number): void {
+  if (depth > 4 || out.length >= 8) return;
+  if (typeof value === "string") {
+    const v = value.trim();
+    if (/^(sb_(secret|publishable)_|eyJ)/.test(v) && !out.includes(v)) out.push(v);
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((v) => collectKeyStrings(v, out, depth + 1));
+    return;
+  }
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    // default を先に試す
+    if ("default" in obj) collectKeyStrings(obj.default, out, depth + 1);
+    Object.keys(obj).forEach((k) => {
+      if (k !== "default") collectKeyStrings(obj[k], out, depth + 1);
+    });
   }
 }
 
-function createSupabaseDeps(): Deps {
-  function supabaseConfig(): { url: string; adminKey: string; publicKey: string } {
-    const url = (envGet("SUPABASE_URL") || "").replace(/\/+$/, "");
-    const adminKey =
-      envGet("SUPABASE_SERVICE_ROLE_KEY") ||
-      keyFromJsonEnv("SUPABASE_SECRET_KEYS") ||
-      envGet("SUPABASE_SECRET_KEY") ||
-      "";
-    const publicKey =
-      envGet("SUPABASE_ANON_KEY") || keyFromJsonEnv("SUPABASE_PUBLISHABLE_KEYS") || adminKey;
-    if (!url || !adminKey) {
-      throw new ApiError(500, "server_not_configured", "サーバー設定が不足しています。管理者に連絡してください。");
-    }
-    return { url, adminKey, publicKey };
+function keyCandidatesFromJsonEnv(name: string): string[] {
+  const raw = envGet(name);
+  if (!raw) return [];
+  const out: string[] = [];
+  try {
+    collectKeyStrings(JSON.parse(raw), out, 0);
+  } catch (_e) {
+    // JSONでなければ単体のキー文字列として扱う
+    collectKeyStrings(raw, out, 0);
   }
+  return out;
+}
 
+function dedupeStrings(list: Array<string | undefined>): string[] {
+  const out: string[] = [];
+  list.forEach((v) => {
+    const s = (v || "").trim();
+    if (s && !out.includes(s)) out.push(s);
+  });
+  return out;
+}
+
+// キー種別に合わせたヘッダー。新形式キー（sb_...）はJWTではないため
+// Authorization: Bearer には載せず apikey ヘッダーだけで送る。
+function headersForKey(key: string): Record<string, string> {
+  const h: Record<string, string> = { apikey: key };
+  if (!key.startsWith("sb_")) h.Authorization = "Bearer " + key;
+  return h;
+}
+
+interface SupabaseKeySet {
+  url: string;
+  adminKeys: string[];
+  publicKeys: string[];
+}
+
+function supabaseKeySet(): SupabaseKeySet {
+  const url = (envGet("SUPABASE_URL") || "").replace(/\/+$/, "");
+  const adminKeys = dedupeStrings([
+    envGet("SUPABASE_SERVICE_ROLE_KEY"),
+    ...keyCandidatesFromJsonEnv("SUPABASE_SECRET_KEYS"),
+    envGet("SUPABASE_SECRET_KEY"),
+  ]);
+  const publicKeys = dedupeStrings([
+    envGet("SUPABASE_ANON_KEY"),
+    ...keyCandidatesFromJsonEnv("SUPABASE_PUBLISHABLE_KEYS"),
+    ...adminKeys,
+  ]);
+  if (!url || adminKeys.length === 0) {
+    throw new ApiError(500, "server_not_configured", "サーバー設定が不足しています。管理者に連絡してください。");
+  }
+  return { url, adminKeys, publicKeys };
+}
+
+// staff_profiles を1件引く。HTTPエラーは status を返し、呼び出し側で次の候補を試す。
+async function fetchProfileOnce(
+  url: string,
+  headers: Record<string, string>,
+  id: string,
+): Promise<{ status: number; profile: Profile | null }> {
+  const res = await fetch(
+    url + "/rest/v1/staff_profiles?select=id,role,is_active&id=eq." +
+      encodeURIComponent(id) + "&limit=1",
+    { headers },
+  );
+  if (!res.ok) return { status: res.status, profile: null };
+  const rows = (await res.json()) as Profile[];
+  return { status: res.status, profile: Array.isArray(rows) && rows.length > 0 ? rows[0] : null };
+}
+
+// 職員情報の照会。管理キー候補を順に試し、全部だめなら呼び出し元本人の
+// JWTでも引く（画面側 auth-guard と同じ経路。id=本人の行だけを引くため、
+// 役割はDBの行から読むので申告詐称にはならない）。
+// 空配列（RLSで見えない等）も「見つからない」と即断せず次の候補を試す。
+export async function lookupProfile(id: string, callerJwt?: string): Promise<Profile | null> {
+  const { url, adminKeys, publicKeys } = supabaseKeySet();
+  let lastStatus = 0;
+  const attempts: Array<Record<string, string>> = adminKeys.map(headersForKey);
+  if (callerJwt && publicKeys.length > 0) {
+    attempts.push({ apikey: publicKeys[0], Authorization: "Bearer " + callerJwt });
+  }
+  for (const headers of attempts) {
+    let result: { status: number; profile: Profile | null };
+    try {
+      result = await fetchProfileOnce(url, headers, id);
+    } catch (_e) {
+      lastStatus = 0;
+      continue;
+    }
+    lastStatus = result.status;
+    if (result.profile) return result.profile;
+    // 200で空・401/403等は次の候補へ。それ以外のエラーも候補を変えて再試行する
+  }
+  if (lastStatus >= 200 && lastStatus < 300) return null; // 全候補で空＝本当に未登録
+  console.error("profile lookup failed", "http", lastStatus || "network");
+  throw new ApiError(
+    500,
+    "profile_lookup_failed",
+    "職員情報の確認に失敗しました" + (lastStatus ? "（HTTP " + lastStatus + "）" : "") +
+      "。時間をおいて再度お試しください。",
+  );
+}
+
+async function fetchCallerUser(jwt: string): Promise<{ id: string } | null> {
+  const { url, publicKeys } = supabaseKeySet();
+  for (const key of publicKeys) {
+    const res = await fetch(url + "/auth/v1/user", {
+      headers: { apikey: key, Authorization: "Bearer " + jwt },
+    });
+    if (!res.ok) continue;
+    const user = (await res.json()) as { id?: string };
+    if (user.id) return { id: user.id };
+  }
+  return null;
+}
+
+function createSupabaseDeps(): Deps {
   return {
-    async getCallerUser(jwt: string) {
-      const { url, publicKey } = supabaseConfig();
-      const res = await fetch(url + "/auth/v1/user", {
-        headers: { apikey: publicKey, Authorization: "Bearer " + jwt },
-      });
-      if (!res.ok) return null;
-      const user = (await res.json()) as { id?: string };
-      if (!user.id) return null;
-      return { id: user.id };
-    },
-    async getProfileById(id: string) {
-      const { url, adminKey } = supabaseConfig();
-      const headers: Record<string, string> = { apikey: adminKey };
-      if (!adminKey.startsWith("sb_")) headers.Authorization = "Bearer " + adminKey;
-      const res = await fetch(
-        url + "/rest/v1/staff_profiles?select=id,role,is_active&id=eq." +
-          encodeURIComponent(id) + "&limit=1",
-        { headers },
-      );
-      if (!res.ok) {
-        throw new ApiError(500, "profile_lookup_failed", "職員情報の確認に失敗しました。時間をおいて再度お試しください。");
-      }
-      const rows = (await res.json()) as Profile[];
-      return Array.isArray(rows) && rows.length > 0 ? rows[0] : null;
-    },
+    getCallerUser: (jwt: string) => fetchCallerUser(jwt),
+    getProfileById: (id: string, callerJwt?: string) => lookupProfile(id, callerJwt),
     getGeminiApiKey() {
       const key = envGet("GEMINI_API_KEY");
       return key && key.trim().length > 0 ? key.trim() : undefined;
@@ -701,8 +793,6 @@ function createSupabaseDeps(): Deps {
   };
 }
 
-// Edge Function として実行されたときだけ待ち受ける（ローカル検証時は import のみ）
-// ハンドラーは1つだけ作って使い回す（レート制限の記録を保持するため）
 const denoRuntime = (globalThis as {
   Deno?: { serve: (handler: (req: Request) => Promise<Response>) => void };
 }).Deno;
