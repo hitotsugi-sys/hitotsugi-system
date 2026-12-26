@@ -140,7 +140,9 @@ function objSchema(
   properties: Record<string, unknown>,
   required: string[],
 ): Record<string, unknown> {
-  return { type: "object", properties, required, additionalProperties: false };
+  // additionalProperties:false は公式対応だが、モデル側の文法生成で
+  // 拒否・5xxになる余地を減らすため付けない（余分な項目は画面側検証で無視できる）。
+  return { type: "object", properties, required };
 }
 function arrSchema(
   items: Record<string, unknown>,
@@ -499,45 +501,50 @@ interface GeminiParsed {
   usage?: Record<string, number>;
 }
 
+// Geminiエラー本文から、キー・個人情報を含まない範囲で理由要約を取り出す。
+// Google標準形式 { error: { code, message, status } } の status/message のみ使い、
+// キーらしい文字列・URL・長い文字列は伏せて切り詰める。
+export function summarizeGeminiError(data: unknown): string {
+  const err = (data as { error?: { code?: unknown; message?: unknown; status?: unknown } } | null)?.error;
+  if (!err || typeof err !== "object") return "";
+  const parts: string[] = [];
+  if (typeof err.status === "string" && /^[A-Z_]+$/.test(err.status)) parts.push(err.status);
+  if (typeof err.message === "string" && err.message.trim()) {
+    let msg = err.message.replace(/\s+/g, " ").trim();
+    msg = msg.replace(/AIza[0-9A-Za-z_-]+/g, "[key]")
+      .replace(/sb_(secret|publishable)_[0-9A-Za-z_-]+/g, "[key]")
+      .replace(/https?:\/\/\S+/g, "[url]");
+    if (msg.length > 240) msg = msg.slice(0, 240) + "…";
+    parts.push(msg);
+  }
+  return parts.join(": ");
+}
+
 // Gemini応答を検証してテキストを取り出す。失敗理由は日本語メッセージで返す
 function parseGeminiResult(result: GeminiCallResult): GeminiParsed {
   const data = (result.data ?? {}) as Record<string, unknown>;
 
   if (result.status < 200 || result.status >= 300) {
-    // Gemini側のエラー本文は返さない（キーや入力が混ざる余地を断つ）
+    const detail = summarizeGeminiError(data);
+    const suffix = "（Gemini HTTP " + result.status + (detail ? " / " + detail : "") + "）";
     if (result.status === 400) {
-      throw new ApiError(
-        502,
-        "ai_bad_request",
-        "AIへのリクエストが受け付けられませんでした。入力内容やモデル設定を確認してください。",
-      );
+      throw new ApiError(502, "ai_bad_request",
+        "AIへのリクエストが受け付けられませんでした" + suffix + "。入力内容やモデル・スキーマ設定を確認してください。");
     }
     if (result.status === 401 || result.status === 403) {
-      throw new ApiError(
-        502,
-        "ai_auth_failed",
-        "AIの認証に失敗しました。APIキーの設定（有効か・制限に当たっていないか）を管理者が確認してください。",
-      );
+      throw new ApiError(502, "ai_auth_failed",
+        "AIの認証に失敗しました" + suffix + "。APIキーの設定を管理者が確認してください。");
     }
     if (result.status === 404) {
-      throw new ApiError(
-        502,
-        "ai_model_unavailable",
-        "指定されたAIモデルが見つかりません。モデル名が現在も使えるか管理者が確認してください。",
-      );
+      throw new ApiError(502, "ai_model_unavailable",
+        "指定されたAIモデルが見つかりません" + suffix + "。モデル名が現在も使えるか管理者が確認してください。");
     }
     if (result.status === 429) {
-      throw new ApiError(
-        429,
-        "ai_quota_exceeded",
-        "AIの利用上限に達しています。時間をおくか、料金プラン・上限設定を管理者が確認してください。",
-      );
+      throw new ApiError(429, "ai_quota_exceeded",
+        "AIの利用上限に達しています" + suffix + "。時間をおくか、料金プラン・上限設定を管理者が確認してください。");
     }
-    throw new ApiError(
-      502,
-      "ai_upstream_error",
-      "AI側でエラーが発生しました。時間をおいて再度お試しください。",
-    );
+    throw new ApiError(502, "ai_upstream_error",
+      "AI側で一時的なエラーが発生しました" + suffix + "。時間をおいて再度お試しください。");
   }
 
   const promptFeedback = data.promptFeedback as { blockReason?: string } | undefined;
@@ -717,37 +724,56 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       let usedModel = validated.model;
       let fallbackUsed = false;
       let timeoutRetryUsed = false;
-      let result: GeminiCallResult;
-      try {
-        result = await callOnce(usedModel, cfg.thinkingLevel, cfg.timeoutMs);
-      } catch (e) {
-        if (!(e instanceof ApiError) || e.code !== "ai_timeout" || remainingMs() < 10_000) {
-          throw e;
+      let schemaRetryUsed = false;
+      let upstreamRetryUsed = false;
+      let useSchema = !!(validated.json && cfg.responseJsonSchema);
+      let thinkingLevel: ThinkingLevel = cfg.thinkingLevel;
+      let result: GeminiCallResult | undefined;
+      // 再試行は最大3回まで: 404→次モデル、400→スキーマなし、
+      // 5xx→スキーマなしで再試行、タイムアウト→軽量モデル。
+      // 19:14の502は表示文言から上流5xx（ai_upstream_error）が本命のため、
+      // スキーマ起因の5xxでも落とさずスキーマなしで拾う。
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          result = await callOnce(
+            usedModel, thinkingLevel,
+            attempt === 0 ? cfg.timeoutMs : cfg.retryTimeoutMs, useSchema,
+          );
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.code !== "ai_timeout" ||
+              timeoutRetryUsed || remainingMs() < 10_000) throw e;
+          timeoutRetryUsed = true;
+          usedModel = LIGHT_MODEL;
+          thinkingLevel = "MINIMAL";
+          console.error("ai-generate: timeout, retrying with light model", validated.purpose);
+          continue;
         }
-        // タイムアウト再試行: 軽量モデル＋思考最小で1回だけ
-        timeoutRetryUsed = true;
-        usedModel = LIGHT_MODEL;
-        console.error("ai-generate: timeout, retrying with light model", validated.model, "->", usedModel);
-        result = await callOnce(usedModel, "MINIMAL", cfg.retryTimeoutMs);
+        if (result.status >= 200 && result.status < 300) break;
+        console.error(
+          "ai-generate: gemini error", validated.purpose, usedModel,
+          "http", result.status, "schema", useSchema ? "on" : "off",
+          summarizeGeminiError(result.data) || "(no detail)",
+        );
+        if (remainingMs() < 10_000) break;
+        if (result.status === 404 && !fallbackUsed && ALLOWED_MODELS.length > 1) {
+          const idx = ALLOWED_MODELS.indexOf(usedModel);
+          usedModel = ALLOWED_MODELS[(idx + 1) % ALLOWED_MODELS.length];
+          fallbackUsed = true;
+          continue;
+        }
+        if (result.status === 400 && useSchema && !schemaRetryUsed) {
+          useSchema = false;
+          schemaRetryUsed = true;
+          continue;
+        }
+        if (result.status >= 500 && !upstreamRetryUsed) {
+          upstreamRetryUsed = true;
+          useSchema = false;
+          continue;
+        }
+        break;
       }
-      if (result.status === 404 && ALLOWED_MODELS.length > 1 && remainingMs() >= 10_000) {
-        const idx = ALLOWED_MODELS.indexOf(usedModel);
-        const nextModel = ALLOWED_MODELS[(idx + 1) % ALLOWED_MODELS.length];
-        console.error("ai-generate: model unavailable, falling back", usedModel, "->", nextModel);
-        usedModel = nextModel;
-        fallbackUsed = true;
-        result = await callOnce(usedModel, cfg.thinkingLevel, cfg.retryTimeoutMs);
-      }
-
-      if (
-        result.status === 400 && validated.json && cfg.responseJsonSchema &&
-        remainingMs() >= 10_000
-      ) {
-        // スキーマが現行モデルで受け付けられない場合に全滅させない。
-        // スキーマなしJSONモードで1回だけ再試行する（画面側解析が受ける）。
-        console.error("ai-generate: schema rejected, retrying without schema", validated.purpose);
-        result = await callOnce(usedModel, cfg.thinkingLevel, cfg.retryTimeoutMs, false);
-      }
+      if (!result) throw new ApiError(502, "ai_upstream_error", "AIから応答が返りませんでした。");
 
       const parsed = parseGeminiResult(result);
       return jsonResponse(200, {
@@ -757,6 +783,8 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
           ? { requestedModel: validated.model, fallbackUsed: fallbackUsed || timeoutRetryUsed }
           : {}),
         ...(timeoutRetryUsed ? { timeoutRetryUsed: true } : {}),
+        ...(schemaRetryUsed ? { schemaRetryUsed: true } : {}),
+        ...(upstreamRetryUsed ? { upstreamRetryUsed: true } : {}),
         purpose: validated.purpose,
         ...(parsed.usage ? { usage: parsed.usage } : {}),
       });
