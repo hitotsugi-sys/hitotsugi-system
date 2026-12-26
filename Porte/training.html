@@ -1603,7 +1603,7 @@
         <div style="border:1.5px solid var(--bdr);border-radius:14px;padding:14px;">
           <div style="font-size:14px;font-weight:700;color:var(--pri-dark);margin-bottom:10px;">🔑 管理者判定について</div>
           <div style="font-size:12px;color:var(--sub);line-height:1.7;">
-            管理者メニューは、ログインした人の役割（管理者）で判定します。
+            管理者メニューは、ログインした人の役割（管理者）か、役職（管理者・サービス管理責任者）で判定します。
             画面内の管理者暗証番号（PIN）は廃止しました。
           </div>
         </div>
@@ -1623,7 +1623,7 @@
       <div class="modal-body" style="padding:24px 20px;">
         <div style="font-size:36px;margin-bottom:8px;">🔐</div>
         <div style="font-size:15px;font-weight:600;color:var(--pri-dark);margin-bottom:6px;">管理者暗証番号を入力</div>
-        <div style="font-size:12px;color:var(--sub);margin-bottom:16px;">星取表および研修作成は管理者のみ閲覧可能です<br>管理者はログイン時の役割で判定します</div>
+        <div style="font-size:12px;color:var(--sub);margin-bottom:16px;">星取表および研修作成は管理者・サービス管理責任者のみ閲覧可能です<br>管理者はログイン時の役割・役職で判定します</div>
         <form onsubmit="event.preventDefault();verifyAdminPin();"
           style="display:flex;flex-direction:column;align-items:center;">
           <input type="password" id="input-admin-pin" inputmode="numeric" pattern="[0-9]*" maxlength="8"
@@ -2118,14 +2118,33 @@
       return true;
     }
 
-    // ─── 管理者判定（Authプロフィールの役割のみ） ─────────
+    // ─── 管理者判定 ─────────────────────────────────────
+    // 開けるのは次のどちらかだけ（全職員には開けない）:
+    //  1) Authプロフィールの役割が管理者（staff_profiles.role が hq / store_admin）
+    //  2) 役職が「管理者」「サービス管理責任者」の職員（role=staff でも開ける）
+    // 役職は、Authで確定した自分のスタッフIDで名簿RPCを引き当てて判定する。
+    // 画面内PIN・ブラウザ保存値・氏名では決めない。判定できない場合は開けない。
     async function refreshTrainingAdminAuth() {
       _isAdminAuthenticated = false;
       try {
-        if (window.HitotsugiAuth && HitotsugiAuth.getCurrentProfile) {
-          var prof = await HitotsugiAuth.getCurrentProfile();
-          _isAdminAuthenticated = !!(prof && prof.role === 'admin');
-        }
+        if (!window.HitotsugiAuth || !HitotsugiAuth.getCurrentProfile) return false;
+        var prof = await HitotsugiAuth.getCurrentProfile();
+        if (!prof || prof.role === 'register') return false;
+        if (prof.role === 'admin') { _isAdminAuthenticated = true; return true; }
+        if (prof.role !== 'staff') return false;
+        var myIds = [prof.staffId, prof.loginName].map(function (v) {
+          return String(v || '').trim().toLowerCase().replace(/^staff-/, '');
+        }).filter(Boolean);
+        if (!myIds.length) return false;
+        var sb = HitotsugiAuth.getClient ? HitotsugiAuth.getClient() : null;
+        if (!sb || !sb.rpc) return false;
+        var res = await sb.rpc('list_staff_names');
+        if (res.error || !Array.isArray(res.data)) return false;
+        var me = res.data.filter(function (s) {
+          return myIds.indexOf(String(s.id || '').trim().toLowerCase()) >= 0;
+        })[0];
+        if (!me || !isStaffActive(me)) return false;
+        _isAdminAuthenticated = (me.role === '管理者' || me.role === 'サービス管理責任者');
       } catch (e) { _isAdminAuthenticated = false; }
       return _isAdminAuthenticated;
     }
@@ -2133,7 +2152,7 @@
     // ─── Supabase / localStorage データ同期 ───────────────
     async function loadAllTrainingData() {
       try {
-        // 管理者判定はAuthプロフィールの役割のみ（画面内PIN・初期値は使わない）
+        // 管理者判定はAuth役割＋役職（管理者・サビ管）。画面内PIN・初期値は使わない
         await refreshTrainingAdminAuth();
 
         // 月替わり自動同期設定（デフォルトON）
@@ -2287,11 +2306,15 @@
           updated_at: new Date().toISOString()
         };
       });
-      var res = await sb.from('研修受講記録').upsert(rows, { onConflict: 'id' }).select();
-      if (res.error) throw res.error;
-      if (!res.data || res.data.length !== rows.length) {
-        throw new Error('権限がないため保存できませんでした（受講記録 ' +
-          (res.data ? res.data.length : 0) + '/' + rows.length + '件）');
+      // 件数上限対策: 返却行数が1000件で打ち切られても誤判定しないよう500件ずつ送る
+      for (var ci = 0; ci < rows.length; ci += 500) {
+        var chunk = rows.slice(ci, ci + 500);
+        var res = await sb.from('研修受講記録').upsert(chunk, { onConflict: 'id' }).select();
+        if (res.error) throw res.error;
+        if (!res.data || res.data.length !== chunk.length) {
+          throw new Error('権限がないため保存できませんでした（受講記録 ' +
+            (res.data ? res.data.length : 0) + '/' + chunk.length + '件）');
+        }
       }
     }
 
@@ -2308,12 +2331,24 @@
           updated_at: new Date().toISOString()
         };
       });
-      var res = await sb.from('委員会議事録').upsert(rows, { onConflict: 'id' }).select();
-      if (res.error) throw res.error;
-      if (!res.data || res.data.length !== rows.length) {
-        throw new Error('権限がないため保存できませんでした（議事録 ' +
-          (res.data ? res.data.length : 0) + '/' + rows.length + '件）');
+      for (var ci = 0; ci < rows.length; ci += 500) {
+        var chunk = rows.slice(ci, ci + 500);
+        var res = await sb.from('委員会議事録').upsert(chunk, { onConflict: 'id' }).select();
+        if (res.error) throw res.error;
+        if (!res.data || res.data.length !== chunk.length) {
+          throw new Error('権限がないため保存できませんでした（議事録 ' +
+            (res.data ? res.data.length : 0) + '/' + chunk.length + '件）');
+        }
       }
+    }
+
+    var _trainingLoadWarned = {};
+    function warnTrainingLoadError(label, e) {
+      // 取得失敗を空表示・端末内表示のままにせず、1回だけ知らせる
+      console.warn(label + ' load error:', e);
+      if (_trainingLoadWarned[label]) return;
+      _trainingLoadWarned[label] = true;
+      alert(label + 'の取得に失敗しました。表示はこの端末内のデータの可能性があります: ' + ((e && e.message) || e));
     }
 
     async function getStorageData(key, defVal) {
@@ -2328,9 +2363,15 @@
         if (!sb) return locVal !== null ? locVal : defVal;
 
         if (key === 'porte_training_records') {
-          var trRes = await sb.from('研修受講記録').select('data');
-          if (!trRes.error && trRes.data && trRes.data.length > 0) {
-            var list = trRes.data.map(function (row) { return row.data; }).filter(Boolean);
+          var trRows = null;
+          try {
+            // 件数上限対策: 全件ページング取得
+            trRows = await HitotsugiAuth.fetchAllPages(function () {
+              return sb.from('研修受講記録').select('data').order('id', { ascending: true });
+            });
+          } catch (trErr) { warnTrainingLoadError('研修受講記録', trErr); }
+          if (trRows && trRows.length > 0) {
+            var list = trRows.map(function (row) { return row.data; }).filter(Boolean);
             if (Array.isArray(locVal) && locVal.length > 0) {
               var mergedTr = mergeRecordsArrays(list, locVal);
               if (mergedTr.length > list.length) await upsertTrainingRecordsToTable(sb, mergedTr).catch(function (e) { console.warn('training records migration:', e); });
@@ -2340,9 +2381,14 @@
             return list;
           }
         } else if (key === 'porte_committee_minutes') {
-          var cmRes = await sb.from('委員会議事録').select('data');
-          if (!cmRes.error && cmRes.data && cmRes.data.length > 0) {
-            var cmList = cmRes.data.map(function (row) { return row.data; }).filter(Boolean);
+          var cmRows = null;
+          try {
+            cmRows = await HitotsugiAuth.fetchAllPages(function () {
+              return sb.from('委員会議事録').select('data').order('id', { ascending: true });
+            });
+          } catch (cmErr) { warnTrainingLoadError('委員会議事録', cmErr); }
+          if (cmRows && cmRows.length > 0) {
+            var cmList = cmRows.map(function (row) { return row.data; }).filter(Boolean);
             localStorage.setItem(key, JSON.stringify(cmList));
             return cmList;
           }
@@ -2415,7 +2461,7 @@
     }
 
     function isStaffAdminRole(s) {
-      // 管理者判定はAuthプロフィールの役割のみ（氏名・役職では決めない）
+      // 管理者判定は refreshTrainingAdminAuth の結果のみ（氏名・保存値では決めない）
       return _isAdminAuthenticated === true;
     }
 
@@ -2686,13 +2732,13 @@
       if (_isAdminAuthenticated) {
         switchMode('admin');
       } else {
-        alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
+        alert('管理者メニューは、管理者・サービス管理責任者の役職の人だけが開けます。');
       }
     }
 
     function openPinModal() {
-      // 画面内PINは廃止。管理者はログイン時の役割で判定する
-      alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
+      // 画面内PINは廃止。管理者はログイン時の役割・役職で判定する
+      alert('管理者メニューは、管理者・サービス管理責任者の役職の人だけが開けます。');
     }
 
     function closePinModal() {
@@ -2701,7 +2747,7 @@
 
     function verifyAdminPin() {
       closePinModal();
-      alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
+      alert('管理者メニューは、管理者・サービス管理責任者の役職の人だけが開けます。');
     }
 
     function logoutAdmin() {
@@ -2711,13 +2757,13 @@
     }
 
     async function changeAdminPin() {
-      alert('管理者暗証番号（PIN）は廃止しました。管理者はログイン時の役割で判定します。');
+      alert('管理者暗証番号（PIN）は廃止しました。管理者はログイン時の役割・役職で判定します。');
     }
 
     // ─── モード切替 ─────────────────────────────────────────
     function switchMode(mode) {
       if (mode === 'admin' && !_isAdminAuthenticated) {
-        alert('管理者メニューは、管理者の役割でログインした人だけが開けます。');
+        alert('管理者メニューは、管理者・サービス管理責任者の役職の人だけが開けます。');
         return;
       }
 

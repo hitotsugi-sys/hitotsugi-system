@@ -674,11 +674,12 @@
 
     // ── 商品一覧（バーコードマップ・登録モード検索の両方で使用） ──
     function loadProducts() {
-      sb.from('products').select('id,name,name_kana,barcode,price,sell_price').eq('status', 'active')
-        .order('name', { ascending: true })
-        .then(function (res) {
-          if (res.error) { showToast('商品一覧の取得に失敗しました: ' + res.error.message, 'warn'); return; }
-          allProducts = res.data || [];
+      // 件数上限対策: 商品が1000件を超えても欠けないよう全件ページング取得
+      HitotsugiAuth.fetchAllPages(function () {
+        return sb.from('products').select('id,name,name_kana,barcode,price,sell_price').eq('status', 'active')
+          .order('name', { ascending: true }).order('id', { ascending: true });
+      }).then(function (rows) {
+          allProducts = rows || [];
           barcodeMap = {};
           allProducts.forEach(function (p) {
             if (p.barcode) {
@@ -686,6 +687,11 @@
             }
           });
           renderProductList();
+        }).catch(function (e) {
+          // 空一覧（全バーコード未登録）に見せないよう、エラーとして表示する
+          showToast('商品一覧の取得に失敗しました: ' + ((e && e.message) || e), 'warn');
+          var list = document.getElementById('product-list');
+          if (list) list.innerHTML = '<div class="plist-item">商品一覧の取得に失敗しました。再読み込みしてください</div>';
         });
     }
     loadProducts();

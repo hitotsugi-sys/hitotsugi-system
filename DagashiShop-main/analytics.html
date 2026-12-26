@@ -298,19 +298,16 @@ function getDateRange() {
 }
 
 async function fetchJsonRows(url, headers, label) {
-  var res = await fetch(url, { headers: headers });
-  if (!res.ok) throw new Error(label + 'の取得に失敗しました');
-  var rows = await res.json().catch(function() { return null; });
-  if (!Array.isArray(rows)) throw new Error(label + 'の取得に失敗しました');
-  return rows;
+  // 件数上限対策: 期間が長く1000件を超えても集計が欠けないよう全件ページング取得
+  return HitotsugiAuth.fetchAllRestPages(url, headers, label);
 }
 
 async function fetchAll(from, to) {
-  var headers = { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON };
+  var headers = await HitotsugiAuth.sessionHeaders();
   var [dr, ir, sr] = await Promise.all([
-    fetchJsonRows(SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + from + '&date=lte.' + to + '&select=date,sales_total,diff&order=date.asc', headers, '日計表'),
+    fetchJsonRows(SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + from + '&date=lte.' + to + '&select=date,sales_total,diff&order=date.asc,id.asc', headers, '日計表'),
     fetchAllItems(from, to, headers),
-    fetchJsonRows(SUPABASE_URL + '/rest/v1/savings?date=gte.' + from + '&date=lte.' + to + '&select=id,date,partner,content,withdrawal&order=date.asc', headers, '積立金')
+    fetchJsonRows(SUPABASE_URL + '/rest/v1/savings?date=gte.' + from + '&date=lte.' + to + '&select=id,date,partner,content,withdrawal&order=date.asc,id.asc', headers, '積立金')
   ]);
   return { daily: dr, items: ir, savings: sr };
 }
@@ -697,20 +694,18 @@ async function loadMonthlySummary() {
   var fmtD = function(dt) {
     return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
   };
-  var headers = { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON };
   try {
+    var headers = await HitotsugiAuth.sessionHeaders();
     var [rows, savRows] = await Promise.all([
-      fetch(
-        SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + fmtD(startD) + '&date=lte.' + fmtD(endD) + '&select=date,sales_total&order=date.asc',
-        { headers: headers }
-      ).then(function(r){ return r.json(); }),
-      fetch(
-        SUPABASE_URL + '/rest/v1/savings?date=gte.' + fmtD(startD) + '&date=lte.' + fmtD(endD) + '&select=id,date,partner,content,withdrawal&order=date.asc',
-        { headers: headers }
-      ).then(function(r){ return r.json(); })
+      fetchJsonRows(
+        SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + fmtD(startD) + '&date=lte.' + fmtD(endD) + '&select=date,sales_total&order=date.asc,id.asc',
+        headers, '日計表（月別集計）'
+      ),
+      fetchJsonRows(
+        SUPABASE_URL + '/rest/v1/savings?date=gte.' + fmtD(startD) + '&date=lte.' + fmtD(endD) + '&select=id,date,partner,content,withdrawal&order=date.asc,id.asc',
+        headers, '積立金（月別集計）'
+      )
     ]);
-    rows = Array.isArray(rows) ? rows : [];
-    savRows = Array.isArray(savRows) ? savRows : [];
 
     var map = {};
     var months = [];
@@ -748,6 +743,7 @@ async function loadMonthlySummary() {
     renderMonthlyTable(list);
   } catch(e) {
     console.error('loadMonthlySummary error:', e);
+    alert('月別集計の取得に失敗しました。表示されている数値は古い可能性があります: ' + (e.message || e));
   }
 }
 

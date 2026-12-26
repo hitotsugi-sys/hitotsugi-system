@@ -5,35 +5,69 @@
 
 // ── REST ヘルパー ─────────────────────────────────────
 
-function sbFetch(path, opts) {
+async function sbFetch(path, opts) {
   opts = opts || {};
   var url = SUPABASE_URL + '/rest/v1/' + path;
   var method = opts.method || 'GET';
-  var headers = {
-    'apikey':        SUPABASE_ANON,
-    'Authorization': 'Bearer ' + SUPABASE_ANON,
+  // Authorizationはログインセッションのトークン（anonキーはapikeyのみ）。
+  // セッションが無ければ sessionHeaders が例外にし、anon送信には落とさない。
+  if (!window.HitotsugiAuth || !window.HitotsugiAuth.sessionHeaders) {
+    throw new Error('ログイン情報が取得できません。再度ログインしてください');
+  }
+  var baseHeaders = await window.HitotsugiAuth.sessionHeaders({
     'Content-Type':  'application/json',
     'Prefer':        opts.prefer || 'return=representation'
-  };
-  // GETリクエストは最大10000件を取得
-  if (method === 'GET') {
-    headers['Range-Unit'] = 'items';
-    headers['Range'] = '0-9999';
-  }
-  return fetch(url, {
-    method:  opts.method  || 'GET',
-    headers: headers,
-    body:    opts.body    || undefined
-  }).then(function(r) {
-    if (r.status === 204) return null;
-    return r.json().then(function(d) {
-      if (!r.ok) throw new Error(sbErrorMessage(d));
-      return d;
-    }, function() {
-      if (!r.ok) throw new Error('通信エラー（HTTP ' + r.status + '）');
-      return null;
-    });
   });
+  function doFetch(headers) {
+    return fetch(url, {
+      method:  method,
+      headers: headers,
+      body:    opts.body    || undefined
+    }).then(function(r) {
+      if (r.status === 204) return null;
+      return r.json().then(function(d) {
+        if (!r.ok) throw new Error(sbErrorMessage(d));
+        return d;
+      }, function() {
+        if (!r.ok) throw new Error('通信エラー（HTTP ' + r.status + '）');
+        return null;
+      });
+    });
+  }
+  if (method !== 'GET') return doFetch(baseHeaders);
+
+  // 件数上限対策: Supabase RESTは既定で最大1000件しか返さないため、
+  // Rangeヘッダーで1000件ずつ全件取得する（途中失敗時は部分結果を返さず例外）。
+  // URLに limit=1000以下 が明示されている取得（1件確認等）は1回だけ。
+  // limit が1000超の場合はその件数までページングする。offset指定は使わない前提。
+  var limitMatch = String(path).match(/[?&]limit=(\d+)/);
+  var explicitLimit = limitMatch ? parseInt(limitMatch[1], 10) : null;
+  if (explicitLimit !== null && explicitLimit <= 1000) {
+    var h1 = Object.assign({}, baseHeaders, { 'Range-Unit': 'items', 'Range': '0-999' });
+    return doFetch(h1);
+  }
+  var PAGE = 1000, MAX_ROWS = 100000;
+  var all = [], offset = 0;
+  function nextPage() {
+    var headers = Object.assign({}, baseHeaders, {
+      'Range-Unit': 'items',
+      'Range': offset + '-' + (offset + PAGE - 1)
+    });
+    return doFetch(headers).then(function(rows) {
+      if (!Array.isArray(rows)) return rows; // 配列でない応答はそのまま返す
+      all = all.concat(rows);
+      if (explicitLimit !== null && all.length >= explicitLimit) {
+        return all.slice(0, explicitLimit);
+      }
+      if (rows.length < PAGE) return all;
+      offset += PAGE;
+      if (all.length > MAX_ROWS) {
+        throw new Error('件数が多すぎるため取得を中止しました（' + all.length + '件）');
+      }
+      return nextPage();
+    });
+  }
+  return nextPage();
 }
 
 // RLS・権限エラーを「ログイン期限切れ」と誤誘導しないための文言変換
@@ -122,7 +156,7 @@ function orderItemsDateQuery(dateStr, select) {
   var d = String(dateStr).replace(/\//g, '-');
   var slash = d.replace(/-/g, '/');
   var orCond = '(ts.like.' + d + '*,ts.like.' + slash + '*)';
-  return 'select=' + select + '&or=' + encodeURIComponent(orCond) + '&order=id.asc&limit=10000';
+  return 'select=' + select + '&or=' + encodeURIComponent(orCond) + '&order=id.asc';
 }
 
 // ── run1 / run2 互換 ──────────────────────────────────
@@ -217,7 +251,7 @@ GAS.getAllData = function() {
     sbGet('products', 'select=id,name,name_kana,cat,stock,min,price,sell_price,unit,exp,buy_price,buy_qty,memo,status,sort_order,maker,barcode,img_url&order=sort_order.asc,id.asc'),
     sbGet('restock',  'select=*&order=id.desc'),
     sbGet('suppliers', 'select=*&order=id.asc'),
-    sbGet('product_suppliers', 'select=*'),
+    sbGet('product_suppliers', 'select=*&order=id.asc'),
     sbGet('settings', 'key=eq.supplierColors&select=value'),
     sbGet('settings', 'key=eq.shoppingList&select=value')
   ]).then(function(results) {
@@ -489,21 +523,44 @@ GAS.saveImageData = function(base64data, productId) {
     return Promise.reject(new Error('画像変換エラー: ' + e.message));
   }
   var filename = productId + '.jpg';
-  var storageUrl = SUPABASE_URL + '/storage/v1/object/product-images/' + filename;
-  return fetch(storageUrl, {
-    method: 'POST',
-    headers: {
-      'apikey': SUPABASE_ANON,
-      'Authorization': 'Bearer ' + SUPABASE_ANON,
-      'Content-Type': mime,
-      'x-upsert': 'true'
-    },
-    body: blob
+  var storageUrl = SUPABASE_URL + '/storage/v1/object/product-images/' + encodeURIComponent(filename);
+  // アップロードはログインセッションのトークンで送る（anonキー送信では
+  // Storageポリシーで弾かれる）。セッションが無ければ例外→画面にエラー表示。
+  if (!window.HitotsugiAuth || !window.HitotsugiAuth.sessionHeaders) {
+    return Promise.reject(new Error('ログイン情報が取得できません。再度ログインしてください'));
+  }
+  return window.HitotsugiAuth.sessionHeaders({
+    'Content-Type': mime,
+    'x-upsert': 'true'
+  }).then(function(headers) {
+    return fetch(storageUrl, {
+      method: 'POST',
+      headers: headers,
+      body: blob
+    });
   }).then(function(res) {
-    if (!res.ok) return res.text().then(function(t){ throw new Error(t); });
-    var publicUrl = SUPABASE_URL + '/storage/v1/object/public/product-images/' + filename;
+    if (!res.ok) {
+      return res.text().then(function(t) {
+        var detail = t;
+        try {
+          var d = JSON.parse(t);
+          detail = d.message || d.error || t;
+        } catch (e) { /* JSONでなければ本文のまま */ }
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('画像の保存権限がありません（職員以上でログインしてください）: ' + detail);
+        }
+        throw new Error('画像の保存に失敗しました（HTTP ' + res.status + '）: ' + detail);
+      });
+    }
+    var publicUrl = SUPABASE_URL + '/storage/v1/object/public/product-images/' + encodeURIComponent(filename);
     return sbPatch('products', 'id=eq.' + productId, { img_url: publicUrl })
-      .then(function() { return { ok: true, url: publicUrl }; });
+      .then(function() { return { ok: true, url: publicUrl }; })
+      .catch(function(e) {
+        // 画像ファイルは上がっているが img_url 保存で止まった場合。
+        // 成功表示にはせず、再保存が必要なことを伝える。
+        throw new Error('画像は保存できましたが、商品への紐付けに失敗しました。もう一度保存してください: '
+          + (e && e.message ? e.message : e));
+      });
   });
 };
 GAS.updateImg = function(id, img) {
@@ -731,7 +788,7 @@ GAS.sendFaxEmail = function(data) {
 
 // ─ getSettings ─
 GAS.getSettings = function() {
-  return sbGet('settings', 'select=*').then(function(rows) {
+  return sbGet('settings', 'select=*&order=key.asc').then(function(rows) {
     var map = {};
     (rows || []).forEach(function(r) { map[r.key] = r.value; });
     return {
@@ -832,7 +889,7 @@ GAS.saveShoppingList = function(list) {
 
 // ─ getProductsForBarcode ─
 GAS.getProductsForBarcode = function() {
-  return sbGet('products', 'select=id,name,barcode,price,sell_price&status=eq.active')
+  return sbGet('products', 'select=id,name,barcode,price,sell_price&status=eq.active&order=id.asc')
     .then(function(rows) { return rows || []; });
 };
 
@@ -902,7 +959,7 @@ GAS.saveOrderFromRegi = function(jsonStr) {
 
 // ─ getSummaryData ─
 GAS.getSummaryData = function() {
-  return sbGet('daily_summary', 'select=*&order=date.desc').then(function(rows) {
+  return sbGet('daily_summary', 'select=*&order=date.desc,id.desc').then(function(rows) {
     return (rows || []).map(function(r) {
       var fixed   = Number(r.fixed_cash)  || 0;
       var sales   = Number(r.sales_total) || 0;
@@ -947,12 +1004,15 @@ GAS.saveClosingData = function(payload) {
     return sbPatch('daily_summary', 'id=eq.' + payload.rowNumber, body)
       .then(function() { return '保存完了！(id:' + payload.rowNumber + ')'; });
   }
-  // 日付で検索
+  // 日付で検索（アーカイブ繰越行は上書き対象にしない。繰越行しか無ければ新規行を作る）
   var date = (payload.date || '').replace(/-/g,'/');
-  return sbGet('daily_summary', 'date=eq.' + date.replace(/\//g,'-') + '&select=id')
+  return sbGet('daily_summary', 'date=eq.' + date.replace(/\//g,'-') + '&select=id,memo&order=id.asc')
     .then(function(rows) {
-      if (rows && rows[0]) {
-        return sbPatch('daily_summary', 'id=eq.' + rows[0].id, body)
+      var target = (rows || []).filter(function(r) {
+        return !/^前年繰越（\d{4}年末残高）$/.test(String(r.memo || ''));
+      })[0];
+      if (target) {
+        return sbPatch('daily_summary', 'id=eq.' + target.id, body)
           .then(function() { return '保存完了！'; });
       }
       // 新規作成
@@ -1012,8 +1072,8 @@ GAS.updateDetailRow = function(rowNumber, values) {
 // ─ getSavingsData ─
 GAS.getSavingsData = function() {
   return Promise.all([
-    sbGet('daily_summary', 'select=date,sales_total,diff&order=date.asc'),
-    sbGet('savings', 'select=id,date,partner,content,withdrawal&order=date.asc')
+    sbGet('daily_summary', 'select=date,sales_total,diff&order=date.asc,id.asc'),
+    sbGet('savings', 'select=id,date,partner,content,withdrawal&order=date.asc,id.asc')
   ]).then(function(results) {
     var daily   = results[0] || [];
     var savings = results[1] || [];
@@ -1148,7 +1208,7 @@ GAS.getProductSuppliers = function(productId) {
 
 // ─ getAllProductSuppliers ─
 GAS.getAllProductSuppliers = function() {
-  return sbGet('product_suppliers', 'select=*').then(function(rows) {
+  return sbGet('product_suppliers', 'select=*&order=id.asc').then(function(rows) {
     return rows || [];
   });
 };

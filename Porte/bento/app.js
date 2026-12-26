@@ -904,6 +904,15 @@ function mergeOrderHistory(remoteHist, localHist) {
 }
 
 // Supabase データベース同期機能 (複数端末間リアルタイム共有)
+var _bentoSyncWarnedAt = 0;
+function warnBentoSyncError(err) {
+  console.warn('bento sync error:', err);
+  if (Date.now() - _bentoSyncWarnedAt < 60000) return;
+  _bentoSyncWarnedAt = Date.now();
+  if (typeof showToast === 'function') {
+    showToast('⚠️ お弁当データの取得に失敗しました（この端末内の表示です）', 'warning');
+  }
+}
 async function syncFromSupabase() {
   try {
     const SB = await getAuthenticatedSupabaseClient();
@@ -912,6 +921,7 @@ async function syncFromSupabase() {
     // 設定テーブルから商品マスター＆入荷ロットデータ＆利用者注文データを一括読み込み（全端末共有）
     const keysToFetch = ['bento_master', 'bento_todays_menu', 'bento_order_history', 'bento_daily_orders', 'bento_porte_users', 'bento_porte_users_date'];
     const settingsRes = await SB.from('設定').select('*').in('key', keysToFetch);
+    if (settingsRes.error) warnBentoSyncError(settingsRes.error);
     if (settingsRes.data && settingsRes.data.length > 0) {
       const latestByKey = {};
       const countsByKey = {};
@@ -997,10 +1007,12 @@ async function syncFromSupabase() {
       }
       cleanupAutoAttOrders();
     } else {
-      // フォールバック: カスタムテーブルから読み込み
-      const masterRes = await SB.from('bento_master').select('*');
-      if (masterRes.data && masterRes.data.length > 0) {
-        bentoMaster = masterRes.data.map(item => ({
+      // フォールバック: カスタムテーブルから読み込み（件数上限対策で全件ページング）
+      const masterRows = await HitotsugiAuth.fetchAllPages(function () {
+        return SB.from('bento_master').select('*').order('id', { ascending: true });
+      });
+      if (masterRows && masterRows.length > 0) {
+        bentoMaster = masterRows.map(item => ({
           id: item.id,
           name: item.name,
           category: item.category,
@@ -1017,7 +1029,7 @@ async function syncFromSupabase() {
     syncOrderHistoryWithDailyOrders();
     renderAll();
   } catch (err) {
-    // 静かに無視
+    warnBentoSyncError(err);
   }
 }
 
@@ -1390,8 +1402,12 @@ async function syncMonthlyAttendanceToDailyOrders(targetMonth) {
       isSyncingMonthlyAttendance = false;
       return;
     }
-    const { data: attList, error } = await SB.from('出欠').select('*').like('date', `${targetMonth}%`);
-    if (error || !attList || attList.length === 0) {
+    // 件数上限対策: 月分でも利用者が増えると1000件を超えるため全件ページング
+    const attList = await HitotsugiAuth.fetchAllPages(function () {
+      return SB.from('出欠').select('*').like('date', `${targetMonth}%`)
+        .order('date', { ascending: true }).order('id', { ascending: true });
+    });
+    if (!attList || attList.length === 0) {
       isSyncingMonthlyAttendance = false;
       return;
     }
@@ -1514,6 +1530,7 @@ async function syncMonthlyAttendanceToDailyOrders(targetMonth) {
     }
   } catch (e) {
     console.warn('syncMonthlyAttendanceToDailyOrders error:', e);
+    showToast('⚠️ 出欠の取得に失敗しました。月間集計は不完全な可能性があります', 'warning');
   } finally {
     isSyncingMonthlyAttendance = false;
   }
@@ -3285,17 +3302,18 @@ async function fetchPorteDbAttendance(isAutoLoad = false) {
     const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const todayKey = getTodayKey();
 
-    const [userRes, attRes, staffRes, staffAttRes] = await Promise.all([
-      SB.from('利用者').select('*'),
+    const [userRows, attRes, staffRes, staffAttRes] = await Promise.all([
+      // 件数上限対策: 利用者は全件ページング（当日分は人数分に収まる）
+      HitotsugiAuth.fetchAllPages(function () {
+        return SB.from('利用者').select('*').order('id', { ascending: true });
+      }),
       SB.from('出欠').select('*').eq('date', todayStr),
       SB.rpc('list_staff_names'),
       SB.from('スタッフ出欠').select('*').eq('date', todayStr)
     ]);
-
-    if (userRes.error) {
-      console.warn('Porte DB Error:', userRes.error);
-      throw userRes.error;
-    }
+    if (attRes && attRes.error) throw attRes.error;
+    if (staffAttRes && staffAttRes.error) throw staffAttRes.error;
+    const userRes = { data: userRows };
 
     const attMap = {};
     if (attRes && attRes.data) {

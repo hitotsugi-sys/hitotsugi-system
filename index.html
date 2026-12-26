@@ -788,12 +788,21 @@
     try {
       var uid = await authUserId(client);
       var storeId = await resolveStoreId(client, uid);
-      var query = client.from('menu_settings')
-        .select('store_id,role,device,screen_key,visible,sort_order');
-      if (storeId) query = query.eq('store_id', storeId);
-      var res = await withTimeout(query, 5000);
-      if (res.error) return { loaded: false, rows: [], storeId: storeId, reason: 'error', error: res.error };
-      var rows = res.data || [];
+      /* 件数上限対策: 1000件ずつ全件取得（店舗が増えても欠けないよう安定ソート付き） */
+      var rows = [], pageSize = 1000, offset = 0;
+      while (true) {
+        var query = client.from('menu_settings')
+          .select('store_id,role,device,screen_key,visible,sort_order');
+        if (storeId) query = query.eq('store_id', storeId);
+        query = query.order('store_id').order('role').order('device').order('screen_key')
+          .range(offset, offset + pageSize - 1);
+        var res = await withTimeout(query, 5000);
+        if (res.error) return { loaded: false, rows: [], storeId: storeId, reason: 'error', error: res.error };
+        var page = res.data || [];
+        rows = rows.concat(page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
       if (!storeId && rows.length && rows[0].store_id) storeId = rows[0].store_id;
       return { loaded: true, rows: rows, storeId: storeId, uid: uid };
     } catch (e) {
@@ -1423,6 +1432,13 @@ async function getAccessToken(){if(dummy())return null;var sb=getClient();if(!sb
  try{var r=await sb.auth.getSession(),sess=r&&r.data?r.data.session:null;
   tokenCache=sess?sess.access_token:null;tokenExp=sess&&sess.expires_at?Number(sess.expires_at)*1000:0;
   return tokenCache}catch(e){return null}}
+/* REST/Storageを直接fetchする旧コード用: apikeyはanonキー（ゲートウェイ用）、
+   Authorizationはログインセッションのトークン。セッションが無ければ例外にし、
+   anonキーをBearerとして送る形には落とさない（RLSで必ず弾かれるため）。 */
+async function sessionHeaders(extra){var token=await getAccessToken();
+ if(!token)throw new Error('ログインの有効期限が切れています。再度ログインしてください');
+ var h={apikey:cfg().supabaseAnonKey,Authorization:'Bearer '+token};
+ if(extra)for(var k in extra)h[k]=extra[k];return h}
 function redirect(page,reason){var p=page||cfg().loginPage||'index.html';location.replace(p+'?reason='+encodeURIComponent(reason||'login'))}
 function expired(role){var now=Date.now(),c=cfg();try{var started=Number(backing(persistPref()).getItem(START)||0);
  if(role==='register'&&started&&c.registerMaxSessionMs&&now-started>c.registerMaxSessionMs)return true;
@@ -1572,7 +1588,32 @@ async function signInRegister(pin,remember){pin=String(pin||'');
   return origFetch(input,init);
  };
 })();
-global.HitotsugiAuth={getClient:getClient,getCurrentProfile:current,requireRole:requireRole,signIn:signIn,signInRegister:signInRegister,listStaff:listStaff,getAccessToken:getAccessToken,signInStaff:signInStaff,signOut:signOut,clearPortePinSession:clearPin,detectDevice:detectDevice,setDeviceType:setDeviceType,defaultRemember:defaultRemember,isDummyMode:dummy,get profile(){return profile}};
+/* 件数上限（Supabase REST既定1000件）対策: range()で全件取得する共通ヘルパー。
+   makeQueryは毎回新しいクエリ（order付きが望ましい）を返すこと。エラー時は例外（空扱いしない）。 */
+async function fetchAllPages(makeQuery,opts){opts=opts||{};var pageSize=opts.pageSize||1000,maxRows=opts.maxRows||100000,all=[],offset=0;
+ while(true){var q=makeQuery();if(!q||typeof q.range!=='function')throw new Error('取得クエリが不正です');
+  var res=await q.range(offset,offset+pageSize-1);
+  if(res&&res.error)throw res.error;
+  var rows=res?res.data:null;
+  if(!Array.isArray(rows))throw new Error('データの取得に失敗しました');
+  all=all.concat(rows);
+  if(rows.length<pageSize)break;
+  offset+=pageSize;
+  if(all.length>maxRows)throw new Error('件数が多すぎるため取得を中止しました（'+all.length+'件）');}
+ return all}
+/* REST URL直接取得用: limit/offsetで全件取得。URL側にlimit/offsetを付けないこと。 */
+async function fetchAllRestPages(url,headers,label){var pageSize=1000,all=[],offset=0;
+ while(true){var sep=url.indexOf('?')>=0?'&':'?';
+  var res=await fetch(url+sep+'limit='+pageSize+'&offset='+offset,{headers:headers});
+  if(!res.ok)throw new Error((label||'データ')+'の取得に失敗しました');
+  var rows=await res.json().catch(function(){return null});
+  if(!Array.isArray(rows))throw new Error((label||'データ')+'の取得に失敗しました');
+  all=all.concat(rows);
+  if(rows.length<pageSize)break;
+  offset+=pageSize;
+  if(all.length>100000)throw new Error('件数が多すぎるため取得を中止しました（'+all.length+'件）');}
+ return all}
+global.HitotsugiAuth={fetchAllPages:fetchAllPages,fetchAllRestPages:fetchAllRestPages,getClient:getClient,getCurrentProfile:current,requireRole:requireRole,signIn:signIn,signInRegister:signInRegister,listStaff:listStaff,getAccessToken:getAccessToken,sessionHeaders:sessionHeaders,signInStaff:signInStaff,signOut:signOut,clearPortePinSession:clearPin,detectDevice:detectDevice,setDeviceType:setDeviceType,defaultRemember:defaultRemember,isDummyMode:dummy,get profile(){return profile}};
 })(window);
 </script>
 <script>

@@ -139,12 +139,16 @@ function getUserScheduleForDate(user, dateStr) {
 async function getTimecardUsers(){
   var today2=_today();var dow2=_dow();var ym=today2.substring(0,7);
   var p=await Promise.all([
-    sb.from('利用者').select('*'),
+    // 件数上限対策: 利用者は全件ページング（当日分は人数分に収まる）
+    HitotsugiAuth.fetchAllPages(function(){return sb.from('利用者').select('*').order('id',{ascending:true});}),
     sb.from('出欠').select('*').eq('date',today2),
     sb.from('設定').select('value').eq('key','closedDays_'+ym).limit(1),
     sb.from('臨時利用').select('*').eq('date',today2)
   ]);
-  var users=p[0].data||[];
+  if(p[1].error)throw p[1].error;
+  if(p[2].error)throw p[2].error;
+  if(p[3].error)throw p[3].error;
+  var users=p[0]||[];
   var att=p[1].data||[];
   var closedRow=(p[2].data&&p[2].data.length>0)?p[2].data[0]:null;
   var tempUsers=p[3].data||[];
@@ -200,6 +204,9 @@ async function getStaffTimecard(){
     sb.from('スタッフ出欠').select('*').eq('date',today2),
     sb.from('シフト').select('*').eq('date',today2)
   ]);
+  if(p[0].error)throw p[0].error;
+  if(p[1].error)throw p[1].error;
+  if(p[2].error)throw p[2].error;
   var staff=p[0].data||[];
   var att=p[1].data||[];
   var shifts=p[2].data||[];

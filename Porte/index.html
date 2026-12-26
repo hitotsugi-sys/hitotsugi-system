@@ -9522,7 +9522,7 @@
         var q = sb.from(table).select(cols);
         if (fromDate) q = q.gte('date', fromDate);
         if (toDate) q = q.lte('date', toDate);
-        var res = await q.order('date', { ascending: true }).range(offset, offset + pageSize - 1);
+        var res = await q.order('date', { ascending: true }).order('id', { ascending: true }).range(offset, offset + pageSize - 1);
         if (res.error) throw res.error;
         var data = res.data || [];
         rows = rows.concat(data);
@@ -16707,6 +16707,7 @@
       }
       var isE = !!(s && s.id);
       s = s || { name: '', role: '', employment: '', loginId: '', password: '', startDate: '', endDate: '', qualifications: '' };
+      window._smOrigEndDate = s.endDate || '';
       if (!isE) {
         if (!s.loginId) s.loginId = generateStaffLoginId();
       }
@@ -16762,11 +16763,16 @@
         '<th style="padding:5px 8px;border:1px solid #ddd;width:36px"></th>' +
         '</tr></thead><tbody id="sq-body">' + qRows + '</tbody></table></div>' +
         '<div style="text-align:right;margin-top:6px"><button onclick="addQualRow()" style="font-size:11px;padding:3px 12px;border:1px solid #ccc;border-radius:6px;background:#fff;cursor:pointer">＋ 資格を追加</button></div>' +
-        '<div class="section-title">ログイン情報 <span style="font-size:11px;font-weight:normal;color:var(--sub)">※ログイン用PINは本人がマイページで変更します。ここで入力してもログイン用PINは変わりません</span></div>' +
+        '<div class="section-title">ログイン情報 <span style="font-size:11px;font-weight:normal;color:var(--sub)">※ここで入力したPINが、そのままログイン用PINになります（保存時に反映）。本人もマイページで変更できます</span></div>' +
         '<div class="grid2">' +
         '<div class="field"><label>ログインID <span style="font-size:10px;color:var(--sub)">（自動設定）</span></label><input id="sm-lid" value="' + esc(s.loginId || '') + '" style="width:100%" placeholder="自動採番"></div>' +
-        '<div class="field"><label>暗証番号（PIN / パスワード）</label><input type="text" id="sm-pwd" value="" style="width:100%" placeholder="' + (isE ? '変更する場合のみ入力（ログイン用PINは変わりません）' : 'ログイン用アカウント作成時に別途設定') + '"></div>' +
+        '<div class="field"><label>暗証番号（PIN・4桁）' + (isE ? '' : ' *') + '</label><input type="password" id="sm-pwd" value="" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" style="width:100%" placeholder="' + (isE ? '変更する場合のみ4桁PINを入力' : '初期PIN（4桁・必須）') + '"></div>' +
         '</div>' +
+        (isE ? '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">' +
+          '<span style="font-size:12px;color:var(--sub)">ログイン管理:</span>' +
+          '<button style="background:#fff;color:#c62828;border:1px solid #c62828;border-radius:8px;padding:6px 14px;cursor:pointer;font-size:12px" onclick="staffLoginRetire(\'' + s.id + '\')">⛔ ログイン停止（退職）</button>' +
+          '<button style="background:#fff;color:#2e7d32;border:1px solid #2e7d32;border-radius:8px;padding:6px 14px;cursor:pointer;font-size:12px" onclick="staffLoginReactivate(\'' + s.id + '\')">▶ ログイン再開（復帰）</button>' +
+          '<span style="font-size:11px;color:var(--sub)">退職日を入れただけではログインは止まりません</span></div>' : '') +
         '<div class="btns" style="border-top:1px solid #eee;padding-top:12px;margin-top:12px">' +
         (isE ? '<button style="background:#c62828;color:#fff;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:12px" onclick="delS(\'' + s.id + '\')">🗑️ 削除</button>' : '') +
         '<button class="bg" onclick="closeModal(\'st-modal\')">取消</button>' +
@@ -16797,17 +16803,89 @@
       }
       return result;
     }
+    // ═══ ログイン管理（Edge Function: staff-admin） ═══
+    // 他人のPIN再設定・新規ログイン作成・退職時のログイン停止/復帰は、
+    // 管理者だけが呼べるサーバー側関数 staff-admin 経由で行う。
+    // セッショントークンを付けて呼び、失敗時は例外にして成功表示にしない。
+    // PINはスタッフ表のpassword列には書かない（Auth側が正）。
+    async function staffAdminCall(action, payload) {
+      var cfg = window.HITOTSUGI_AUTH_CONFIG || {};
+      if (window.HitotsugiAuth && HitotsugiAuth.isDummyMode && HitotsugiAuth.isDummyMode()) {
+        var de = new Error('ダミーモードではログイン用PINを変更できません');
+        de.code = 'dummy_mode';
+        throw de;
+      }
+      if (!cfg.supabaseUrl || !cfg.supabaseAnonKey) {
+        var ce = new Error('接続設定（auth-config.js）が不足しています');
+        ce.code = 'not_configured';
+        throw ce;
+      }
+      var token = (window.HitotsugiAuth && HitotsugiAuth.getAccessToken)
+        ? await HitotsugiAuth.getAccessToken() : null;
+      if (!token) {
+        var te = new Error('ログインの有効期限が切れています。再度ログインしてください');
+        te.code = 'missing_token';
+        throw te;
+      }
+      var res;
+      try {
+        res = await fetch(cfg.supabaseUrl + '/functions/v1/staff-admin', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'apikey': cfg.supabaseAnonKey,
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify(Object.assign({ action: action }, payload || {}))
+        });
+      } catch (e) {
+        var ne = new Error('ログイン管理機能に接続できませんでした（通信エラー）。接続を確認して再度お試しください');
+        ne.code = 'network_error';
+        throw ne;
+      }
+      var data = null;
+      try { data = await res.json(); } catch (e) { /* JSONでない応答（未デプロイ等） */ }
+      if (!res.ok || !data || data.ok !== true) {
+        var msg = (data && data.error && data.error.message)
+          ? data.error.message
+          : 'ログイン管理機能でエラーが発生しました（HTTP ' + res.status + '）。Edge Function「staff-admin」がデプロイ済みか確認してください';
+        var err = new Error(msg);
+        err.code = (data && data.error && data.error.code) || ('http_' + res.status);
+        throw err;
+      }
+      return data;
+    }
+    function _staffNameById(id) {
+      var s = (S.staff || []).find(function (x) { return String(x.id) === String(id); });
+      return s ? s.name : id;
+    }
+    async function staffLoginRetire(id) {
+      if (!isAdminUser()) { await cAlert('管理者以外はログイン停止できません'); return; }
+      if (!await cConfirm(_staffNameById(id) + ' さんのログインを停止しますか？\n\n・名前カードからログインできなくなります\n・データは消えません。「ログイン再開」で戻せます\n・退職日の入力は別途この画面で保存してください')) return;
+      if (!lockUI()) return;
+      try {
+        await staffAdminCall('retire_staff', { legacy_staff_id: id });
+        toast('⛔ ログインを停止しました');
+      } catch (e) {
+        await cAlert('ログイン停止に失敗しました。\n' + ((e && e.message) || e));
+      } finally { unlockUI(); }
+    }
+    async function staffLoginReactivate(id) {
+      if (!isAdminUser()) { await cAlert('管理者以外はログイン再開できません'); return; }
+      if (!await cConfirm(_staffNameById(id) + ' さんのログインを再開しますか？\n\nPINは停止前のままです。分からない場合はPIN欄に新しい4桁を入れて保存してください。')) return;
+      if (!lockUI()) return;
+      try {
+        await staffAdminCall('reactivate_staff', { legacy_staff_id: id });
+        toast('▶ ログインを再開しました');
+      } catch (e) {
+        await cAlert('ログイン再開に失敗しました。\n' + ((e && e.message) || e));
+      } finally { unlockUI(); }
+    }
     async function saveS(id) {
       if (!isAdminUser()) { await cAlert('管理者以外はスタッフ情報を保存・更新できません'); return; }
-      if (!lockUI()) return;
       var lid = document.getElementById('sm-lid') ? document.getElementById('sm-lid').value.trim() : '';
       if (!lid && !id) lid = generateStaffLoginId();
       var pwd = document.getElementById('sm-pwd') ? document.getElementById('sm-pwd').value.trim() : '';
-      if (!id) {
-        if (!await cConfirm('新規スタッフは、この画面だけではログインできません。\nログイン用アカウントの作成が別途必要です。\n\nスタッフ情報だけ登録しますか？')) { unlockUI(); return; }
-      } else if (pwd) {
-        if (!await cConfirm('この画面ではログイン用PINは変わりません。\n本人のログインPINは今のままです。\n\nスタッフ表の記録だけ更新しますか？')) { unlockUI(); return; }
-      }
       var d = {
         name: document.getElementById('sm-n').value,
         role: document.getElementById('sm-r').value,
@@ -16818,11 +16896,26 @@
         loginId: lid,
         qualifications: JSON.stringify(collectQuals())
       };
-      if (pwd) d.password = pwd;
+      // PINはスタッフ表には書かない。保存後に staff-admin 経由でAuthへ反映する
       var permVal = document.getElementById('sm-perm') ? document.getElementById('sm-perm').value : '';
-      if (!d.name) { unlockUI(); await cAlert('氏名を入力'); return; }
+      if (!d.name) { await cAlert('氏名を入力'); return; }
+      var _sess0 = getSession() || {};
+      var _curPerm = id ? getEffectiveStaffPerm((S.staff || []).find(function (x) { return String(x.id) === String(id); }) || {}) : null;
+      var _nextPerm = (permVal === 'admin') ? 'admin' : 'general';
+      if (id && String(_sess0.id || '') === String(id) && _curPerm !== _nextPerm) {
+        await cAlert('自分のシステム権限は変更できません。別の管理者に依頼してください。');
+        return;
+      }
+      if (!id && !pwd) { await cAlert('新規スタッフは初期PIN（4桁）の入力が必要です。\nログイン用アカウントをこのPINで作成します'); return; }
+      if (pwd && !/^\d{4}$/.test(pwd)) { await cAlert('PINは4桁の数字で入力してください'); return; }
+      if (!id) {
+        if (!await cConfirm('新規スタッフのログイン用アカウントを作成します。\n初期PINは本人に伝えてください（本人はマイページで変更できます）。\n\n登録しますか？')) return;
+      } else if (pwd) {
+        if (!await cConfirm('ログイン用PINを再設定します。\n本人の今のPINは使えなくなり、ログイン中の端末はログアウトされます。\n\n保存しますか？')) return;
+      }
+      if (!lockUI()) return;
+      var savedId = id;
       try {
-        var savedId = id;
         if (id) {
           d.id = id;
           await gas('updateStaff', d);
@@ -16830,23 +16923,134 @@
           var added = await gas('addStaff', d);
           if (added && added.id) savedId = added.id;
         }
-        if (savedId) {
-          var pMap = getStaffPermMap();
-          var nextPerm = (permVal === 'admin') ? 'admin' : 'general';
-          if (pMap[savedId] !== nextPerm) {
-            pMap[savedId] = nextPerm;
-            await gas('updateSetting', 'staffPermissions', JSON.stringify(pMap));
-            S.settings = await gas('getSettings');
-          }
+        if (!savedId) throw new Error('スタッフIDを取得できませんでした');
+        var pMap = getStaffPermMap();
+        var nextPerm = (permVal === 'admin') ? 'admin' : 'general';
+        window._smPermChanged = !!(id && pMap[savedId] !== nextPerm && _curPerm !== nextPerm);
+        window._smPermPrev = pMap[savedId];
+        if (pMap[savedId] !== nextPerm) {
+          pMap[savedId] = nextPerm;
+          await gas('updateSetting', 'staffPermissions', JSON.stringify(pMap));
+          S.settings = await gas('getSettings');
         }
         S.staff = await gas('getStaff');
-        toast('✅ 保存しました'); closeModal('st-modal'); renderStaff(document.getElementById('content'));
-      } catch (e) { await cAlert('失敗: ' + e); } finally { unlockUI(); }
+      } catch (e) {
+        unlockUI();
+        await cAlert('失敗: ' + ((e && e.message) || e));
+        return;
+      }
+      // ここからログイン用アカウントへの反映。失敗したら成功表示にしない
+      if (pwd) {
+        try {
+          if (!id) {
+            await staffAdminCall('create_staff', {
+              legacy_staff_id: savedId,
+              display_name: d.name,
+              pin: pwd,
+              role: permVal === 'admin' ? 'store_admin' : 'staff',
+              store_code: 'store1'
+            });
+          } else {
+            try {
+              await staffAdminCall('reset_pin', { legacy_staff_id: savedId, pin: pwd });
+            } catch (e1) {
+              if (!e1 || e1.code !== 'target_not_found') throw e1;
+              // ログイン用アカウント未作成の既存スタッフは、ここで作成する
+              await staffAdminCall('create_staff', {
+                legacy_staff_id: savedId,
+                display_name: d.name,
+                pin: pwd,
+                role: permVal === 'admin' ? 'store_admin' : 'staff',
+                store_code: 'store1'
+              });
+            }
+          }
+        } catch (e2) {
+          unlockUI();
+          closeModal('st-modal');
+          renderStaff(document.getElementById('content'));
+          await cAlert('スタッフ情報は保存しましたが、ログイン用PINの反映に失敗しました。\n'
+            + ((e2 && e2.message) || e2)
+            + '\n\n一覧からこのスタッフを開き、PINを入力して保存し直すと再試行できます。');
+          return;
+        }
+      }
+      // システム権限を変えた場合は、サーバー側の役割（staff_profiles.role）も合わせる
+      if (id && window._smPermChanged) {
+        try {
+          await staffAdminCall('update_role', {
+            legacy_staff_id: savedId,
+            role: permVal === 'admin' ? 'store_admin' : 'staff'
+          });
+        } catch (e5) {
+          if (!e5 || e5.code !== 'target_not_found') {
+            // ログイン未作成（target_not_found）は作成時に役割が入るため成功扱い。
+            // それ以外は権限マップを元に戻し、保存し直しで再試行できるようにする
+            try {
+              var pMap2 = getStaffPermMap();
+              if (window._smPermPrev === undefined) delete pMap2[savedId];
+              else pMap2[savedId] = window._smPermPrev;
+              await gas('updateSetting', 'staffPermissions', JSON.stringify(pMap2));
+              S.settings = await gas('getSettings');
+            } catch (e6) { /* 戻し失敗時も下のエラー表示で知らせる */ }
+            unlockUI();
+            closeModal('st-modal');
+            renderStaff(document.getElementById('content'));
+            await cAlert('スタッフ情報は保存しましたが、システム権限の反映に失敗しました。\n'
+              + ((e5 && e5.message) || e5)
+              + '\n\n権限表示は元に戻してあります。一覧から開き直して保存し直すと再試行できます。');
+            return;
+          }
+        }
+      }
+      unlockUI();
+      closeModal('st-modal');
+      renderStaff(document.getElementById('content'));
+      toast(pwd ? '✅ 保存しました（ログイン用PINも反映済み）' : '✅ 保存しました');
+      // 退職日の付け外しに合わせて、ログイン停止/再開も声かけする
+      if (id) {
+        var origEnd = window._smOrigEndDate || '';
+        var td = today();
+        if (d.endDate && d.endDate <= td && !(origEnd && origEnd <= td)) {
+          if (await cConfirm('退職日が入りました。\n' + d.name + ' さんのログインも停止しますか？\n（データは消えません。後から再開できます）')) {
+            if (lockUI()) {
+              try {
+                await staffAdminCall('retire_staff', { legacy_staff_id: savedId });
+                toast('⛔ ログインを停止しました');
+              } catch (e3) {
+                await cAlert('ログイン停止に失敗しました。\n' + ((e3 && e3.message) || e3)
+                  + '\n\nスタッフ編集画面の「ログイン停止」ボタンから再度お試しください。');
+              } finally { unlockUI(); }
+            }
+          }
+        } else if ((!d.endDate || d.endDate > td) && origEnd && origEnd <= td) {
+          if (await cConfirm('退職日が外れました（または未来日になりました）。\n' + d.name + ' さんのログインを再開しますか？')) {
+            if (lockUI()) {
+              try {
+                await staffAdminCall('reactivate_staff', { legacy_staff_id: savedId });
+                toast('▶ ログインを再開しました');
+              } catch (e4) {
+                await cAlert('ログイン再開に失敗しました。\n' + ((e4 && e4.message) || e4)
+                  + '\n\nスタッフ編集画面の「ログイン再開」ボタンから再度お試しください。');
+              } finally { unlockUI(); }
+            }
+          }
+        }
+      }
     }
     async function delS(id) {
       if (!isAdminUser()) { await cAlert('管理者以外はスタッフ情報を削除できません'); return; }
-      if (!await cConfirm('削除しますか？')) return;
+      if (!await cConfirm('削除しますか？\n\n先にログインを停止してから、スタッフ情報を削除します。\n退職の場合は、削除ではなく退職日入力＋ログイン停止をおすすめします。')) return;
+      if (!lockUI()) return;
+      var loginStopped = false;
       try {
+        try {
+          await staffAdminCall('retire_staff', { legacy_staff_id: id });
+          loginStopped = true;
+        } catch (e1) {
+          // ログイン用アカウントが無いスタッフは、そのまま削除へ進む
+          if (!e1 || e1.code !== 'target_not_found') throw e1;
+        }
         await gas('deleteStaff', id);
         var pMap = getStaffPermMap();
         if (Object.prototype.hasOwnProperty.call(pMap, id)) {
@@ -16854,8 +17058,15 @@
           await gas('updateSetting', 'staffPermissions', JSON.stringify(pMap));
           S.settings = await gas('getSettings');
         }
-        S.staff = await gas('getStaff'); renderStaff(document.getElementById('content'));
-      } catch (e) { await cAlert('失敗'); }
+        S.staff = await gas('getStaff');
+        closeModal('st-modal');
+        renderStaff(document.getElementById('content'));
+        toast('削除しました');
+      } catch (e) {
+        await cAlert((loginStopped
+          ? 'ログインは停止しましたが、スタッフ情報の削除に失敗しました。\n'
+          : '削除に失敗しました（ログインも停止できていません）。\n') + ((e && e.message) || e));
+      } finally { unlockUI(); }
     }
 
     // ═══ 有給管理（第17条準拠） ═══

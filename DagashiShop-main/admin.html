@@ -2870,17 +2870,15 @@
       const memo = document.getElementById('pettycash-edit-memo').value.trim();
       if (!date) { showNotify('日付を入力してください', 'error'); return; }
       if (amount <= 0) { showNotify('金額を入力してください', 'error'); return; }
-      // PATCH
-      fetch(`${SUPABASE_URL}/rest/v1/petty_cash?id=eq.${id}`, {
+      // PATCH（Authorizationはログインセッションのトークン）
+      HitotsugiAuth.sessionHeaders({
+        'Content-Type': 'application/json',
+        'Prefer': 'return=representation'
+      }).then(headers => fetch(`${SUPABASE_URL}/rest/v1/petty_cash?id=eq.${id}`, {
         method: 'PATCH',
-        headers: {
-          'apikey': SUPABASE_ANON,
-          'Authorization': 'Bearer ' + SUPABASE_ANON,
-          'Content-Type': 'application/json',
-          'Prefer': 'return=representation'
-        },
+        headers,
         body: JSON.stringify({ date, type, amount, reason, memo })
-      }).then(async res => {
+      })).then(async res => {
         if (!res.ok) throw new Error('更新失敗');
         const rows = await res.json().catch(() => []);
         if (!Array.isArray(rows) || rows.length === 0) throw new Error('権限がないため保存できませんでした');
@@ -3107,6 +3105,7 @@
       const PAGE = 1000;
       let allRows = [];
       let offset = 0;
+      const headers = await HitotsugiAuth.sessionHeaders({ 'Prefer': 'count=none' });
 
       // 1000件ずつ全件取得
       while (true) {
@@ -3114,8 +3113,8 @@
           ? 'or=' + encodeURIComponent(t.orCond)
           : `${t.dateCol}=gte.${encodeURIComponent(from)}&${t.dateCol}=lte.${encodeURIComponent(to)}`;
         const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/${t.table}?${cond}&select=${t.columns}&order=${t.dateCol}.asc&limit=${PAGE}&offset=${offset}`,
-          { headers: { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON, 'Prefer': 'count=none' } }
+          `${SUPABASE_URL}/rest/v1/${t.table}?${cond}&select=${t.columns}&order=${t.dateCol}.asc,id.asc&limit=${PAGE}&offset=${offset}`,
+          { headers }
         );
         if (!res.ok) throw new Error(t.table + ' 取得失敗');
         const rows = await res.json();
@@ -3209,7 +3208,7 @@
       const to = `${year}-12-31`;
       const nextYear = String(parseInt(year) + 1);
       const carryDate = `${nextYear}-01-01`;
-      const baseHeaders = { 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + SUPABASE_ANON };
+      let baseHeaders = null; // try内でセッショントークン付きヘッダーを入れる
       const insertedCarry = []; // 削除失敗時に繰越行だけ取り消すため
 
       async function fetchRows(path, label) {
@@ -3273,9 +3272,11 @@
       }
 
       try {
+        // Authorizationはログインセッションのトークン（取得できなければ削除へ進まない）
+        baseHeaders = await HitotsugiAuth.sessionHeaders();
         // ── 残高計算（取得失敗・形式不正なら削除へ進まない） ──
         status.textContent = '小口現金の残高を計算中...';
-        const pcRows = await fetchRows(`petty_cash?date=lte.${to}&select=type,amount&order=date.asc`, '小口現金');
+        const pcRows = await fetchRows(`petty_cash?date=lte.${to}&select=type,amount&order=date.asc,id.asc`, '小口現金');
         let pcBalance = 0;
         pcRows.forEach(r => {
           if (r.type === '入金') pcBalance += Number(r.amount) || 0;
@@ -3283,8 +3284,8 @@
         });
 
         status.textContent = '積立金の残高を計算中...';
-        const dailyRows = await fetchRows(`daily_summary?date=lte.${to}&select=sales_total,diff&order=date.asc`, '日計表');
-        const savingsRows = await fetchRows(`savings?date=lte.${to}&select=withdrawal&order=date.asc`, '積立金');
+        const dailyRows = await fetchRows(`daily_summary?date=lte.${to}&select=sales_total,diff&order=date.asc,id.asc`, '日計表');
+        const savingsRows = await fetchRows(`savings?date=lte.${to}&select=withdrawal&order=date.asc,id.asc`, '積立金');
         let svBalance = 0;
         dailyRows.forEach(r => { svBalance += (Number(r.sales_total) || 0) + (Number(r.diff) || 0); });
         savingsRows.forEach(r => { svBalance -= Number(r.withdrawal) || 0; });
@@ -3309,44 +3310,81 @@
           throw new Error(year + '年の対象データがありません（削除も繰越行の登録も実行していません）');
         }
 
-        // ── 繰越行の登録（成否を確認してから削除へ進む） ──
-        if (pcBalance > 0) {
-          const memo = `前年繰越（${year}年末残高）`;
+        // ── 繰越行の重複判定（小口現金・積立金とも、登録前に両方確認） ──
+        // 繰越行は memo「前年繰越（YYYY年末残高）」で識別する。途中失敗後の再実行で
+        // 同じ繰越行が既にあれば二重登録しない。金額不一致・複数行・残高0なのに
+        // 繰越行がある場合は、削除へ進まず止める（部分削除済みの可能性を含む）。
+        const carryMemo = `前年繰越（${year}年末残高）`;
+        async function planCarry(table, amountCol, balance, label) {
           const existing = await fetchRows(
-            `petty_cash?date=eq.${carryDate}&memo=eq.${encodeURIComponent(memo)}&select=id,amount`, '小口現金の繰越行');
-          if (existing.length > 0) {
-            if (existing.length !== 1 || Number(existing[0].amount) !== pcBalance) {
-              throw new Error('小口現金の繰越行が既にありますが金額が一致しません（削除は実行していません）。確認してください');
-            }
-            // 同じ繰越行が既にある場合は二重登録しない
-          } else {
+            `${table}?date=eq.${carryDate}&memo=eq.${encodeURIComponent(carryMemo)}` +
+            `&select=id,${amountCol}` + (table === 'daily_summary' ? ',diff' : '') + '&order=id.asc',
+            label + 'の繰越行');
+          if (existing.length === 0) return balance > 0 ? 'insert' : 'none';
+          const ok = existing.length === 1 && balance > 0 &&
+            Number(existing[0][amountCol]) === balance &&
+            (table !== 'daily_summary' || Number(existing[0].diff || 0) === 0);
+          if (!ok) {
+            throw new Error(label + 'の繰越行が既にありますが金額が一致しません（削除は実行していません）。' +
+              '再実行せず、管理者に確認してください');
+          }
+          return 'exists'; // 同じ繰越行が既にある場合は二重登録しない
+        }
+        const pcPlan = await planCarry('petty_cash', 'amount', pcBalance, '小口現金');
+        const svPlan = await planCarry('daily_summary', 'sales_total', svBalance, '積立金');
+
+        // ── 繰越行の登録（成否を確認してから削除へ進む） ──
+        try {
+          if (pcPlan === 'insert') {
             status.textContent = '小口現金の繰越行を登録中...';
             await insertCarry('petty_cash', {
-              date: carryDate, type: '入金', amount: pcBalance, reason: '', memo: memo
+              date: carryDate, type: '入金', amount: pcBalance, reason: '', memo: carryMemo
             }, '小口現金');
           }
-        }
-        if (svBalance > 0) {
-          status.textContent = '積立金の繰越行を登録中...';
-          await insertCarry('daily_summary', {
-            date: carryDate, sales_total: svBalance, diff: 0
-          }, '積立金');
+          if (svPlan === 'insert') {
+            status.textContent = '積立金の繰越行を登録中...';
+            await insertCarry('daily_summary', {
+              date: carryDate, sales_total: svBalance, diff: 0, memo: carryMemo
+            }, '積立金');
+          }
+        } catch (insErr) {
+          // 片方だけ登録済みのまま残さない（取り消せなくても次回は重複判定で防ぐ）
+          const rolledBack = insertedCarry.length === 0 ? true : await rollbackCarry();
+          throw new Error(insErr.message +
+            (rolledBack ? '（登録済みの繰越行は取り消しました）'
+                        : '（繰越行が残っている可能性があります。再実行時は重複判定で二重登録を防ぎます）'));
         }
 
         // ── 各テーブルの対象年データを削除（削除件数を確認） ──
+        // 対象IDを全件ページング取得し、500件ずつ削除する（件数上限に依存しない）
         try {
           for (const t of targets) {
             status.textContent = `${t.table} を削除中...`;
-            const res = await fetch(`${SUPABASE_URL}/rest/v1/${t.table}?${t.cond}`, {
-              method: 'DELETE',
-              headers: Object.assign({}, baseHeaders, { 'Prefer': 'return=minimal,count=exact' })
-            });
-            if (!res.ok) throw new Error(t.label + 'の削除に失敗しました');
-            const range = res.headers.get('content-range') || '';
-            const deleted = parseInt((range.split('/')[1] || ''), 10);
-            if (isNaN(deleted) || deleted !== t.expected) {
+            const idRows = await fetchRows(`${t.table}?${t.cond}&select=id&order=id.asc`, t.label);
+            if (idRows.length !== t.expected) {
+              throw new Error(t.label + 'の対象件数が変わっています（' +
+                idRows.length + '/' + t.expected + '件）。削除を中止しました');
+            }
+            let deletedTotal = 0;
+            for (let ci = 0; ci < idRows.length; ci += 500) {
+              const chunkIds = idRows.slice(ci, ci + 500).map(r => r.id);
+              const res = await fetch(
+                `${SUPABASE_URL}/rest/v1/${t.table}?id=in.(${chunkIds.join(',')})`, {
+                method: 'DELETE',
+                headers: Object.assign({}, baseHeaders, { 'Prefer': 'return=minimal,count=exact' })
+              });
+              if (!res.ok) throw new Error(t.label + 'の削除に失敗しました');
+              const range = res.headers.get('content-range') || '';
+              const deleted = parseInt((range.split('/')[1] || ''), 10);
+              if (isNaN(deleted) || deleted !== chunkIds.length) {
+                throw new Error(t.label + 'の削除件数が一致しません（' +
+                  (isNaN(deleted) ? '不明' : deleted) + '/' + chunkIds.length + '件）。権限がない可能性があります');
+              }
+              deletedTotal += deleted;
+            }
+            if (deletedTotal !== t.expected) {
               throw new Error(t.label + 'の削除件数が一致しません（' +
-                (isNaN(deleted) ? '不明' : deleted) + '/' + t.expected + '件）。権限がない可能性があります');
+                deletedTotal + '/' + t.expected + '件）。権限がない可能性があります');
             }
           }
         } catch (delErr) {
@@ -3359,7 +3397,7 @@
         status.innerHTML = `✅ ${year}年のデータを削除しました<br>`
           + `・小口現金 繰越残高：¥${pcBalance.toLocaleString()}<br>`
           + `・積立金 繰越残高：¥${svBalance.toLocaleString()}<br>`
-          + `（${carryDate}付けで繰越行を自動挿入しました）`;
+          + `（${carryDate}付けで繰越行を確認・挿入しました）`;
         showNotify(`${year}年のデータを削除し繰越行を挿入しました`, 'success');
 
       } catch (e) {
@@ -3588,17 +3626,12 @@
 
     function loadCreditCardData() {
       document.getElementById('creditcard-status').textContent = '読み込み中...';
-      const headers = {
-        'apikey': SUPABASE_ANON,
-        'Authorization': 'Bearer ' + SUPABASE_ANON,
-        'Range-Unit': 'items',
-        'Range': '0-9999'
-      };
-      fetch(SUPABASE_URL + '/rest/v1/petty_cash?type=eq.クレジットカード&order=date.asc,id.asc', { headers })
-        .then(res => {
-          if (!res.ok) throw new Error('通信エラー (' + res.status + ')');
-          return res.json();
-        })
+      // 件数上限対策: 全件ページング取得（Range 0-9999では1000件で打ち切られる）
+      // Authorizationはログインセッションのトークン
+      HitotsugiAuth.sessionHeaders()
+        .then(headers => HitotsugiAuth.fetchAllRestPages(
+          SUPABASE_URL + '/rest/v1/petty_cash?type=eq.クレジットカード&order=date.asc,id.asc',
+          headers, 'ガソリンカード明細'))
         .then(rows => {
           g_allCreditCardData = rows || [];
           document.getElementById('creditcard-status').textContent = g_allCreditCardData.length + '件';
@@ -3791,16 +3824,12 @@
       saveBtn.disabled = true;
       saveBtn.textContent = '保存中...';
 
-      const headers = {
-        'apikey': SUPABASE_ANON,
-        'Authorization': 'Bearer ' + SUPABASE_ANON,
+      const p = HitotsugiAuth.sessionHeaders({
         'Content-Type': 'application/json',
         'Prefer': 'return=representation'
-      };
-
-      const p = editId
+      }).then(headers => editId
         ? fetch(SUPABASE_URL + '/rest/v1/petty_cash?id=eq.' + editId, { method: 'PATCH', headers, body: JSON.stringify(payload) })
-        : fetch(SUPABASE_URL + '/rest/v1/petty_cash', { method: 'POST', headers, body: JSON.stringify(payload) });
+        : fetch(SUPABASE_URL + '/rest/v1/petty_cash', { method: 'POST', headers, body: JSON.stringify(payload) }));
 
       p.then(async res => {
         if (!res.ok) throw new Error('保存失敗');
@@ -3823,13 +3852,8 @@
       if (!editId) return;
       if (!confirm('このレシート記録を削除しますか？')) return;
 
-      const headers = {
-        'apikey': SUPABASE_ANON,
-        'Authorization': 'Bearer ' + SUPABASE_ANON,
-        'Prefer': 'return=representation'
-      };
-
-      fetch(SUPABASE_URL + '/rest/v1/petty_cash?id=eq.' + editId, { method: 'DELETE', headers })
+      HitotsugiAuth.sessionHeaders({ 'Prefer': 'return=representation' })
+        .then(headers => fetch(SUPABASE_URL + '/rest/v1/petty_cash?id=eq.' + editId, { method: 'DELETE', headers }))
         .then(async res => {
           if (!res.ok) throw new Error('削除失敗');
           const rows = await res.json().catch(() => []);

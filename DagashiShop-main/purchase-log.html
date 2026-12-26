@@ -3143,6 +3143,17 @@
         });
     }
 
+    // 件数上限対策: 一括更新・削除はIDで500件ずつ送り、返却件数の合計で確認する
+    async function bulkByIds(ids, fn) {
+      var total = 0;
+      for (var ci = 0; ci < ids.length; ci += 500) {
+        var chunk = ids.slice(ci, ci + 500);
+        var rows = await fn('id=in.(' + chunk.join(',') + ')');
+        total += Array.isArray(rows) ? rows.length : 0;
+      }
+      return total;
+    }
+
     // ================= SETTINGS: STOCK WIPEOUT (最強の在庫クリア) =================
     async function executeStockWipeout() {
       if (!(await showConfirmModal('⚠️【最強の在庫クリア】を実行しますか？\n\n・全商品の在庫数が一律「0」になります。\n・保有中のすべての仕入れロットが「使い切り・完売」になります。\n（※過去の仕入れ価格や店舗などの履歴データは保持されます）'))) return;
@@ -3152,14 +3163,19 @@
       if (btn) { btn.disabled = true; btn.textContent = 'クリア中...'; }
 
       var expectedProducts = ALL_PRODUCTS.length;
-      var expectedRestock = ALL_RESTOCK.filter(function (r) { return r.status !== 'consumed'; }).length;
+      var restockTargets = ALL_RESTOCK.filter(function (r) { return r.status !== 'consumed'; });
+      var expectedRestock = restockTargets.length;
       Promise.all([
-        sbPatch('products', 'id=gt.0', { stock: 0 }, { allowZero: true }),
-        sbPatch('restock', 'status=neq.consumed', { status: 'consumed' }, { allowZero: true })
+        bulkByIds(ALL_PRODUCTS.map(function (p) { return p.id; }), function (q) {
+          return sbPatch('products', q, { stock: 0 }, { allowZero: true });
+        }),
+        bulkByIds(restockTargets.map(function (r) { return r.id; }), function (q) {
+          return sbPatch('restock', q, { status: 'consumed' }, { allowZero: true });
+        })
       ])
         .then(function (results) {
-          var doneProducts = Array.isArray(results[0]) ? results[0].length : 0;
-          var doneRestock = Array.isArray(results[1]) ? results[1].length : 0;
+          var doneProducts = results[0];
+          var doneRestock = results[1];
           if (doneProducts < expectedProducts || doneRestock < expectedRestock) {
             throw new Error('権限がないため完了できませんでした（在庫0化 ' + doneProducts + '/' + expectedProducts +
               '件、ロット完売化 ' + doneRestock + '/' + expectedRestock + '件）。管理者で実行してください');
@@ -3191,12 +3207,16 @@
       var expectedRestockAll = ALL_RESTOCK.length;
       var expectedProductsAll = ALL_PRODUCTS.length;
       Promise.all([
-        sbDelete('restock', 'id=gt.0', { allowZero: true }),
-        sbPatch('products', 'id=gt.0', { stock: 0 }, { allowZero: true })
+        bulkByIds(ALL_RESTOCK.map(function (r) { return r.id; }), function (q) {
+          return sbDelete('restock', q, { allowZero: true });
+        }),
+        bulkByIds(ALL_PRODUCTS.map(function (p) { return p.id; }), function (q) {
+          return sbPatch('products', q, { stock: 0 }, { allowZero: true });
+        })
       ])
         .then(function (results) {
-          var deletedRestock = Array.isArray(results[0]) ? results[0].length : 0;
-          var zeroedProducts = Array.isArray(results[1]) ? results[1].length : 0;
+          var deletedRestock = results[0];
+          var zeroedProducts = results[1];
           if (deletedRestock < expectedRestockAll || zeroedProducts < expectedProductsAll) {
             throw new Error('権限がないため完了できませんでした（ロット削除 ' + deletedRestock + '/' + expectedRestockAll +
               '件、在庫0化 ' + zeroedProducts + '/' + expectedProductsAll + '件）。管理者で実行してください');

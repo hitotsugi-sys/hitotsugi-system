@@ -365,6 +365,15 @@ async function safeQuery(promise){
   catch(e){ return []; }
 }
 
+// 件数上限対策: 全件ページング取得。失敗時は空表示にせずエラー表示する
+async function safeQueryAll(makeQuery,label){
+  try{ return await HitotsugiAuth.fetchAllPages(makeQuery); }
+  catch(e){
+    alert((label||'データ')+'の取得に失敗しました。表示は不完全な可能性があります: '+((e&&e.message)||e));
+    return [];
+  }
+}
+
 // 更新・削除・登録の影響件数確認（0件は権限不足として失敗にする）
 function mustAffected(res){
   if(res && res.error) throw res.error;
@@ -714,13 +723,13 @@ async function boot(){
     // GPS設定
     await loadGpsSettingsInMyPage();
     // 有給取得記録
-    PL_USAGES=await safeQuery(SB.from('有給取得記録').select('*').eq('staffId',ME.id));
+    PL_USAGES=await safeQueryAll(function(){return SB.from('有給取得記録').select('*').eq('staffId',ME.id).order('date',{ascending:true}).order('id',{ascending:true});},'有給取得記録');
     // 付与履歴
     PL_GRANTS=buildGrants(ME);
     // 有給申請 (自分)
-    PLR_LIST=await safeQuery(SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}));
+    PLR_LIST=await safeQueryAll(function(){return SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'有給申請');
     // シフト変更申請 (自分)
-    MY_SHIFT_REQS=await safeQuery(SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}));
+    MY_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請');
     
     // 画面設定
     if(el('hd-name'))el('hd-name').textContent='👤 '+(ME.name||'');
@@ -908,7 +917,7 @@ function shiftNow(){SHIFT_YM=nowYM();renderShift();}
 async function renderShift(){
   el('shift-ym').textContent=fmtYM(SHIFT_YM);
   var b=el('shift-body'); b.innerHTML='<p style="color:var(--sub);text-align:center;padding:12px">読み込み中...</p>';
-  var data=await safeQuery(SB.from('シフト').select('*').eq('staffId',ME.id).like('date',SHIFT_YM+'%'));
+  var data=await safeQueryAll(function(){return SB.from('シフト').select('*').eq('staffId',ME.id).like('date',SHIFT_YM+'%').order('date',{ascending:true}).order('id',{ascending:true});},'シフト');
   var map={}; data.forEach(function(r){map[r.date]=r.pattern;});
   var p=SHIFT_YM.split('-'),y=parseInt(p[0]),m=parseInt(p[1]),dim=new Date(y,m,0).getDate(),td=today(),wdays=0,html='';
   for(var d=1;d<=dim;d++){
@@ -939,7 +948,7 @@ function attNow(){ATT_YM=nowYM();renderAtt();}
 
 async function renderAtt(){
   el('att-ym').textContent=fmtYM(ATT_YM);
-  var data=await safeQuery(SB.from('スタッフ出欠').select('*').eq('staffId',ME.id).like('date',ATT_YM+'%').order('date',{ascending:true}));
+  var data=await safeQueryAll(function(){return SB.from('スタッフ出欠').select('*').eq('staffId',ME.id).like('date',ATT_YM+'%').order('date',{ascending:true}).order('id',{ascending:true});},'出勤実績');
   var recs=data.filter(function(r){return r.startTime;});
   var tmin=0;
   recs.forEach(function(r){
@@ -1025,7 +1034,7 @@ el('btn-plr').onclick=async function(){
   try{
     var r=await safeInsert('有給申請',{id:'plr'+Date.now(),staffId:ME.id,date:date,type:PLR_TYPE,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
     el('plr-date').value=today(); el('plr-reason').value='';
-    PLR_LIST=await safeQuery(SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}));
+    PLR_LIST=await safeQueryAll(function(){return SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'有給申請');
     renderPLRList(); alert('✅ 申請しました');
   }catch(e){alert('申請失敗: '+(e.message||e));}
   finally{btn.disabled=false;btn.textContent='申請する';}
@@ -1052,7 +1061,7 @@ async function cancelPLR(id){
   if(!confirm('申請を取り消しますか？'))return;
   try{
     mustAffected(await SB.from('有給申請').delete().eq('id',id).select());
-    PLR_LIST=await safeQuery(SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}));
+    PLR_LIST=await safeQueryAll(function(){return SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'有給申請');
     renderPLRList();
   }catch(e){alert('失敗: '+e.message);}
 }
@@ -1088,7 +1097,7 @@ function openShiftCR(row){
     try{
       var reqData = JSON.stringify({requestedPattern:pat, reason:reason});
       var r=await safeInsert('変更申請',{id:'cr'+Date.now(),staffId:ME.id,type:'shift',date:date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
-      MY_SHIFT_REQS=await safeQuery(SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}));
+      MY_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請');
       renderMyShiftReqs();
       if(isTomoda(ME)) await loadAdminReqs();
       hide('modal'); alert('✅ シフト変更申請を送信しました');
@@ -1233,7 +1242,7 @@ function openAttCR(target){
     try{
       var reqData = JSON.stringify({startTime:st,endTime:et,breakMin:brk,reason:reason});
       var r=await safeInsert('変更申請',{id:'cr'+Date.now(),staffId:ME.id,type:'attendance',date:rec.date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
-      MY_SHIFT_REQS=await safeQuery(SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}));
+      MY_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請');
       renderMyShiftReqs();
       await checkAndRenderMissingAttendanceAlert();
       if(isTomoda(ME)) await loadAdminReqs();
@@ -1309,8 +1318,8 @@ async function loadAdminReqs(){
     sel.innerHTML=opts;
     sel.value=curVal;
   }
-  ADMIN_SHIFT_REQS=await safeQuery(SB.from('変更申請').select('*').order('createdAt',{ascending:false}));
-  ADMIN_PAID_REQS=await safeQuery(SB.from('有給申請').select('*').order('createdAt',{ascending:false}));
+  ADMIN_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請（管理者）');
+  ADMIN_PAID_REQS=await safeQueryAll(function(){return SB.from('有給申請').select('*').order('createdAt',{ascending:false}).order('id',{ascending:false});},'有給申請（管理者）');
   renderAdminReqs();
 }
 

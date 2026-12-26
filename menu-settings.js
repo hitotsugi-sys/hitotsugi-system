@@ -208,12 +208,21 @@
     try {
       var uid = await authUserId(client);
       var storeId = await resolveStoreId(client, uid);
-      var query = client.from('menu_settings')
-        .select('store_id,role,device,screen_key,visible,sort_order');
-      if (storeId) query = query.eq('store_id', storeId);
-      var res = await withTimeout(query, 5000);
-      if (res.error) return { loaded: false, rows: [], storeId: storeId, reason: 'error', error: res.error };
-      var rows = res.data || [];
+      /* 件数上限対策: 1000件ずつ全件取得（店舗が増えても欠けないよう安定ソート付き） */
+      var rows = [], pageSize = 1000, offset = 0;
+      while (true) {
+        var query = client.from('menu_settings')
+          .select('store_id,role,device,screen_key,visible,sort_order');
+        if (storeId) query = query.eq('store_id', storeId);
+        query = query.order('store_id').order('role').order('device').order('screen_key')
+          .range(offset, offset + pageSize - 1);
+        var res = await withTimeout(query, 5000);
+        if (res.error) return { loaded: false, rows: [], storeId: storeId, reason: 'error', error: res.error };
+        var page = res.data || [];
+        rows = rows.concat(page);
+        if (page.length < pageSize) break;
+        offset += pageSize;
+      }
       if (!storeId && rows.length && rows[0].store_id) storeId = rows[0].store_id;
       return { loaded: true, rows: rows, storeId: storeId, uid: uid };
     } catch (e) {

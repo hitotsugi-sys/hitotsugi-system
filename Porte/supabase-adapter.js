@@ -154,15 +154,56 @@ async function _retryOp(fn) {
   throw lastErr;
 }
 
+// 件数上限対策: Supabase RESTは既定で最大1000件しか返さないため、
+// range()で1000件ずつ全件取得する。途中失敗時は部分結果を返さず例外にする。
+// orderColsは安定ソート用の列（先頭が主キー想定）。列が無いテーブルでは
+// 次の候補へ落とす（例: 設定=key、作業スケジュール=date）。
+async function _pageAll(makeQuery, orderCols) {
+  var PAGE = 1000, MAX_ROWS = 100000;
+  var candidates = (orderCols && orderCols.length) ? orderCols : [null];
+  var lastErr = null;
+  for (var c = 0; c < candidates.length; c++) {
+    var cols = candidates[c];
+    var all = [], offset = 0, failed = false;
+    while (true) {
+      var q = makeQuery();
+      if (cols) {
+        for (var i = 0; i < cols.length; i++) {
+          q = q.order(cols[i].col, { ascending: cols[i].asc !== false });
+        }
+      }
+      var r = await q.range(offset, offset + PAGE - 1);
+      if (r.error) {
+        // 並び替え列が無い場合だけ次の候補で最初から取り直す
+        var msg = String(r.error.message || '');
+        if (offset === 0 && cols && c < candidates.length - 1 &&
+            (r.error.code === '42703' || /column|does not exist|schema cache/i.test(msg))) {
+          lastErr = r.error; failed = true; break;
+        }
+        _throwErr(r.error);
+      }
+      var rows = r.data || [];
+      all = all.concat(rows);
+      if (rows.length < PAGE) return all;
+      offset += PAGE;
+      if (all.length > MAX_ROWS) {
+        throw new Error('件数が多すぎるため取得を中止しました（' + all.length + '件）');
+      }
+    }
+    if (!failed) return all;
+  }
+  if (lastErr) _throwErr(lastErr);
+  return [];
+}
+var _ORDER_ID = [[{ col: 'id' }], [{ col: 'key' }], [{ col: 'date' }], null];
+
 // テーブルから全件取得（時刻パディング付き・id順）
 async function _getAll(table) {
   return _retryOp(async function () {
-    var r = await supabase.from(table).select('*').order('id');
-    if (r.error && r.error.message && r.error.message.indexOf('id') >= 0) {
-      r = await supabase.from(table).select('*');
-    }
-    if (r.error) _throwErr(r.error);
-    var data = (r.data || []).map(_padTimes);
+    var rows = await _pageAll(function () {
+      return supabase.from(table).select('*');
+    }, _ORDER_ID);
+    var data = rows.map(_padTimes);
     if (table === '出欠') data = _dedupAttendanceRows(data);
     return data;
   });
@@ -171,9 +212,10 @@ async function _getAll(table) {
 // テーブルからフィルタ取得
 async function _getFiltered(table, col, val) {
   return _retryOp(async function () {
-    var r = await supabase.from(table).select('*').eq(col, val);
-    if (r.error) _throwErr(r.error);
-    var data = (r.data || []).map(_padTimes);
+    var rows = await _pageAll(function () {
+      return supabase.from(table).select('*').eq(col, val);
+    }, _ORDER_ID);
+    var data = rows.map(_padTimes);
     if (table === '出欠') data = _dedupAttendanceRows(data);
     return data;
   });
@@ -182,9 +224,10 @@ async function _getFiltered(table, col, val) {
 // 前方一致フィルタ（日付のym検索用）
 async function _getLike(table, col, prefix) {
   return _retryOp(async function () {
-    var r = await supabase.from(table).select('*').like(col, prefix + '%');
-    if (r.error) _throwErr(r.error);
-    var data = (r.data || []).map(_padTimes);
+    var rows = await _pageAll(function () {
+      return supabase.from(table).select('*').like(col, prefix + '%');
+    }, [[{ col: col }, { col: 'id' }], [{ col: col }]]);
+    var data = rows.map(_padTimes);
     if (table === '出欠') data = _dedupAttendanceRows(data);
     return data;
   });
@@ -193,9 +236,10 @@ async function _getLike(table, col, prefix) {
 // 以上フィルタ
 async function _getGte(table, col, val) {
   return _retryOp(async function () {
-    var r = await supabase.from(table).select('*').gte(col, val).order(col);
-    if (r.error) _throwErr(r.error);
-    var data = (r.data || []).map(_padTimes);
+    var rows = await _pageAll(function () {
+      return supabase.from(table).select('*').gte(col, val);
+    }, [[{ col: col }, { col: 'id' }], [{ col: col }]]);
+    var data = rows.map(_padTimes);
     if (table === '出欠') data = _dedupAttendanceRows(data);
     return data;
   });
@@ -403,13 +447,13 @@ async function _delByUserDate(table, userId, date) {
 
 // ═══ 設定（key-value形式）═══
 async function _getSettings() {
-  var r = await supabase.from('設定').select('key,value')
-    .not('key', 'like', 'porte_training_%')
-    .not('key', 'like', 'porte_committee_%')
-    .not('key', 'like', 'work_schedule_%')
-    .not('key', 'like', 'haccp_%');
-  if (r.error) _throwErr(r.error);
-  var rows = r.data || [];
+  var rows = await _pageAll(function () {
+    return supabase.from('設定').select('key,value')
+      .not('key', 'like', 'porte_training_%')
+      .not('key', 'like', 'porte_committee_%')
+      .not('key', 'like', 'work_schedule_%')
+      .not('key', 'like', 'haccp_%');
+  }, [[{ col: 'key' }]]);
   var obj = {}; for (var i = 0; i < rows.length; i++)obj[rows[i].key] = rows[i].value;
   return obj;
 }
@@ -519,11 +563,12 @@ async function gas(fn) {
         });
         a1.loginId = 'temp' + String(maxNum + 1).padStart(3, '0');
       }
-      // ログイン用PINはAuth側が正。ここで初期PINをコードから入れない
-      // （新規スタッフのログイン用アカウント作成は別途必要）
-      if (!a1.password) delete a1.password;
+      // ログイン用PINはAuth側が正で、スタッフ表には書かない。
+      // 新規スタッフのログイン用アカウントは、スタッフ管理画面から
+      // Edge Function（staff-admin）経由で作成する
+      delete a1.password;
       return _add('スタッフ', a1);
-    case 'updateStaff': return _update('スタッフ', a1);
+    case 'updateStaff': delete a1.password; return _update('スタッフ', a1); // PINはAuth側が正。スタッフ表には書かない
     case 'deleteStaff': return _del('スタッフ', a1);
 
     // ── 有給取得記録 ──
@@ -1636,9 +1681,11 @@ async function _calcAnnualWageDetail(fiscalYear) {
 // ═══ BMI測定ヘバー（テーブル未作成時の安全な自動フォールバック対応）═══
 async function _getBmiRecordsHelper(ymPrefix) {
   try {
-    var r = await supabase.from('BMI測定').select('*').order('date', { ascending: false });
-    if (!r.error && r.data) {
-      var data = r.data.map(_padTimes);
+    var bmiRows = await _pageAll(function () {
+      return supabase.from('BMI測定').select('*');
+    }, [[{ col: 'date', asc: false }, { col: 'id', asc: false }], [{ col: 'date', asc: false }]]);
+    if (bmiRows) {
+      var data = bmiRows.map(_padTimes);
       if (ymPrefix) {
         return data.filter(function (b) { return String(b.date || '').startsWith(ymPrefix); });
       }

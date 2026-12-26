@@ -971,10 +971,11 @@
     async function loadSchedulesFromSupabase() {
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
-        if (!sb) return;
-        var res = await sb.from('作業スケジュール').select('date, slots');
-        if (res.error) return;
-        var rows = res.data || [];
+        if (!sb) throw new Error('接続を確認してください');
+        // 件数上限対策: 全件ページング取得（1日1行でも数年で1000件を超える）
+        var rows = await HitotsugiAuth.fetchAllPages(function () {
+          return sb.from('作業スケジュール').select('date, slots').order('date', { ascending: true });
+        });
         var sbDates = {};
         rows.forEach(function (r) {
           if (r && r.date && r.slots) {
@@ -994,6 +995,9 @@
         if (typeof renderScheduleView === 'function') renderScheduleView();
       } catch (e) {
         console.warn('loadSchedulesFromSupabase:', e);
+        if (typeof showToast === 'function') {
+          showToast('⚠️ 作業スケジュールの取得に失敗しました（この端末内の表示です）');
+        }
       }
     }
     setTimeout(loadSchedulesFromSupabase, 600);
