@@ -2310,7 +2310,7 @@
         '体調不良（発熱・消化器症状など）の早期報告と、無理に出勤・通所しない判断の流れ',
         '嘔吐物・排泄物の処理は事業所の手順書に従うこと（手順や薬剤の濃度を推測で書かない）',
         '感染症対策委員会・指針の周知と、衛生用品の備蓄・配置場所の確認',
-        '珈琲製造・袋詰めなど食品を扱う場面での衛生管理とのつながり'
+        '食品を扱う作業がある場合の衛生管理とのつながり（テーマと関係する場合のみ）'
       ],
       'BCP研修・訓練': [
         'BCP（業務継続計画）の目的：非常時でも利用者の安全と支援を途切れさせないこと',
@@ -2405,13 +2405,24 @@
       return AI_REQUIRED_ITEMS_BY_CATEGORY['その他'];
     }
 
+    // 現場場面の選び方（珈琲に寄りすぎないためのバランス指示）
+    // 事業所の作業は珈琲焙煎・袋詰め・軽作業で、ほかに送迎・記録・来客対応等もある。
+    // 場面はテーマに合うものを選び、珈琲はテーマと直接関係するときだけ使う。
+    function aiSceneBalanceText() {
+      return '【現場場面の選び方（厳守）】\n' +
+        '・この事業所の日常は、作業（軽作業・袋詰め・珈琲焙煎）、送迎、来客・電話対応、記録・申し送り、休憩・体調変化への気づき、家族・関係機関との連携など複数ある。一般論だけで埋めず、この中からテーマに合う場面を選んで具体的に書くこと。\n' +
+        '・珈琲焙煎・珈琲製造の場面は、テーマが衛生管理・HACCP・食品・火気・作業安全など珈琲作業と直接関係する場合、または追加リクエストで指定された場合にだけ使うこと。それ以外のテーマ（人権・虐待防止・身体拘束・ハラスメント・個人情報・意思決定支援など）では、珈琲の話を無理に入れず、声かけ・送迎・記録・来客対応などテーマに合う場面で書くこと。\n' +
+        '・同じ作業場面をスライド・要点・クイズで繰り返さないこと。事例が複数ある場合は場面を分散させること（珈琲作業の事例は全体で最大1つまで。ただし衛生管理・HACCPなど珈琲作業そのものがテーマの場合はこの限りではない）。\n' +
+        '・追加リクエスト（現場の課題・重点内容）が指定されている場合はそれを最優先し、指定がない場合は特定の作業場面に偏らせないこと。\n';
+    }
+
     // 全AI生成に共通で同梱する禁止事項・対象水準
     function aiCommonRulesText() {
       return '【禁止事項（厳守）】\n' +
         '・法令の条文番号、罰則、金額、薬剤の濃度、期限・回数などの数値を、根拠なく書かないこと。確信が持てない数値や手続きは書かず、「事業所の指針・マニュアルを確認する」と書くこと。\n' +
         '・事業所に存在しない設備・役職・手順を書かないこと。分からない手順は推測で作らないこと。\n' +
-        '・一般論だけで埋めず、珈琲焙煎・袋詰め・軽作業・送迎など、この事業所の実際の場面に落として書くこと。\n' +
         '・利用者・職員の実名を書かないこと（仮名・イニシャル・「Aさん」等を使う）。\n' +
+        aiSceneBalanceText() +
         '【対象】全職員（新人を含む）。専門用語には一言説明を付け、読んでそのまま現場で使える平易な言葉で書くこと。\n';
     }
 
@@ -2446,7 +2457,7 @@
       } catch (e) { /* 取得できなければ同梱しない */ }
       if (!titles.length) return '';
       return '【過去に実施・登録済みの同区分テーマ】' + titles.slice(0, 8).join(' / ') +
-        '\n※上記と同じ事例・同じクイズの繰り返しにせず、今回のテーマの切り口を際立たせること。\n';
+        '\n※上記と同じ事例・同じクイズの繰り返しにせず、今回のテーマの切り口を際立たせること。過去テーマに珈琲作業の題材が多くても、それに引っ張られず今回のテーマに合う場面を選ぶこと。\n';
     }
 
     async function fetchWithTimeout(url, options, timeoutMs) {
@@ -2597,9 +2608,8 @@
           }
           if (!q || !String(q.exp || '').trim()) problems.push(label + 'の解説が空です');
         });
-        if (ansList.length === 4 && new Set(ansList).size === 1) {
-          problems.push('正解の位置が全問同じ番号に偏っています');
-        }
+        // 正解位置の偏りは検証失敗にしない（全面再生成で待ち時間が倍になるため）。
+        // 偏っていた場合は画面側で選択肢を並べ替えて分散させる。
       }
       return problems;
     }
@@ -5305,7 +5315,7 @@
 
           h += '  <div class="form-field" style="margin-bottom:12px;">';
           h += '    <label style="color:var(--ai-purple);font-size:12px;">💡 追加リクエスト・現場の課題（任意：入力するとスライド読本やクイズに反映されます）</label>';
-          h += '    <input type="text" id="cr-ai-prompt-notes" value="' + esc(curNotesVal) + '" placeholder="例：珈琲焙煎室での火傷防止、送迎時の声かけ、ノロウイルス嘔吐物処理手順など" style="border-color:#b39ddb;background:#fff;">';
+          h += '    <input type="text" id="cr-ai-prompt-notes" value="' + esc(curNotesVal) + '" placeholder="例：送迎時の声かけ、作業中の体調変化への気づき、ノロウイルス嘔吐物処理手順など" style="border-color:#b39ddb;background:#fff;">';
           h += '  </div>';
 
           h += '  <div id="cr-ai-preview" style="background:#fff;border:1.5px solid #d1c4e9;border-radius:12px;padding:14px;margin-bottom:14px;">';
@@ -5462,9 +5472,9 @@
       } catch (e) { /* 取得できなければ候補一覧だけで判定する */ }
       var existingTitles = existingTitleList.join(' / ');
 
-      var prompt = 'あなたは' + getFacilityFullName() + '（珈琲焙煎・製造・袋詰め・軽作業等を提供）の研修企画アドバイザーです。\n' +
+      var prompt = 'あなたは就労継続支援B型事業所「' + getFacilityFullName() + '」（作業は軽作業・袋詰め・珈琲焙煎、ほかに送迎・記録・来客対応等）の研修企画アドバイザーです。\n' +
         '研修区分「' + cat + '」について、既存のテーマ（' + existingTitles + '）とは**全く異なる新しい切り口・視点**の研修テーマ案をちょうど5件、JSON形式のみで出力してください。\n' +
-        '各テーマは、下記の必須項目のどれを深掘りするかが分かる切り口にし、現場の場面（珈琲焙煎・袋詰め・軽作業・送迎等）に結び付けてください。既存テーマとタイトル・内容が重なる案は出さないでください。\n' +
+        '各テーマは、下記の必須項目のどれを深掘りするかが分かる切り口にし、テーマに合う現場の場面に結び付けてください。5件の場面は分散させ、珈琲作業を題材にする案は最大1件までとすること（衛生管理・HACCPなど珈琲作業と直接関係する区分は除く）。既存テーマとタイトル・内容が重なる案は出さないでください。\n' +
         aiPromptBlocksForCategory(cat) +
         '{\n' +
         '  "themes": [\n' +
@@ -7296,29 +7306,36 @@
       var btn = el('btn-run-ai-course');
       var st = el('ai-engine-status-text');
       if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ スライド読本・要点・4択クイズを作成中...</span>'; }
-      if (st) {
-        st.innerHTML = isSlideOnly
+      var aiStartedAt = Date.now();
+      var aiTimer = null;
+      function updateAiWaitText() {
+        if (!st) return;
+        var sec = Math.floor((Date.now() - aiStartedAt) / 1000);
+        st.innerHTML = (isSlideOnly
           ? '✨ <b>動画なし向け・詳細解説版</b>（スライド読本5枚＋要点＋4択クイズ4問）を生成しています...'
-          : '✨ 「現場ケーススタディ読本（3枚）＋要点＋4択クイズ4問」を生成しています...';
+          : '✨ 「現場ケーススタディ読本（3枚）＋要点＋4択クイズ4問」を生成しています...')
+          + '（経過 ' + sec + '秒／通常30〜60秒ほどかかります）';
       }
+      updateAiWaitText();
+      aiTimer = setInterval(updateAiWaitText, 1000);
 
       var slideSpecPrompt = isSlideOnly
         ? '今回は【動画教材なし】のため、受講スタッフがスライドと要点を読むだけで10分相当の深い理解を得られるよう、通常より説明を厚く・具体的に書いてください。\n' +
-        '「現場ケーススタディ・スライド読本（全5枚・各250〜350文字程度）」、「重要ポイント要約（5〜6項目・各項目に具体的な背景や理由を含める）」、「理解度確認4択クイズ（全4問・各問4つの選択肢・丁寧な解説付き）」をJSON形式のみで出力してください。\n\n'
+        '「現場ケーススタディ・スライド読本（全5枚・各200〜280文字程度）」、「重要ポイント要約（5項目・各項目80〜120文字で具体的な背景や理由を含める）」、「理解度確認4択クイズ（全4問・各問4つの選択肢・解説は100文字程度）」をJSON形式のみで出力してください。冗長な繰り返しは避け、要点を絞って書いてください。\n\n'
         : '以下の条件に基づき、動画とあわせて5分間で深く学べる「現場ケーススタディ・スライド読本（3枚）」、「重要ポイント要約（4項目）」、「理解度確認4択クイズ（全4問・各問4つの選択肢）」をJSON形式のみで出力してください。\n\n';
 
       var slideFormatJson = isSlideOnly
         ? '  "caseSlides": [\n' +
         '    {\n' +
         '      "heading": "1. この研修の目的と法令・現場上の位置づけ",\n' +
-        '      "body": "なぜこのテーマを学ぶのか、運営基準や利用者への影響を含めて丁寧に解説（250〜350文字）"\n' +
+        '      "body": "なぜこのテーマを学ぶのか、運営基準や利用者への影響を含めて丁寧に解説（200〜280文字）"\n' +
         '    },\n' +
         '    {\n' +
         '      "heading": "2. 押さえておくべき基本原則と具体的な判断基準",\n' +
-        '      "body": "用語の意味・やってはいけないこと・迷ったときの判断軸を具体的に解説（250〜350文字）"\n' +
+        '      "body": "用語の意味・やってはいけないこと・迷ったときの判断軸を具体的に解説（200〜280文字）"\n' +
         '    },\n' +
         '    {\n' +
-        '      "heading": "3. 現場ケーススタディ①（作業・製造・衛生場面）",\n' +
+        '      "heading": "3. 現場ケーススタディ①（テーマに合う日常場面）",\n' +
         '      "body": "【場面】...\\n【なぜ起きやすいか】...\\n❌NG対応：...\\n⭕OK対応：...\\n【支援のポイント】..."\n' +
         '    },\n' +
         '    {\n' +
@@ -7345,7 +7362,7 @@
         '    }\n' +
         '  ],\n';
 
-      var prompt = 'あなたは障害福祉サービス（' + getFacilityFullName() + '：珈琲焙煎・製造・袋詰め・軽作業等を提供）の法定研修カリキュラム作成の専門家です。\n' +
+      var prompt = 'あなたは就労継続支援B型事業所「' + getFacilityFullName() + '」（作業は軽作業・袋詰め・珈琲焙煎、ほかに送迎・記録・来客対応等）の法定研修カリキュラム作成の専門家です。\n' +
         slideSpecPrompt +
         '【条件】\n' +
         '・実施月：' + month + '\n' +
@@ -7353,7 +7370,7 @@
         (title ? '・研修テーマ：' + title + '\n' : '・タイトル：実地指導の記録簿にふさわしい具体的な研修タイトルを考案してください\n') +
         (!isSlideOnly && videoTitle ? '・参考動画タイトル：' + videoTitle + '\n' : '') +
         (desc ? '・概要：' + desc + '\n' : '') +
-        (customNotes ? '・現場の課題・盛り込むべき重点内容：' + customNotes + '\n' : '') +
+        (customNotes ? '・現場の課題・盛り込むべき重点内容（追加リクエスト。場面選びより優先すること）：' + customNotes + '\n' : '・追加リクエスト：なし（特定の作業場面に偏らせず、テーマに合う場面を選ぶこと）\n') +
         aiPromptBlocksForCategory(cat) +
         aiPastThemesText(cat, title) +
         aiQuizRulesText() +
@@ -7379,7 +7396,7 @@
         '}';
 
       var aiJsonResult = await callPorteAIJson(prompt,
-        { purpose: 'training_course', temperature: 0.4, maxOutputTokens: isSlideOnly ? 12288 : 8192, json: true },
+        { purpose: 'training_course', temperature: 0.4, maxOutputTokens: isSlideOnly ? 8192 : 6144, json: true },
         function (p) {
           return validateCourseJson(p, {
             slides: isSlideOnly ? 5 : 3,
@@ -7393,6 +7410,18 @@
       if (aiJsonResult.ok && parsed) {
         if (!title && parsed.title && el('cr-title')) el('cr-title').value = parsed.title;
         if (!desc && parsed.desc && el('cr-desc')) el('cr-desc').value = parsed.desc;
+
+        // 正解位置が全問同じ番号に偏っていたら、選択肢を回転させて分散させる
+        // （AIへ全面再生成させるより速く、内容も変わらない）
+        if (parsed.quizzes.length === 4 &&
+          parsed.quizzes.every(function (q) { return q.ans === parsed.quizzes[0].ans; })) {
+          parsed.quizzes.forEach(function (q, idx) {
+            if (idx === 0 || !Array.isArray(q.choices) || q.choices.length !== 4) return;
+            var shift = idx % 4;
+            q.choices = q.choices.slice(shift).concat(q.choices.slice(0, shift));
+            q.ans = ((q.ans - shift) % 4 + 4) % 4;
+          });
+        }
 
         _aiGeneratedDraft = {
           caseSlides: Array.isArray(parsed.caseSlides) ? parsed.caseSlides : [],
@@ -7488,6 +7517,7 @@
         if (st) st.innerHTML = '<b>' + esc(aiFallbackNoticeText(aiResult, '定型文')) + '</b>';
       }
 
+      if (aiTimer) { clearInterval(aiTimer); aiTimer = null; }
       if (btn) { btn.disabled = false; btn.innerHTML = '<span>✨ スライド読本＆要点＆4択クイズを作成</span>'; }
       renderAiPreview();
     }

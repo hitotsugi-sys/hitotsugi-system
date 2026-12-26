@@ -197,15 +197,19 @@ export const PURPOSE_RESPONSE_SCHEMAS: Partial<Record<Purpose, Record<string, un
 
 export const PURPOSE_CONFIG: Record<Purpose, PurposeConfig> = {
   // 研修コース生成（スライド＋要点＋クイズの長文JSON）
+  // 思考はLOW: 必須項目・出力形式・クイズルールをプロンプトと構造化出力で
+  // 固定済みのため、品質は指示側で担保できる。MEDIUMは待ち時間が長く、
+  // 長文生成では思考分がそのまま体感待ちになる。
   training_course: {
     defaultModel: DEFAULT_MODEL,
-    thinkingLevel: "MEDIUM",
+    thinkingLevel: "LOW",
     timeoutMs: 75000,
     retryTimeoutMs: 30000,
     temperature: 0.4,
     // maxOutputTokensには思考トークンも含まれる（公式仕様）。小さくすると
     // 本文が途中で切れてJSONが壊れるため、思考分込みで十分に取る。
-    defaultMaxOutputTokens: 12288,
+    // 思考LOW化と本文量の適正化に合わせ12288→8192（実出力は約4千トークン想定）。
+    defaultMaxOutputTokens: 8192,
     maxMaxOutputTokens: 16384,
     maxPromptChars: 30000,
     allowStaff: false,
