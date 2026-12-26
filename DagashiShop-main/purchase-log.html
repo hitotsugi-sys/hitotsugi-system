@@ -1494,7 +1494,7 @@
             <!-- Quantity / Packs -->
             <div class="form-group">
               <label>購入箱数（パック数） <span class="req">*</span></label>
-              <input type="number" id="formPacks" class="inp" min="1" value="1" required oninput="calcTanka()">
+              <input type="number" id="formPacks" class="inp" min="1" value="1" required oninput="handleFormPacksInput()">
             </div>
 
             <!-- Items per pack -->
@@ -2440,14 +2440,9 @@
             expFilterEl.value = 'current_all';
           }
 
-          // Default stores if none exist
+          // 取引店舗が0件でも実在しない仮店舗は出さない（その名前で保存できてしまうため）
           if (ALL_SUPPLIERS.length === 0) {
-            ALL_SUPPLIERS = [
-              { id: 1, name: 'ダイソー', fax: '', tel: '', address: '', memo: '' },
-              { id: 2, name: '業務スーパー', fax: '', tel: '', address: '', memo: '' },
-              { id: 3, name: 'ドン・キホーテ', fax: '', tel: '', address: '', memo: '' },
-              { id: 4, name: '卸問屋', fax: '06-9999-9999', tel: '', address: '', memo: '' }
-            ];
+            showFormPriceNotice('⚠️ 取引店舗が登録されていません。店舗管理で登録してから仕入れを保存してください', true);
           }
 
           updateSyncStatus(true);
@@ -2477,8 +2472,15 @@
         .catch(function (err) {
           console.error(err);
           updateSyncStatus(false, err.message);
-          document.getElementById('loading').style.display = 'none';
-          document.getElementById('app').style.display = 'block';
+          // 読み込み失敗を空データのように見せない。本体は出さず再試行を促す
+          var loadingEl = document.getElementById('loading');
+          loadingEl.style.display = 'flex';
+          loadingEl.innerHTML = '<div style="text-align:center; padding:24px; max-width:520px;">' +
+            '<div style="font-size:28px; margin-bottom:8px;">⚠️</div>' +
+            '<div style="font-size:16px; font-weight:800; margin-bottom:8px;">データを読み込めませんでした</div>' +
+            '<div style="font-size:13px; color:var(--t2); margin-bottom:16px;">空のデータではありません。通信状態を確認して、もう一度読み込んでください。<br>' + escapeHtml(err.message || String(err)) + '</div>' +
+            '<button type="button" class="btn btn-grn btn-lg" onclick="location.reload()">🔄 再読み込みする</button></div>';
+          document.getElementById('app').style.display = 'none';
         });
     }
 
@@ -2624,7 +2626,7 @@
           expWarn.innerHTML = '🚨 【賞味期限エラー】 入力された賞味期限は既に切れています (' + Math.abs(days) + '日前)。受入できません！';
           expWarn.style.display = 'flex';
           banner.classList.add('has-warning');
-        } else if (days <= 30) {
+        } else if (days !== null && days <= 30) {
           expWarn.innerHTML = '⚠️ 【賞味期限注意】 賞味期限まであと ' + days + ' 日しかありません。期限が近すぎないか確認してください！';
           expWarn.style.display = 'flex';
           banner.classList.add('has-warning');
@@ -2749,13 +2751,19 @@
       return yStr + '-' + mStr + '-' + dStr;
     }
 
+    // 期限なし('none')は999、未記録・不正日付はnull（安全扱いにしない）
     function getDaysRemaining(expDateStr) {
-      if (!expDateStr || expDateStr === 'none') return 999;
+      if (expDateStr === 'none') return 999;
+      if (!expDateStr) return null;
+      var m = String(expDateStr).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return null;
+      var exp = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      if (exp.getFullYear() !== Number(m[1]) || exp.getMonth() !== Number(m[2]) - 1 || exp.getDate() !== Number(m[3])) return null;
       var today = new Date(todayJST());
-      var exp = new Date(expDateStr);
-      var diffTime = exp - today;
-      if (isNaN(diffTime)) return 999;
-      return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+      return Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+    }
+    function isInvalidExpiry(r) {
+      return !!r && r.d !== 'none' && getDaysRemaining(r.d) === null;
     }
 
     // ================= STORE DROPDOWN & TABLE =================
@@ -2960,6 +2968,48 @@
       }
     }
 
+    // 既存の「総個数・総額」の組を検出する。前回ロットと金額・個数が
+    // 完全一致する組は、1箱分ではなく前回総量として表示中である可能性が高い。
+    var FORM_LEGACY_TOTAL = null;
+    function detectLegacyTotalPair(prod, storeName, price, qty) {
+      FORM_LEGACY_TOTAL = null;
+      if (!prod || !storeName || !price || !qty) return false;
+      var targetStore = normalizeStoreName(storeName);
+      var lot = ALL_RESTOCK.find(function (r) {
+        return String(r.productId || r.product_id || '') === String(prod.id) &&
+          normalizeStoreName(parseStoreFromNm(r.nm)) === targetStore;
+      });
+      if (lot && Number(lot.price || lot.buy_price) === Number(price) && Number(lot.iri) === Number(qty)) {
+        FORM_LEGACY_TOTAL = { qty: Number(qty), price: Number(price) };
+        return true;
+      }
+      return false;
+    }
+    function legacyTotalNoticeSuffix() {
+      return FORM_LEGACY_TOTAL
+        ? '（前回総個数 ' + FORM_LEGACY_TOTAL.qty + '個・総額として表示中。箱数を変えると入数を自動で割り直し、総個数・総額は増えません）'
+        : '';
+    }
+    // 箱数変更時: 前回総量表示中なら入数を割り直して膨張を防ぐ
+    function handleFormPacksInput() {
+      var packsEl = document.getElementById('formPacks');
+      var iriEl = document.getElementById('formIri');
+      var priceEl = document.getElementById('formBuyPrice');
+      var packs = parsePositiveIntStrict(packsEl.value);
+      if (FORM_LEGACY_TOTAL && packs && packs > 1 &&
+          Number(iriEl.value) === FORM_LEGACY_TOTAL.qty &&
+          Number(priceEl.value) === FORM_LEGACY_TOTAL.price) {
+        if (FORM_LEGACY_TOTAL.qty % packs === 0) {
+          iriEl.value = FORM_LEGACY_TOTAL.qty / packs;
+          showFormPriceNotice('💡 前回総個数 ' + FORM_LEGACY_TOTAL.qty + '個を ' + packs + '箱に割り直しました（入数 ' + iriEl.value + '個・総額 ' + FORM_LEGACY_TOTAL.price + '円のまま）。今回の実態と違う場合は入数・金額を直してください', true);
+        } else {
+          packsEl.value = 1;
+          showFormPriceNotice('⚠️ 前回総個数 ' + FORM_LEGACY_TOTAL.qty + '個は ' + packs + '箱で割り切れません。膨らみ防止のため箱数を1に戻しました。1箱あたりの入数と総額を手で入力してください', true);
+        }
+      }
+      calcTanka();
+    }
+
     function handleFormStoreChange() {
       var storeName = (document.getElementById('formStore') ? document.getElementById('formStore').value : '').trim();
       if (!storeName) {
@@ -3027,8 +3077,10 @@
         document.getElementById('formBuyPrice').value = foundPrice;
         document.getElementById('formTaxMode').value = 'incl';
         if (foundIri) document.getElementById('formIri').value = foundIri;
-        showFormPriceNotice('🏬 ' + storeName + ' の' + sourceDesc + '（税込 ' + foundPrice + '円）を反映しました', false);
+        detectLegacyTotalPair(prod, storeName, foundPrice, foundIri);
+        showFormPriceNotice('🏬 ' + storeName + ' の' + sourceDesc + '（税込 ' + foundPrice + '円）を反映しました' + legacyTotalNoticeSuffix(), !!FORM_LEGACY_TOTAL);
       } else {
+        FORM_LEGACY_TOTAL = null;
         // 該当店舗での記録がない場合、他店舗の金額（products.buy_price）は出さず記録なしと明示する
         document.getElementById('formBuyPrice').value = '';
         showFormPriceNotice('💡 ' + storeName + ' での記録なし（仕入れ金額を入力してください）', true);
@@ -3699,16 +3751,16 @@ var IS_STOCK_RESETTING = false;
       // 商品単位・ロット単位の両方を「期限切れのみ」「30日以内のみ」フィルターと完全同一条件で集計
       var prodList = buildExpiryProductsList();
       prodList.forEach(function (prod) {
-        var pStatus = prod.status || 'active';
-        if (pStatus === 'hidden' || pStatus === 'discontinued') return;
+        // 販売終了・一時販売終了でも、未消費ロットが残っていれば期限アラート対象にする
 
         var lots = getLotsForProduct(prod).filter(function (r) { return r.status !== 'consumed'; });
         var prodExpLots = 0;
         var prodWarnLots = 0;
         lots.forEach(function (r) {
-          if (!r.d || r.d === 'none') return;
+          if (r.d === 'none') return;
           var days = getDaysRemaining(r.d);
-          if (days < 0) prodExpLots++;
+          if (days === null) prodWarnLots++; // 未記録・不正日付も見逃さない
+          else if (days < 0) prodExpLots++;
           else if (days <= 30) prodWarnLots++;
         });
         if (prodExpLots > 0) {
@@ -3750,7 +3802,7 @@ var IS_STOCK_RESETTING = false;
     // ================= TAB 1: EXPIRY & LOT LIST =================
     function getLotSortKey(r) {
       if (!r) return 0;
-      var dateStr = r.date || r.created_at || '';
+      var dateStr = r.applied_at || r.date || r.created_at || '';
       var time = dateStr ? new Date(dateStr).getTime() : 0;
       return isNaN(time) ? 0 : time;
     }
@@ -4063,19 +4115,17 @@ var IS_STOCK_RESETTING = false;
           if (pStatus === 'hidden' || pStatus === 'discontinued') return;
           if (activeLots.length > 0) return;
         } else if (filter === 'expired') {
-          if (pStatus === 'hidden' || pStatus === 'discontinued') return;
+          // 販売終了でも未消費ロットが残っていれば表示する
           var hasExpired = activeLots.some(function (r) {
-            if (!r.d || r.d === 'none') return false;
             var days = getDaysRemaining(r.d);
             return days !== null && days < 0;
           });
           if (!hasExpired) return;
         } else if (filter === 'warn') {
-          if (pStatus === 'hidden' || pStatus === 'discontinued') return;
           var hasWarn = activeLots.some(function (r) {
-            if (!r.d || r.d === 'none') return false;
+            if (r.d === 'none') return false;
             var days = getDaysRemaining(r.d);
-            return days !== null && days >= 0 && days <= 30;
+            return days === null || (days >= 0 && days <= 30);
           });
           if (!hasWarn) return;
         } else if (filter === 'consumed') {
@@ -4096,9 +4146,9 @@ var IS_STOCK_RESETTING = false;
           });
         } else if (filter === 'warn') {
           lotsToDisplay = activeLots.filter(function (r) {
-            if (!r.d || r.d === 'none') return false;
+            if (r.d === 'none') return false;
             var days = getDaysRemaining(r.d);
-            return days !== null && days >= 0 && days <= 30;
+            return days === null || (days >= 0 && days <= 30);
           });
         } else {
           lotsToDisplay = activeLots.slice();
@@ -4106,8 +4156,21 @@ var IS_STOCK_RESETTING = false;
         sortLots(lotsToDisplay);
 
         var hasLots = lotsToDisplay.length > 0;
-        var topLot = hasLots ? lotsToDisplay[0] : null;
-        var topDays = (topLot && topLot.d) ? getDaysRemaining(topLot.d) : 999;
+        // 店舗・最新仕入額は最新ロット基準、カード色は最も期限が近いロット基準
+        var topLot = hasLots ? lotsToDisplay.slice().sort(function (a, b) {
+          var ta = getLotSortKey(a), tb = getLotSortKey(b);
+          if (ta !== tb) return tb - ta;
+          return (Number(b.id) || 0) - (Number(a.id) || 0);
+        })[0] : null;
+        var dangerDays = null;
+        var hasInvalidExpiry = false;
+        lotsToDisplay.forEach(function (r) {
+          if (r.status === 'consumed' || r.d === 'none') return;
+          var dd = getDaysRemaining(r.d);
+          if (dd === null) hasInvalidExpiry = true;
+          else if (dangerDays === null || dd < dangerDays) dangerDays = dd;
+        });
+        var topDays = dangerDays === null ? 999 : dangerDays;
         var topStore = topLot ? parseStoreFromNm(topLot.nm) : (prod.supplier || parseStoreFromNm(prod.maker || '') || '店舗未登録');
         var topUnitCost = topLot ? (Math.round(((topLot.tanka && topLot.tanka > 0 ? topLot.tanka : (topLot.iri ? (topLot.price || 0) / topLot.iri : 0)) || 0) * 10) / 10) : 0;
         var sellPrice = (topLot && topLot.sell && topLot.sell > 0) ? topLot.sell : (prod.sell_price || prod.price || 0);
@@ -4117,11 +4180,9 @@ var IS_STOCK_RESETTING = false;
           cardClass = 'no-lots';
         } else if (topLot.status === 'consumed') {
           cardClass = 'consumed';
-        } else if (topLot.d && topDays < 0) {
+        } else if (dangerDays !== null && dangerDays < 0) {
           cardClass = 'expired';
-        } else if (topLot.d && topDays <= 14) {
-          cardClass = 'warning';
-        } else if (topLot.d && topDays <= 30) {
+        } else if (hasInvalidExpiry || (dangerDays !== null && dangerDays <= 30)) {
           cardClass = 'warning';
         }
 
@@ -4137,10 +4198,14 @@ var IS_STOCK_RESETTING = false;
             var expText = '';
             var expFormatted = '記録なし';
 
-            if (!r.d || r.d === 'none') {
+            if (r.d === 'none') {
               badgeClass = 'grn';
               expText = '♾️ 賞味期限なし';
               expFormatted = '';
+            } else if (getDaysRemaining(r.d) === null) {
+              badgeClass = 'amb';
+              expText = r.d ? '⚠️ 期限の日付が不正です' : '⚠️ 期限未記録';
+              expFormatted = r.d ? String(r.d) : '';
             } else {
               var dDays = getDaysRemaining(r.d);
               expText = 'あと ' + dDays + ' 日';
@@ -4428,9 +4493,12 @@ var IS_STOCK_RESETTING = false;
           if (r.status === 'consumed') {
             badgeClass = 'gray';
             expText = '完売・使い切り';
-          } else if (!r.d || r.d === 'none') {
+          } else if (r.d === 'none') {
             badgeClass = 'grn';
             expText = '♾️ 賞味期限なし';
+          } else if (dDays === null) {
+            badgeClass = 'amb';
+            expText = r.d ? '⚠️ 期限の日付が不正です' : '⚠️ 期限未記録';
           } else if (dDays < 0) {
             badgeClass = 'red';
             expText = '🚨 期限切れ (' + Math.abs(dDays) + '日前)';
@@ -4443,7 +4511,7 @@ var IS_STOCK_RESETTING = false;
           }
 
           var storeName = parseStoreFromNm(r.nm);
-          var restockDateStr = r.date || (r.created_at ? String(r.created_at).slice(0, 10) : '未記録');
+          var restockDateStr = r.applied_at || r.date || (r.created_at ? String(r.created_at).slice(0, 10) : '未記録');
           if (restockDateStr && restockDateStr.includes('T')) restockDateStr = restockDateStr.slice(0, 10);
           var unitCost = Math.round((r.tanka || 0) * 10) / 10;
 
@@ -4900,12 +4968,7 @@ var SAVING_LOT_EDITS = {};
         }
       }
 
-      if (!storeName) {
-        var formStoreEl = document.getElementById('formStore');
-        storeName = (formStoreEl && formStoreEl.value)
-          ? formStoreEl.value
-          : (ALL_SUPPLIERS[0] ? ALL_SUPPLIERS[0].name : '');
-      }
+      // 記録がなければ空欄（先頭店舗を勝手に入れない。買い物リスト側で選択を促す）
       if (!iri) iri = 30;
       return { store: storeName, iri: iri, buyPricePerPack: buyPricePerPack, sellPrice: sellPrice };
     }
@@ -5012,13 +5075,8 @@ var SAVING_LOT_EDITS = {};
           }
         }
 
-        // 3. フォールバック
-        if (!storeName) {
-          var formStoreEl = document.getElementById('formStore');
-          storeName = (formStoreEl && formStoreEl.value)
-            ? formStoreEl.value
-            : (ALL_SUPPLIERS[0] ? ALL_SUPPLIERS[0].name : '');
-        }
+        // 3. 記録がなければ空欄のまま追加し、後で店舗を選んでもらう
+        // （先頭店舗を入れると誤店舗が前回仕入れ店舗として増殖するため）
         if (!iri) iri = 30;
 
         SHOPPING_LIST.push({
@@ -5291,19 +5349,23 @@ var SAVING_LOT_EDITS = {};
           document.getElementById('formBuyPrice').value = psRow.buy_price;
           if (psRow.buy_qty) document.getElementById('formIri').value = psRow.buy_qty;
           document.getElementById('formTaxMode').value = 'incl';
-          showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の仕入れ先マスタ（税込 ' + psRow.buy_price + '円）を反映しました', false);
+          detectLegacyTotalPair(prod, latestSup.name, psRow.buy_price, psRow.buy_qty);
+          showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の仕入れ先マスタ（税込 ' + psRow.buy_price + '円）を反映しました' + legacyTotalNoticeSuffix(), !!FORM_LEGACY_TOTAL);
         } else if (latestLot && (latestLot.buy_price || latestLot.price)) {
           var lotPrice = latestLot.buy_price || latestLot.price;
           document.getElementById('formBuyPrice').value = lotPrice;
           if (latestLot.iri) document.getElementById('formIri').value = latestLot.iri;
           document.getElementById('formTaxMode').value = 'incl';
-          showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の過去仕入れ実績（税込 ' + lotPrice + '円）を反映しました', false);
+          detectLegacyTotalPair(prod, latestSup.name, lotPrice, latestLot.iri);
+          showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の過去仕入れ実績（税込 ' + lotPrice + '円）を反映しました' + legacyTotalNoticeSuffix(), !!FORM_LEGACY_TOTAL);
         } else {
+          FORM_LEGACY_TOTAL = null;
           document.getElementById('formBuyPrice').value = '';
           if (prod.buy_qty) document.getElementById('formIri').value = prod.buy_qty;
           showFormPriceNotice('💡 ' + latestSup.name + ' での記録なし（仕入れ金額を入力してください）', true);
         }
       } else {
+        FORM_LEGACY_TOTAL = null;
         document.getElementById('formStore').value = '';
         document.getElementById('formBuyPrice').value = '';
         if (prod.buy_qty) document.getElementById('formIri').value = prod.buy_qty;
@@ -5441,6 +5503,21 @@ var SAVING_LOT_EDITS = {};
 
         var nmStr = '【' + store + '】' + prod.name + (memo ? ' (' + memo + ')' : '');
 
+        // 同じ内容のロットが既にある場合は二重登録でないか確認する
+        // （通信結果不明で再保存した場合の二重登録防止）
+        var dupLot = ALL_RESTOCK.find(function (r) {
+          return String(r.productId || r.product_id || '') === String(prod.id) &&
+            Number(r.iri) === totalQty &&
+            Number(r.price || r.buy_price) === totalInclTax &&
+            (r.d || null) === (expDate || null) &&
+            normalizeStoreName(parseStoreFromNm(r.nm)) === normalizeStoreName(store) &&
+            String(r.applied_at || r.date || '').slice(0, 10) === (dateStr || todayJST());
+        });
+        if (dupLot) {
+          var dupOk = await showConfirmModal('同じ商品・店舗・個数・金額・賞味期限・仕入日のロットが既にあります。\n二重登録ではありませんか？\n\n本当にもう1件追加する場合だけ「OK」を押してください。');
+          if (!dupOk) { resetSubmitBtn(); return; }
+        }
+
         // ロットを先に保存する。商品マスタ更新が権限等で失敗しても
         // ロットは残り、その旨を警告として伝える（再押下で二重登録しない）。
         var res = await GAS.addRestock({
@@ -5453,6 +5530,7 @@ var SAVING_LOT_EDITS = {};
           tanka: tanka,
           sell: sellPrice,
           d: expDate,
+          applied_at: dateStr || todayJST(),
           status: 'pending'
         });
 
@@ -5475,6 +5553,8 @@ var SAVING_LOT_EDITS = {};
           tanka: tanka,
           sell: sellPrice,
           d: expDate,
+          applied_at: dateStr || todayJST(),
+          date: dateStr || todayJST(),
           status: 'pending'
         });
         prod.sell_price = sellPrice;
@@ -5519,7 +5599,7 @@ var SAVING_LOT_EDITS = {};
             '\nもう一度保存すると二重登録になるため、画面を再読み込みして確認してください。');
           cancelInlineNewProd();
         } else {
-          showAlertModal('保存に失敗しました: ' + (err.message || err) + '\n（ロットは保存されていません。内容を確認して再度保存してください）');
+          showAlertModal('保存できたか確認できませんでした: ' + (err.message || err) + '\n通信の途中で切れた場合、ロットが保存されていることがあります。そのまま再保存すると二重登録になるため、画面を再読み込みして、同じロットが入っていないか確認してから保存してください。');
         }
       }
     }
@@ -6358,7 +6438,7 @@ function batchRegisterPurchased() {
       // リストの値をそのまま使い、欠けている項目だけ店舗記録で補う。
       INSPECT_ITEMS = checkedItems.map(function (item) {
         var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(item.productId); });
-        var storeName = item.store || (ALL_SUPPLIERS[0] ? ALL_SUPPLIERS[0].name : 'ダイソー');
+        var storeName = item.store || ''; // 先頭店舗フォールバック廃止。未選択は検品画面で選ぶ
         var packs = parsePositiveIntStrict(item.packs) || 1;
         var storePriceData = getStoreProductPriceAndIri(item.productId, storeName);
 
@@ -6368,6 +6448,20 @@ function batchRegisterPurchased() {
           : (storePriceData ? storePriceData.buyPrice * packs
             : (prod && prod.buy_price ? prod.buy_price * packs : 0));
         var sellPrice = item.sellPrice || (prod ? (prod.sell_price || prod.price) : 0) || 0;
+
+        // 既存の総個数・総額の組が買い物リストに入っていて箱数が2以上なら、
+        // 入数を割り直して膨張を防ぐ（割り切れなければ箱数を1に戻す）
+        if (packs > 1 && prod) {
+          var legacyLot = ALL_RESTOCK.find(function (r) {
+            return String(r.productId || r.product_id || '') === String(item.productId) &&
+              normalizeStoreName(parseStoreFromNm(r.nm)) === normalizeStoreName(storeName);
+          });
+          if (legacyLot && Number(legacyLot.iri) === Number(iri) &&
+              Number(legacyLot.price || legacyLot.buy_price) === Number(buyPrice)) {
+            if (iri % packs === 0) iri = iri / packs;
+            else packs = 1;
+          }
+        }
 
         return {
           productId: item.productId,
@@ -6569,9 +6663,10 @@ function updateBatchInspField(field, val) {
 
       // Populate Store Select Options
       var storeSel = document.getElementById('batchInspStore');
-      storeSel.innerHTML = ALL_SUPPLIERS.map(function (s) {
-        return '<option value="' + escapeHtml(s.name) + '" ' + (s.name === item.store ? 'selected' : '') + '>' + escapeHtml(s.name) + '</option>';
-      }).join('');
+      storeSel.innerHTML = '<option value="" ' + (!item.store ? 'selected' : '') + '>-- 購入店舗を選択 --</option>' +
+        ALL_SUPPLIERS.map(function (s) {
+          return '<option value="' + escapeHtml(s.name) + '" ' + (s.name === item.store ? 'selected' : '') + '>' + escapeHtml(s.name) + '</option>';
+        }).join('');
       if (item.store && !ALL_SUPPLIERS.some(function (s) { return s.name === item.store; })) {
         storeSel.innerHTML = '<option value="' + escapeHtml(item.store) + '" selected>' + escapeHtml(item.store) + '</option>' + storeSel.innerHTML;
       }
@@ -6723,6 +6818,7 @@ var IS_SAVING_BATCH = false;
               tanka: tanka,
               sell: sellPrice,
               d: expDate,
+              applied_at: todayJST(),
               status: 'pending'
             });
 
@@ -6742,6 +6838,8 @@ var IS_SAVING_BATCH = false;
               tanka: tanka,
               sell: sellPrice,
               d: expDate,
+              applied_at: todayJST(),
+              date: todayJST(),
               status: 'pending'
             });
             var prod = ALL_PRODUCTS.find(function (p) { return String(p.id) === String(item.productId); });
@@ -6759,7 +6857,7 @@ var IS_SAVING_BATCH = false;
             savedItems.push(item);
             results.push({ item: item, ok: true, warnings: warnings });
           } catch (err) {
-            results.push({ item: item, ok: false, error: (err.message || String(err)) });
+            results.push({ item: item, ok: false, error: (err.message || String(err)) + '（保存できたか不明な場合は、再読み込みして二重登録になっていないか確認してください）' });
           }
         }
 

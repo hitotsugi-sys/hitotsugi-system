@@ -288,7 +288,8 @@ GAS.getAllData = function() {
         d:          r.d          || '',
         status:     r.status     || 'done',
         productId:  r.product_id || 0,
-        applied_at: r.applied_at || ''
+        applied_at: r.applied_at || '',
+        date:       r.applied_at ? String(r.applied_at).slice(0, 10) : ''
       };
     });
     var colMap = {};
@@ -390,6 +391,7 @@ GAS.addRestock = function(r) {
     tanka:      Number(r.tanka)     || 0,
     sell:       Number(r.sell)      || 0,
     d:          (r.d !== undefined && r.d !== null && r.d !== '') ? r.d : null,
+    applied_at: r.applied_at || r.date || null,
     status:     'pending'
   };
 
