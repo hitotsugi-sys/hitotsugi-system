@@ -728,12 +728,27 @@ async function gas(fn) {
 
     // ── 研修・委員会 ──
     case 'getTrainings': return _getAll('研修');
-    case 'addTraining': a1.id = _genId('trn'); a1.createdAt = new Date().toISOString(); return _add('研修', a1);
+    // 研修アカデミー同期ではコースid／議事録idをそのままidに使う（採番し直さない）。
+    // id指定時は既存行があれば更新、無ければそのidで登録する。
+    case 'addTraining': {
+      if (!a1.id) { a1.id = _genId('trn'); a1.createdAt = new Date().toISOString(); return _add('研修', a1); }
+      var _trEx = await supabase.from('研修').select('id').eq('id', a1.id).limit(1);
+      if (_trEx.error) _throwErr(_trEx.error);
+      if (_trEx.data && _trEx.data.length > 0) { a1.updatedAt = new Date().toISOString(); return _update('研修', a1); }
+      a1.createdAt = new Date().toISOString(); return _add('研修', a1);
+    }
     case 'updateTraining': a1.updatedAt = new Date().toISOString(); return _update('研修', a1);
     case 'deleteTraining': return _del('研修', a1);
     case 'getTrainingReports': return _getAll('研修報告');
-    case 'addTrainingReport': a1.id = _genId('trr'); a1.createdAt = new Date().toISOString(); return _add('研修報告', a1);
+    case 'addTrainingReport': {
+      if (!a1.id) { a1.id = _genId('trr'); a1.createdAt = new Date().toISOString(); return _add('研修報告', a1); }
+      var _trrEx = await supabase.from('研修報告').select('id').eq('id', a1.id).limit(1);
+      if (_trrEx.error) _throwErr(_trrEx.error);
+      if (_trrEx.data && _trrEx.data.length > 0) { a1.updatedAt = new Date().toISOString(); return _update('研修報告', a1); }
+      a1.createdAt = new Date().toISOString(); return _add('研修報告', a1);
+    }
     case 'updateTrainingReport': a1.updatedAt = new Date().toISOString(); return _update('研修報告', a1);
+    case 'deleteTrainingReport': return _del('研修報告', a1);
 
     // ── スタッフ出欠 ──
     case 'getStaffAttendance': return a1 ? _getLike('スタッフ出欠', 'date', a1) : _getAll('スタッフ出欠');

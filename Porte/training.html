@@ -1325,6 +1325,10 @@
       <!-- Step A: スタッフカード選択画面 -->
       <div id="tr-login-card-view">
         <div style="font-size:12px;color:var(--sub);text-align:center;margin-bottom:14px;">スタッフを選択してください</div>
+        <div id="tr-load-error" style="display:none;background:#fff3e0;border:1.5px solid #ffb74d;border-radius:12px;padding:14px;margin-bottom:14px;text-align:center;">
+          <div id="tr-load-error-text" style="font-size:13px;font-weight:700;color:#bf360c;line-height:1.6;margin-bottom:10px;"></div>
+          <button type="button" class="training-start-btn" style="width:auto;padding:10px 22px;display:inline-flex;" onclick="retryTrainingLoad()">🔄 再読み込みする</button>
+        </div>
         <div id="tr-login-staff-grid"
           style="display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:10px;max-height:48vh;overflow-y:auto;padding:4px;">
           読み込み中...
@@ -1478,6 +1482,11 @@
             <!-- 動的描画 -->
           </div>
 
+          <div style="margin-bottom:12px;">
+            <input type="search" id="training-search" placeholder="🔍 研修名・区分・月で検索" oninput="renderStaffTrainingList()"
+              style="width:100%;padding:11px 14px;border:1.5px solid var(--bdr);border-radius:12px;background:#fff;font-size:14px;">
+          </div>
+
           <!-- 研修カードリスト（未受講セクション ＆ 受講済みセクション） -->
           <div id="training-card-list">
             <!-- 動的描画 -->
@@ -1492,6 +1501,8 @@
                 <div style="font-size:16px;font-weight:700;color:var(--pri-dark);">💬 委員会・事例検討会 議事録・報告書（共有閲覧）</div>
                 <div style="font-size:12px;color:var(--sub);margin-top:2px;">事業所内で実施した事例検討会・各種委員会の内容を確認・印刷できます</div>
               </div>
+              <input type="search" id="minutes-search" placeholder="🔍 議事録名・区分で検索" oninput="renderStaffMinutesList()"
+                style="padding:9px 12px;border:1.5px solid var(--bdr);border-radius:10px;background:#fff;font-size:13px;min-width:200px;">
               <div style="display:flex;gap:6px;flex-wrap:wrap;" id="staff-min-filter-bar">
                 <button type="button" class="template-chip" onclick="setStaffMinutesFilter('all')" id="sm-flt-all"
                   style="background:var(--pri);color:#fff;border-color:var(--pri);">すべて</button>
@@ -1513,6 +1524,9 @@
        2. 管理者モード（4×3年間カレンダー・AI作成ウィザード・受講星取表・帳票出力）
        ══════════════════════════════════════════════ -->
       <div id="view-admin" class="admin-view">
+        <div class="no-print" style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+          <button type="button" class="btn-print" onclick="openTrainingSettings()">⚙️ 自動配信・管理者設定</button>
+        </div>
 
         <!-- 1. 4×3年度カレンダー管理エリア（上部ヘッダー・KPI4枚・法定必須チェッカー・12ヶ月カレンダー） -->
         <div id="fy-calendar-section" class="no-print">
@@ -1566,6 +1580,10 @@
                 委員会のみ</button>
             </div>
           </div>
+          <div style="margin-bottom:12px;">
+            <input type="search" id="archive-search" placeholder="🔍 研修名・委員会名・区分・月で検索" oninput="renderPublishedCoursesList()"
+              style="width:100%;padding:11px 14px;border:1.5px solid var(--bdr);border-radius:12px;background:#fff;font-size:14px;">
+          </div>
           <div id="published-courses-list">
             <!-- 動的描画（研修＋委員会統合リスト） -->
           </div>
@@ -1607,35 +1625,6 @@
             画面内の管理者暗証番号（PIN）は廃止しました。
           </div>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ══════════════════════════════════════════════
-     管理者PIN認証モーダル
-     ══════════════════════════════════════════════ -->
-  <div class="modal-overlay" id="pin-modal-overlay">
-    <div class="modal-box" style="max-width:380px;text-align:center;">
-      <div class="modal-header">
-        <div class="modal-title">🔒 管理者認証</div>
-        <button type="button" class="modal-close-btn" onclick="closePinModal()">✕</button>
-      </div>
-      <div class="modal-body" style="padding:24px 20px;">
-        <div style="font-size:36px;margin-bottom:8px;">🔐</div>
-        <div style="font-size:15px;font-weight:600;color:var(--pri-dark);margin-bottom:6px;">管理者暗証番号を入力</div>
-        <div style="font-size:12px;color:var(--sub);margin-bottom:16px;">星取表および研修作成は管理者・サービス管理責任者のみ閲覧可能です<br>管理者はログイン時の役割・役職で判定します</div>
-        <form onsubmit="event.preventDefault();verifyAdminPin();"
-          style="display:flex;flex-direction:column;align-items:center;">
-          <input type="password" id="input-admin-pin" inputmode="numeric" pattern="[0-9]*" maxlength="8"
-            style="font-size:24px;text-align:center;letter-spacing:6px;width:170px;padding:8px 12px;border:2px solid var(--bdr);border-radius:12px;outline:none;"
-            placeholder="••••" autocomplete="current-password">
-          <div id="pin-error-msg" style="color:#c62828;font-size:12px;font-weight:bold;margin-top:8px;display:none;">
-            暗証番号が正しくありません</div>
-          <div style="margin-top:20px;display:flex;gap:10px;justify-content:center;width:100%;">
-            <button type="button" class="btn-print" style="background:#607d8b;" onclick="closePinModal()">キャンセル</button>
-            <button type="submit" id="btn-verify-pin" class="btn-print">解除する 🔓</button>
-          </div>
-        </form>
       </div>
     </div>
   </div>
@@ -1987,13 +1976,14 @@
       }
     ];
 
-    var TRAINING_COURSES = DEFAULT_COURSES.slice();
+    var TRAINING_COURSES = []; /* 取得結果が正。空も正として扱い、初期コースを無言復活させない */
 
     // ─── 状態管理 ─────────────────────────────────────────
     var _curStaff = null;
     var _trainingRecords = [];
     var _committeeMinutes = [];
     var _quizAnswers = {};
+    var _checklistAnswers = {};
     var _curTraining = null;
     var _isAdminAuthenticated = false;
     var _editingCourseId = null;
@@ -2021,14 +2011,289 @@
       return (new Date().getMonth() + 1) + '月';
     }
 
+    // ─── 共通ヘルパー（エスケープ・本人確認・二重送信防止・同期） ───
+    var _busyOps = {};
+    var _authProfile = null;
+    var _loadErrors = {};
+    var _staffLoadFailed = false;
+    var _coursesFromDb = false;
+    var _knownRecordIds = {};
+    var _knownMinuteIds = {};
+    var _baselineCoursesJson = null;
+    var _baselineRecordsJson = null;
+    var _baselineMinutesJson = null;
+
+    // 要点など<b>だけ許可し、それ以外のHTMLは無効化する
+    function escRich(s) {
+      return esc(s).replace(/&lt;b&gt;/gi, '<b>').replace(/&lt;\/b&gt;/gi, '</b>');
+    }
+    function safeDateStr(v) {
+      var s = String(v || '').slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : esc(v || '-');
+    }
+    function safeScore(v) {
+      var n = Number(v);
+      return isFinite(n) ? String(Math.round(n)) : '-';
+    }
+    function safeYoutubeEmbedUrl(v) {
+      var m = String(v || '').match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+      return m ? ('https://www.youtube.com/embed/' + m[1]) : '';
+    }
+    function safeYoutubeWatchUrl(v) {
+      var m = String(v || '').match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+      return m ? ('https://www.youtube.com/watch?v=' + m[1]) : '';
+    }
+    function recordSortTime(r) {
+      return String((r && (r.submittedAt || r.completedAt || r.completedDate)) || '');
+    }
+    function recordKey(r) {
+      return String((r && r.trainingId) || '') + '__' + String((r && (r.staffId || r.staffName)) || '');
+    }
+    // 同じ職員×同じ研修は最新1件だけを正とする（旧行は次回保存時に削除伝播）
+    function dedupeLatestRecords(arr) {
+      var map = {}, out = [];
+      (Array.isArray(arr) ? arr : []).forEach(function (r) {
+        if (!r || !r.trainingId) return;
+        var k = recordKey(r);
+        if (!map[k]) { map[k] = r; out.push(r); }
+        else if (recordSortTime(r) >= recordSortTime(map[k])) {
+          var idx = out.indexOf(map[k]);
+          map[k] = r;
+          if (idx >= 0) out[idx] = r;
+        }
+      });
+      return out;
+    }
+    function setSaveButtonsDisabled(disabled) {
+      try {
+        document.querySelectorAll('button').forEach(function (b) {
+          if (disabled) {
+            if (!b.disabled) { b.disabled = true; b.dataset.trainingBusyDisabled = '1'; }
+          } else if (b.dataset.trainingBusyDisabled === '1') {
+            b.disabled = false;
+            delete b.dataset.trainingBusyDisabled;
+          }
+        });
+      } catch (e) { }
+    }
+    // 保存系の二重送信防止（連打・二重クリックで二重化させない）
+    function guardAsync(name, fn) {
+      return async function () {
+        if (_busyOps[name]) return;
+        _busyOps[name] = true;
+        setSaveButtonsDisabled(true);
+        try { return await fn.apply(this, arguments); }
+        finally { _busyOps[name] = false; setSaveButtonsDisabled(false); }
+      };
+    }
+    function authIdsOf(prof) {
+      if (!prof) return [];
+      return [prof.staffId, prof.loginName, prof.id].map(function (v) {
+        return String(v || '').trim().toLowerCase().replace(/^staff-/, '');
+      }).filter(Boolean);
+    }
+    function staffMatchesAuth(staffObj, prof) {
+      if (!staffObj || !prof) return false;
+      if (window.HitotsugiAuth && HitotsugiAuth.isDummyMode && HitotsugiAuth.isDummyMode()) return true;
+      if (prof.role === 'register') return false;
+      var ids = authIdsOf(prof);
+      var mine = [staffObj.id, staffObj.loginId].map(function (v) {
+        return String(v || '').trim().toLowerCase().replace(/^staff-/, '');
+      }).filter(Boolean);
+      return mine.some(function (id) { return ids.indexOf(id) >= 0; });
+    }
+    async function getAuthProfileSafe() {
+      try {
+        if (!window.HitotsugiAuth || !HitotsugiAuth.getCurrentProfile) return null;
+        _authProfile = await HitotsugiAuth.getCurrentProfile();
+      } catch (e) { _authProfile = null; }
+      return _authProfile;
+    }
+    function clearPorteSessionOnly() {
+      try {
+        sessionStorage.removeItem('porte_session');
+        localStorage.removeItem('porte_session');
+      } catch (e) { }
+    }
+    // 受講提出はAuth本人だけ（管理者の手動登録は別経路で代理入力を維持）
+    async function assertCurrentStaffIsAuth() {
+      var prof = await getAuthProfileSafe();
+      if (_curStaff && staffMatchesAuth(_curStaff, prof)) return true;
+      alert('ログインしている本人と、画面の受講スタッフが一致しません。\n共通端末で前の人のログインが残っている可能性があるため、提出を止めました。\nスタッフ選択から自分の名前でログインし直してください。');
+      clearPorteSessionOnly();
+      _curStaff = null;
+      showTrLoginScreen();
+      return false;
+    }
+    function showTrainingLoadError() {
+      var box = el('tr-load-error');
+      var txt = el('tr-load-error-text');
+      var msgs = Object.keys(_loadErrors).map(function (k) { return _loadErrors[k]; }).filter(Boolean);
+      if (!box || !txt) return;
+      if (msgs.length) {
+        txt.textContent = msgs.join(' / ') + '。通信状態を確認して再読み込みしてください。';
+        box.style.display = 'block';
+      } else {
+        box.style.display = 'none';
+      }
+    }
+    async function retryTrainingLoad() {
+      var grid = el('tr-login-staff-grid');
+      if (grid) grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--sub);">読み込み中...</div>';
+      _loadErrors = {};
+      _staffLoadFailed = false;
+      await loadAllTrainingData();
+      showTrainingLoadError();
+      if (_curStaff) {
+        renderStaffTrainingList();
+        renderAdminMatrix();
+        renderPublishedCoursesList();
+      } else {
+        showTrLoginScreen();
+      }
+    }
+    function openTrainingSettings() {
+      if (!_isAdminAuthenticated) {
+        alert('管理者メニューは、管理者・サービス管理責任者の役職の人だけが開けます。');
+        return;
+      }
+      if (el('chk-auto-month-sync')) el('chk-auto-month-sync').checked = _autoMonthSync;
+      if (el('settings-modal-overlay')) el('settings-modal-overlay').classList.add('active');
+    }
+    // Porte本体「研修」行へ、コースid／議事録idをそのままidとして同期する
+    async function syncTrainingRowToPorte(payload) {
+      if (typeof gas !== 'function' || !payload || !payload.id) return;
+      // 職員一般は「研修」行を書き換えない（コース・議事録の同期は研修管理者の操作時）。
+      // 受講報告（研修報告）は本人の行として別途同期する。
+      if (!_isAdminAuthenticated) return;
+      var allTr = await gas('getTrainings');
+      var existTr = (allTr || []).find(function (x) { return String(x.id) === String(payload.id); });
+      if (existTr) await gas('updateTraining', payload);
+      else await gas('addTraining', payload);
+    }
+    async function deleteTrainingRowFromPorte(id) {
+      if (typeof gas !== 'function' || !id) return;
+      var allTr = await gas('getTrainings');
+      var existTr = (allTr || []).find(function (x) { return String(x.id) === String(id); });
+      if (existTr) await gas('deleteTraining', id);
+    }
+    function courseToPortePayload(tc) {
+      return {
+        id: tc.id,
+        date: tc.dueText || todayStr(),
+        category: '研修',
+        type: tc.category || '',
+        title: tc.title || '',
+        location: '事業所内・eラーニング',
+        content: tc.desc || '',
+        required: tc.isCurrent ? '必須' : '任意'
+      };
+    }
+    function minutesToPortePayload(cm) {
+      var isCase = String(cm.category || '').indexOf('事例検討会') >= 0;
+      return {
+        id: cm.id,
+        date: cm.date || todayStr(),
+        category: isCase ? '事例検討会' : '委員会',
+        type: cm.category || '',
+        title: cm.title || '',
+        location: '事業所内',
+        content: '【議題】\n' + (cm.agenda || '') + '\n\n【決定事項】\n' + (cm.decisions || ''),
+        required: '必須'
+      };
+    }
+    // 同期失敗は握りつぶさず、呼び出し側で表示できるよう例外を返す
+    async function syncCoursesToPorte(courses) {
+      var errs = [];
+      for (var i = 0; i < (courses || []).length; i++) {
+        try { await syncTrainingRowToPorte(courseToPortePayload(courses[i])); }
+        catch (e) { errs.push(e); }
+      }
+      if (errs.length) throw errs[0];
+    }
+    async function syncMinutesToPorte(minutes) {
+      var errs = [];
+      for (var i = 0; i < (minutes || []).length; i++) {
+        try { await syncTrainingRowToPorte(minutesToPortePayload(minutes[i])); }
+        catch (e) { errs.push(e); }
+      }
+      if (errs.length) throw errs[0];
+    }
+    // 管理者が開いたときに、既存コース・議事録の「研修」行を作成/追随させる。
+    // Porte本体側にしか無い研修行は消さない。失敗しても画面は止めない。
+    var _porteBulkSynced = false;
+    async function syncAllToPorteOnce() {
+      if (_porteBulkSynced || !_isAdminAuthenticated || typeof gas !== 'function') return;
+      _porteBulkSynced = true;
+      try {
+        var allTr = await gas('getTrainings');
+        var byId = {};
+        (allTr || []).forEach(function (x) { byId[String(x.id)] = x; });
+        var rows = [];
+        TRAINING_COURSES.forEach(function (tc) { rows.push(courseToPortePayload(tc)); });
+        _committeeMinutes.forEach(function (cm) { rows.push(minutesToPortePayload(cm)); });
+        var changed = rows.filter(function (r) {
+          var ex = byId[String(r.id)];
+          if (!ex) return true;
+          return ['date', 'category', 'type', 'title', 'content', 'location', 'required'].some(function (k) {
+            return String(ex[k] || '') !== String(r[k] || '');
+          });
+        });
+        var sb = null;
+        try { sb = (typeof _getSupabase === 'function') ? _getSupabase() : (typeof supabase !== 'undefined' ? supabase : null); }
+        catch (e) { sb = null; }
+        if (sb && changed.length) {
+          var res = await sb.from('研修').upsert(changed);
+          if (res.error) throw res.error;
+        } else {
+          for (var i = 0; i < changed.length; i++) await syncTrainingRowToPorte(changed[i]);
+        }
+      } catch (e) {
+        _porteBulkSynced = false;
+        console.warn('Porte本体への一括同期に失敗（次回管理者ログイン時に再試行）:', e);
+      }
+    }
+    async function syncReportToPorte(course, staffObj, score, reflection) {
+      if (typeof gas !== 'function') return;
+      var existingReports = await gas('getTrainingReports');
+      var matchRep = (existingReports || []).find(function (r) {
+        return String(r.trainingId) === String(course.id) && String(r.staffId) === String(staffObj.id);
+      });
+      var repPayload = {
+        trainingId: course.id,
+        staffId: staffObj.id,
+        staffName: staffObj.name,
+        attended: '出席',
+        report: '【eラーニング合格 ' + score + '点】' + reflection,
+        submittedAt: todayStr()
+      };
+      if (matchRep && matchRep.id) {
+        repPayload.id = matchRep.id;
+        await gas('updateTrainingReport', repPayload);
+      } else {
+        repPayload.id = 'trr_' + String(course.id) + '__' + String(staffObj.id);
+        await gas('addTrainingReport', repPayload);
+      }
+    }
+
     // ─── AI API 呼び出し共通エンジン（ai-config.js連携） ────
+    async function fetchWithTimeout(url, options, timeoutMs) {
+      var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timer = null;
+      if (ctrl) {
+        options = Object.assign({}, options || {}, { signal: ctrl.signal });
+        timer = setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, timeoutMs || 30000);
+      }
+      try { return await fetch(url, options); }
+      finally { if (timer) clearTimeout(timer); }
+    }
     async function callPorteAI(promptText) {
       var keys = (typeof PRECONFIGURED_API_KEYS !== 'undefined' && PRECONFIGURED_API_KEYS) ? PRECONFIGURED_API_KEYS : {};
       var providers = ['gemini', 'groq', 'openai', 'openrouter'];
 
       for (var i = 0; i < providers.length; i++) {
         var prov = providers[i];
-        var apiKey = localStorage.getItem('porte_ai_key_' + prov) || keys[prov] || '';
+        var apiKey = keys[prov] || ''; /* 端末内保存のAIキーは読まない（共有端末で前任者のキーを使わない） */
         if (!apiKey) continue;
 
         try {
@@ -2036,7 +2301,7 @@
             var models = ['gemini-2.5-flash-lite', 'gemini-2.0-flash'];
             for (var m = 0; m < models.length; m++) {
               var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + models[m] + ':generateContent?key=' + apiKey;
-              var resp = await fetch(url, {
+              var resp = await fetchWithTimeout(url, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2064,7 +2329,7 @@
               'Content-Type': 'application/json',
               'Authorization': 'Bearer ' + apiKey
             };
-            var resp2 = await fetch(endpoint, {
+            var resp2 = await fetchWithTimeout(endpoint, {
               method: 'POST',
               headers: headers,
               body: JSON.stringify({
@@ -2129,6 +2394,7 @@
       try {
         if (!window.HitotsugiAuth || !HitotsugiAuth.getCurrentProfile) return false;
         var prof = await HitotsugiAuth.getCurrentProfile();
+        _authProfile = prof || null;
         if (!prof || prof.role === 'register') return false;
         if (prof.role === 'admin') { _isAdminAuthenticated = true; return true; }
         if (prof.role !== 'staff') return false;
@@ -2151,42 +2417,55 @@
 
     // ─── Supabase / localStorage データ同期 ───────────────
     async function loadAllTrainingData() {
+      _loadErrors = {};
+      _staffLoadFailed = false;
       try {
         // 管理者判定はAuth役割＋役職（管理者・サビ管）。画面内PIN・初期値は使わない
         await refreshTrainingAdminAuth();
 
-        // 月替わり自動同期設定（デフォルトON）
+        // 月替わり自動同期設定（デフォルトON）。取得失敗時は端末内表示に留め、書き戻さない
         var autoSyncVal = await getStorageData('porte_training_auto_month', true);
         _autoMonthSync = (autoSyncVal === false) ? false : true;
         if (el('chk-auto-month-sync')) el('chk-auto-month-sync').checked = _autoMonthSync;
 
         try { sessionStorage.removeItem('porte_training_admin_auth'); } catch (e) { }
 
-        // 事業所設定・職員マスターの動的取得（Supabase / GAS連携）
+        // 事業所設定・職員マスターの動的取得（失敗を空表示でごまかさない）
         if (typeof gas === 'function') {
           var appSettings = await gas('getSettings').catch(function () { return {}; });
           if (appSettings && appSettings.facilityName) _facilityName = appSettings.facilityName;
           if (appSettings && appSettings.facilityType) _facilityType = appSettings.facilityType;
 
-          var staffList = await gas('getStaffNames').catch(function () { return []; });
-          if (staffList && staffList.length > 0) {
-            var activeStaff = staffList.filter(function (s) { return isStaffActive(s); });
-            if (activeStaff.length > 0) {
-              var roleOrder = { 'サービス管理責任者': 1, '管理者': 2, '生活支援員': 3, '職業指導員': 4 };
-              activeStaff.sort(function (a, b) {
-                return (roleOrder[a.role] || 99) - (roleOrder[b.role] || 99);
-              });
-              STAFF = activeStaff;
+          try {
+            var staffList = await gas('getStaffNames');
+            var activeStaff = (staffList || []).filter(function (s) { return isStaffActive(s); });
+            var roleOrder = { 'サービス管理責任者': 1, '管理者': 2, '生活支援員': 3, '職業指導員': 4 };
+            activeStaff.sort(function (a, b) {
+              return (roleOrder[a.role] || 99) - (roleOrder[b.role] || 99);
+            });
+            STAFF = activeStaff;
+            if (STAFF.length === 0) {
+              _staffLoadFailed = true;
+              _loadErrors.staff = '職員名簿を取得できませんでした（0件）';
             }
+          } catch (staffErr) {
+            _staffLoadFailed = true;
+            STAFF = [];
+            _loadErrors.staff = '職員名簿の取得に失敗しました';
+            console.warn('getStaffNames error:', staffErr);
           }
+        } else {
+          _staffLoadFailed = true;
+          _loadErrors.staff = '職員名簿の取得に失敗しました';
         }
 
-        // 保存済みカリキュラムの取得
+        // 保存済みカリキュラムの取得。「空」も正として扱い、初期コースを復活させない。
+        // キー自体が無い初回だけ初期コースを表示する（保存は管理者が編集したとき）。
         var savedCourses = await getStorageData('porte_training_courses', null);
-        if (savedCourses && Array.isArray(savedCourses) && savedCourses.length > 0) {
+        if (Array.isArray(savedCourses)) {
           TRAINING_COURSES = savedCourses;
-          // 既存のクイズが空のコースに初期クイズがあれば補完 ＋ 令和9年度改定の名称変更互換 ＋ 表題とスライド内「第○回」の同期
-          var seqContentSynced = false;
+          _coursesFromDb = true;
+          // 表示用の補完だけ行い、開いただけでは保存しない
           TRAINING_COURSES.forEach(function (tc) {
             if (tc.category === '身体拘束適正化') tc.category = '身体拘束廃止・防止';
             var defMatch = DEFAULT_COURSES.find(function (dc) { return dc.id === tc.id; });
@@ -2197,25 +2476,26 @@
             if ((!tc.checklist || tc.checklist.length === 0) && defMatch && defMatch.checklist) {
               tc.checklist = defMatch.checklist.slice();
             }
-            if (syncCourseSeqInContent(tc)) {
-              seqContentSynced = true;
-            }
-            // 旧フォールバックの汎用（虐待・スピーチロック）スライドが別カテゴリに残っていたらカテゴリ別内容へ自動補正
+            syncCourseSeqInContent(tc);
             var tcCat = String(tc.category || '');
             var isRightsCat = tcCat.indexOf('虐待') >= 0 || tcCat.indexOf('拘束') >= 0 || tcCat.indexOf('人権') >= 0 || tcCat.indexOf('接遇') >= 0;
             if (!isRightsCat && Array.isArray(tc.caseSlides) && tc.caseSlides.some(function (s) {
               return s && typeof s.body === 'string' && s.body.indexOf('「いま忙しいからちょっと待ってて！」「勝手に触らないで！」と強い口調で制止する。') >= 0;
             })) {
               tc.caseSlides = buildFallbackCaseSlides(tc.category, tc.title, tc.caseSlides.length >= 5);
-              seqContentSynced = true;
             }
           });
-          if (seqContentSynced) {
-            saveStorageData('porte_training_courses', TRAINING_COURSES, true).catch(function () { });
-          }
+        } else if (_loadErrors.courses) {
+          // 取得失敗時は初期コースを無言表示しない
+          TRAINING_COURSES = [];
+          _coursesFromDb = false;
+        } else {
+          TRAINING_COURSES = JSON.parse(JSON.stringify(DEFAULT_COURSES));
+          _coursesFromDb = false;
         }
+        _baselineCoursesJson = JSON.stringify(TRAINING_COURSES);
 
-        // 月替わり自動切替がONなら、当年度当月の研修をisCurrent=trueにし、過去月のisCurrentを自動OFF
+        // 月替わり自動切替は表示上の切替だけ。保存は管理者端末で、かつ変更があるときだけ。
         if (_autoMonthSync) {
           var mLabel = currentMonthLabel();
           var curFyNow = getCurrentFiscalYear();
@@ -2232,28 +2512,28 @@
               autoMonthChanged = true;
             }
           });
-          if (autoMonthChanged) {
+          if (autoMonthChanged && _isAdminAuthenticated && _coursesFromDb && !_loadErrors.courses) {
             saveStorageData('porte_training_courses', TRAINING_COURSES, true).catch(function () { });
           }
         }
 
-        // 受講レコードの取得
+        // 受講レコードの取得（最新1件を正とし、重複旧行は次回保存で削除）
         var rawRecs = await getStorageData('porte_training_records', []);
-        _trainingRecords = Array.isArray(rawRecs) ? rawRecs : [];
-        _trainingRecords.forEach(function (r) {
-          if (r.staffName === '木中静香') r.staffName = '太中静香';
-        });
+        _trainingRecords = dedupeLatestRecords(Array.isArray(rawRecs) ? rawRecs : []);
+        _baselineRecordsJson = JSON.stringify(_trainingRecords);
 
         // 委員会議事録の取得
         var rawMinutes = await getStorageData('porte_committee_minutes', []);
         _committeeMinutes = Array.isArray(rawMinutes) ? rawMinutes : [];
         _committeeMinutes.forEach(function (m) {
-          if (m.attendees) m.attendees = m.attendees.replace(/木中静香/g, '太中静香');
           if (m.category === '身体拘束適正化委員会') m.category = '身体拘束廃止・防止委員会';
         });
+        _baselineMinutesJson = JSON.stringify(_committeeMinutes);
       } catch (e) {
         console.warn('loadAllTrainingData error:', e);
+        _loadErrors.load = '研修データの取得に失敗しました';
       }
+      showTrainingLoadError();
     }
 
     function mergeRecordsArrays(baseArr, extraArr) {
@@ -2290,23 +2570,27 @@
 
     async function upsertTrainingRecordsToTable(sb, arr) {
       if (!sb || !Array.isArray(arr) || arr.length === 0) return;
-      var rows = arr.map(function (r) {
-        var rid = r.id || (String(r.trainingId || 'tr') + '__' + String(r.staffId || r.staffName || 'unknown'));
-        return {
-          id: String(rid),
+      var seen = {};
+      var rows = [];
+      arr.forEach(function (r) {
+        var rid = String(r.id || (String(r.trainingId || 'tr') + '__' + String(r.staffId || r.staffName || 'unknown')));
+        if (seen[rid]) return; // 重複idで全件保存を止めない
+        seen[rid] = true;
+        rows.push({
+          id: rid,
           staffId: String(r.staffId || ''),
           staffName: String(r.staffName || ''),
           courseId: String(r.trainingId || r.courseId || ''),
-          courseTitle: String(r.courseTitle || r.title || ''),
+          courseTitle: String(r.courseTitle || r.trainingTitle || r.title || ''),
           targetMonth: String(r.targetMonth || r.month || ''),
           status: String(r.status || 'completed'),
-          score: (typeof r.score === 'number') ? r.score : null,
-          completedAt: r.completedAt || new Date().toISOString(),
+          score: (typeof r.score === 'number') ? r.score : (isFinite(Number(r.score)) && r.score !== '' && r.score != null ? Number(r.score) : null),
+          // completedAt列は受講完了日時。全件保存のたび現在時刻で上書きしない
+          completedAt: r.completedAt || r.completedDate || (r.submittedAt ? String(r.submittedAt).slice(0, 10) : todayStr()),
           data: r,
           updated_at: new Date().toISOString()
-        };
+        });
       });
-      // 件数上限対策: 返却行数が1000件で打ち切られても誤判定しないよう500件ずつ送る
       for (var ci = 0; ci < rows.length; ci += 500) {
         var chunk = rows.slice(ci, ci + 500);
         var res = await sb.from('研修受講記録').upsert(chunk, { onConflict: 'id' }).select();
@@ -2320,16 +2604,20 @@
 
     async function upsertCommitteeMinutesToTable(sb, arr) {
       if (!sb || !Array.isArray(arr) || arr.length === 0) return;
-      var rows = arr.map(function (m, idx) {
-        var mid = m.id || ('cm_' + String(m.date || '') + '_' + idx);
-        return {
-          id: String(mid),
+      var seen = {};
+      var rows = [];
+      arr.forEach(function (m, idx) {
+        var mid = String(m.id || ('cm_' + String(m.date || '') + '_' + idx));
+        if (seen[mid]) return;
+        seen[mid] = true;
+        rows.push({
+          id: mid,
           meetingDate: String(m.date || m.meetingDate || ''),
-          committeeType: String(m.type || m.committeeType || ''),
+          committeeType: String(m.category || m.type || m.committeeType || ''),
           title: String(m.title || m.agenda || ''),
           data: m,
           updated_at: new Date().toISOString()
-        };
+        });
       });
       for (var ci = 0; ci < rows.length; ci += 500) {
         var chunk = rows.slice(ci, ci + 500);
@@ -2342,15 +2630,36 @@
       }
     }
 
-    var _trainingLoadWarned = {};
-    function warnTrainingLoadError(label, e) {
-      // 取得失敗を空表示・端末内表示のままにせず、1回だけ知らせる
-      console.warn(label + ' load error:', e);
-      if (_trainingLoadWarned[label]) return;
-      _trainingLoadWarned[label] = true;
-      alert(label + 'の取得に失敗しました。表示はこの端末内のデータの可能性があります: ' + ((e && e.message) || e));
+    async function deleteRowsFromTable(sb, table, ids) {
+      var uniq = [];
+      (ids || []).forEach(function (id) {
+        id = String(id || '');
+        if (id && uniq.indexOf(id) < 0) uniq.push(id);
+      });
+      for (var i = 0; i < uniq.length; i += 500) {
+        var chunk = uniq.slice(i, i + 500);
+        var res = await sb.from(table).delete().in('id', chunk).select();
+        if (res.error) throw res.error;
+        // 既に無い行は0件でもよいが、権限で消せない場合は行が残るため件数で判定しない。
+        // ただし全件0件かつ対象がある場合は権限不足の可能性を知らせる
+        if ((!res.data || res.data.length === 0) && chunk.length > 0) {
+          var chk = await sb.from(table).select('id').in('id', chunk).limit(1);
+          if (!chk.error && chk.data && chk.data.length > 0) {
+            throw new Error('権限がないため削除できませんでした（' + table + '）');
+          }
+        }
+      }
     }
 
+    var _trainingLoadWarned = {};
+    function warnTrainingLoadError(label, e) {
+      console.warn(label + ' load error:', e);
+      _loadErrors[label] = label + 'の取得に失敗しました（表示はこの端末内のデータの可能性があります）';
+      showTrainingLoadError();
+    }
+
+    // 取得は読み取り専用。失敗時・端末内データ・旧設定JSONをテーブルへ書き戻さない。
+    // テーブルが空（0件）も正として扱い、旧JSON・端末内記録で復活させない。
     async function getStorageData(key, defVal) {
       var locVal = null;
       try {
@@ -2358,88 +2667,179 @@
         if (loc) locVal = JSON.parse(loc);
       } catch (e) { }
 
-      try {
-        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : (typeof supabase !== 'undefined' ? supabase : null);
-        if (!sb) return locVal !== null ? locVal : defVal;
+      var sb = null;
+      try { sb = (typeof _getSupabase === 'function') ? _getSupabase() : (typeof supabase !== 'undefined' ? supabase : null); }
+      catch (e) { sb = null; }
+      if (!sb) {
+        _loadErrors[key] = 'データベースに接続できませんでした';
+        return locVal !== null ? locVal : defVal;
+      }
 
-        if (key === 'porte_training_records') {
-          var trRows = null;
-          try {
-            // 件数上限対策: 全件ページング取得
-            trRows = await HitotsugiAuth.fetchAllPages(function () {
-              return sb.from('研修受講記録').select('data').order('id', { ascending: true });
-            });
-          } catch (trErr) { warnTrainingLoadError('研修受講記録', trErr); }
-          if (trRows && trRows.length > 0) {
-            var list = trRows.map(function (row) { return row.data; }).filter(Boolean);
-            if (Array.isArray(locVal) && locVal.length > 0) {
-              var mergedTr = mergeRecordsArrays(list, locVal);
-              if (mergedTr.length > list.length) await upsertTrainingRecordsToTable(sb, mergedTr).catch(function (e) { console.warn('training records migration:', e); });
-              list = mergedTr;
-            }
-            localStorage.setItem(key, JSON.stringify(list));
-            return list;
+      try {
+        if (key === 'porte_training_records' || key === 'porte_committee_minutes') {
+          var table = (key === 'porte_training_records') ? '研修受講記録' : '委員会議事録';
+          var label = (key === 'porte_training_records') ? '研修受講記録' : '委員会議事録';
+          var rows = await HitotsugiAuth.fetchAllPages(function () {
+            return sb.from(table).select('id,data').order('id', { ascending: true });
+          });
+          var list = (rows || []).map(function (row) {
+            var d = row.data || {};
+            if (!d.id && row.id) d.id = row.id;
+            return d;
+          }).filter(function (d) { return d && Object.keys(d).length > 0; });
+          if (key === 'porte_training_records') {
+            _knownRecordIds = {};
+            (rows || []).forEach(function (row) { if (row.id) _knownRecordIds[String(row.id)] = true; });
+            list = dedupeLatestRecords(list);
+          } else {
+            _knownMinuteIds = {};
+            (rows || []).forEach(function (row) { if (row.id) _knownMinuteIds[String(row.id)] = true; });
           }
-        } else if (key === 'porte_committee_minutes') {
-          var cmRows = null;
-          try {
-            cmRows = await HitotsugiAuth.fetchAllPages(function () {
-              return sb.from('委員会議事録').select('data').order('id', { ascending: true });
-            });
-          } catch (cmErr) { warnTrainingLoadError('委員会議事録', cmErr); }
-          if (cmRows && cmRows.length > 0) {
-            var cmList = cmRows.map(function (row) { return row.data; }).filter(Boolean);
-            localStorage.setItem(key, JSON.stringify(cmList));
-            return cmList;
-          }
+          delete _loadErrors[label];
+          try { localStorage.setItem(key, JSON.stringify(list)); } catch (e) { }
+          return list;
         }
 
         var res = await sb.from('設定').select('value').eq('key', key).limit(1);
-        if (res.error || !res.data || res.data.length === 0) {
-          if (locVal !== null) {
-            if (key === 'porte_training_records') await upsertTrainingRecordsToTable(sb, locVal).catch(function (e) { console.warn('training records migration:', e); });
-            else if (key === 'porte_committee_minutes') await upsertCommitteeMinutesToTable(sb, locVal).catch(function (e) { console.warn('committee minutes migration:', e); });
-            else await upsertSettingSafe(sb, key, locVal).catch(function (e) { console.warn('training setting migration:', e); });
-            return locVal;
-          }
+        if (res.error) throw res.error;
+        if (!res.data || res.data.length === 0) {
+          // キーが無い＝未登録。端末内の古い値を正として登録しない
+          if (key === 'porte_training_courses') delete _loadErrors.courses;
           return defVal;
         }
         var rawVal = res.data[0].value;
         var sbVal = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
-
-        if (key === 'porte_training_records') {
-          var migrated = (Array.isArray(locVal) && locVal.length > 0) ? mergeRecordsArrays(sbVal, locVal) : (Array.isArray(sbVal) ? sbVal : []);
-          if (migrated.length > 0) await upsertTrainingRecordsToTable(sb, migrated).catch(function (e) { console.warn('training records migration:', e); });
-          localStorage.setItem(key, JSON.stringify(migrated));
-          return migrated;
-        }
-        if (key === 'porte_committee_minutes' && Array.isArray(sbVal) && sbVal.length > 0) {
-          await upsertCommitteeMinutesToTable(sb, sbVal).catch(function (e) { console.warn('committee minutes migration:', e); });
-        }
-        localStorage.setItem(key, JSON.stringify(sbVal));
+        if (key === 'porte_training_courses') delete _loadErrors.courses;
+        try { localStorage.setItem(key, JSON.stringify(sbVal)); } catch (e) { }
         return sbVal;
       } catch (e) {
+        var label2 = key === 'porte_training_courses' ? 'courses'
+          : key === 'porte_training_records' ? '研修受講記録'
+          : key === 'porte_committee_minutes' ? '委員会議事録' : key;
+        if (label2 === 'courses') _loadErrors.courses = '研修コースの取得に失敗しました';
+        else warnTrainingLoadError(label2, e);
+        // 読み取り専用フォールバック（書き戻しなし）。コースは初期表示に落とさない
+        if (key === 'porte_training_courses') return null;
         return locVal !== null ? locVal : defVal;
       }
     }
 
+    // 保存前に最新を取得してマージし、他人の変更を巻き戻しにくくする。
+    // 削除は「読み込み時にあったidが今回無い」ものだけDELETE伝播する。
     async function saveStorageData(key, val, quiet) {
       var toSave = val;
-      try { localStorage.setItem(key, JSON.stringify(toSave)); } catch (e) { }
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : (typeof supabase !== 'undefined' ? supabase : null);
         if (!sb) throw new Error('接続を確認してください');
+
         if (key === 'porte_training_records' && Array.isArray(toSave)) {
-          await upsertTrainingRecordsToTable(sb, toSave);
+          // 最新を再取得し、自分の変更分以外は最新を残す
+          var latestRecs = await getStorageData('porte_training_records', []);
+          if (_loadErrors['研修受講記録']) throw new Error('最新の受講記録を取得できないため保存を止めました。再読み込みしてください');
+          var baseRecs = _baselineRecordsJson ? JSON.parse(_baselineRecordsJson) : [];
+          var baseByKey = {};
+          baseRecs.forEach(function (r) { baseByKey[recordKey(r)] = JSON.stringify(r); });
+          var mergedMap = {};
+          (latestRecs || []).forEach(function (r) { mergedMap[recordKey(r)] = r; });
+          toSave.forEach(function (r) {
+            var k = recordKey(r);
+            // 読み込み時から変わった行（今回の提出・修正）だけ上書きする
+            if (!baseByKey[k] || baseByKey[k] !== JSON.stringify(r)) mergedMap[k] = r;
+          });
+          // 読み込み時にあって今回消えた行は削除意図として除く
+          var saveKeys = {};
+          toSave.forEach(function (r) { saveKeys[recordKey(r)] = true; });
+          baseRecs.forEach(function (r) {
+            if (!saveKeys[recordKey(r)]) delete mergedMap[recordKey(r)];
+          });
+          var mergedRecs = dedupeLatestRecords(Object.keys(mergedMap).map(function (k) { return mergedMap[k]; }));
+          await upsertTrainingRecordsToTable(sb, mergedRecs);
+          var keepIds = {};
+          mergedRecs.forEach(function (r) { if (r.id) keepIds[String(r.id)] = true; });
+          var deleteIds = Object.keys(_knownRecordIds).filter(function (id) { return !keepIds[id]; });
+          if (deleteIds.length) await deleteRowsFromTable(sb, '研修受講記録', deleteIds);
+          _knownRecordIds = keepIds;
+          _trainingRecords = mergedRecs;
+          _baselineRecordsJson = JSON.stringify(mergedRecs);
+          toSave = mergedRecs;
         } else if (key === 'porte_committee_minutes' && Array.isArray(toSave)) {
-          await upsertCommitteeMinutesToTable(sb, toSave);
+          var latestMins = await getStorageData('porte_committee_minutes', []);
+          if (_loadErrors['委員会議事録']) throw new Error('最新の議事録を取得できないため保存を止めました。再読み込みしてください');
+          var baseMins = _baselineMinutesJson ? JSON.parse(_baselineMinutesJson) : [];
+          var baseMinById = {};
+          baseMins.forEach(function (m) { if (m.id) baseMinById[String(m.id)] = JSON.stringify(m); });
+          var mergedMinMap = {};
+          (latestMins || []).forEach(function (m) { if (m.id) mergedMinMap[String(m.id)] = m; });
+          toSave.forEach(function (m) {
+            if (!m.id) return;
+            if (!baseMinById[String(m.id)] || baseMinById[String(m.id)] !== JSON.stringify(m)) {
+              mergedMinMap[String(m.id)] = m;
+            }
+          });
+          var saveMinIds = {};
+          toSave.forEach(function (m) { if (m.id) saveMinIds[String(m.id)] = true; });
+          baseMins.forEach(function (m) {
+            if (m.id && !saveMinIds[String(m.id)]) delete mergedMinMap[String(m.id)];
+          });
+          var mergedMins = Object.keys(mergedMinMap).map(function (k) { return mergedMinMap[k]; });
+          // 並びは今回の配列順を優先し、他人の新規分は後ろに残す
+          mergedMins.sort(function (a, b) {
+            var ia = toSave.findIndex(function (m) { return String(m.id) === String(a.id); });
+            var ib = toSave.findIndex(function (m) { return String(m.id) === String(b.id); });
+            return (ia < 0 ? 9999 : ia) - (ib < 0 ? 9999 : ib);
+          });
+          await upsertCommitteeMinutesToTable(sb, mergedMins);
+          var keepMinIds = {};
+          mergedMins.forEach(function (m) { if (m.id) keepMinIds[String(m.id)] = true; });
+          var deleteMinIds = Object.keys(_knownMinuteIds).filter(function (id) { return !keepMinIds[id]; });
+          if (deleteMinIds.length) await deleteRowsFromTable(sb, '委員会議事録', deleteMinIds);
+          _knownMinuteIds = keepMinIds;
+          _committeeMinutes = mergedMins;
+          _baselineMinutesJson = JSON.stringify(mergedMins);
+          toSave = mergedMins;
+        } else if (key === 'porte_training_courses' && Array.isArray(toSave)) {
+          if (_loadErrors.courses) throw new Error('研修コースを取得できていないため保存を止めました。再読み込みしてください');
+          // 最新コースを再取得し、読み込み時から変わったコースだけ反映する
+          var latestCourses = await getStorageData('porte_training_courses', null);
+          if (_loadErrors.courses) throw new Error('最新の研修コースを取得できないため保存を止めました。再読み込みしてください');
+          if (Array.isArray(latestCourses) && _baselineCoursesJson) {
+            var baseCourses = JSON.parse(_baselineCoursesJson);
+            var baseCourseById = {};
+            baseCourses.forEach(function (c) { if (c.id) baseCourseById[String(c.id)] = JSON.stringify(c); });
+            var mergedCourseMap = {};
+            latestCourses.forEach(function (c) { if (c.id) mergedCourseMap[String(c.id)] = c; });
+            toSave.forEach(function (c) {
+              if (!c.id) return;
+              if (!baseCourseById[String(c.id)] || baseCourseById[String(c.id)] !== JSON.stringify(c)) {
+                mergedCourseMap[String(c.id)] = c;
+              }
+            });
+            var saveCourseIds = {};
+            toSave.forEach(function (c) { if (c.id) saveCourseIds[String(c.id)] = true; });
+            baseCourses.forEach(function (c) {
+              if (c.id && !saveCourseIds[String(c.id)]) delete mergedCourseMap[String(c.id)];
+            });
+            var mergedCourses = Object.keys(mergedCourseMap).map(function (k) { return mergedCourseMap[k]; });
+            mergedCourses.sort(function (a, b) {
+              var ia = toSave.findIndex(function (c) { return String(c.id) === String(a.id); });
+              var ib = toSave.findIndex(function (c) { return String(c.id) === String(b.id); });
+              return (ia < 0 ? 9999 : ia) - (ib < 0 ? 9999 : ib);
+            });
+            toSave = mergedCourses;
+            TRAINING_COURSES = mergedCourses;
+          }
+          await upsertSettingSafe(sb, key, toSave);
+          _coursesFromDb = true;
+          _baselineCoursesJson = JSON.stringify(toSave);
         } else {
           await upsertSettingSafe(sb, key, toSave);
         }
+        try { localStorage.setItem(key, JSON.stringify(toSave)); } catch (e) { }
+        return toSave;
       } catch (e) {
         console.warn('saveStorageData error:', e);
         if (!quiet) {
-          alert('保存できませんでした（この端末内にだけ残っています）: ' + ((e && e.message) || e));
+          alert('保存できませんでした。画面の表示は保存前の状態に戻して確認してください（再読み込みで最新表示になります）: ' + ((e && e.message) || e));
         }
         throw e;
       }
@@ -2448,21 +2848,12 @@
     // ─── スタッフ別レコード照合ヘルパー（ID・氏名の両方で確実に照合） ───
     function findStaffRecord(staffObj, courseId) {
       if (!staffObj) return null;
-      return _trainingRecords.find(function (r) {
+      var hits = _trainingRecords.filter(function (r) {
         return r.trainingId === courseId && (String(r.staffId) === String(staffObj.id) || r.staffName === staffObj.name);
-      }) || null;
-    }
-
-    function getStaffAllRecords(staffObj) {
-      if (!staffObj) return [];
-      return _trainingRecords.filter(function (r) {
-        return String(r.staffId) === String(staffObj.id) || r.staffName === staffObj.name;
       });
-    }
-
-    function isStaffAdminRole(s) {
-      // 管理者判定は refreshTrainingAdminAuth の結果のみ（氏名・保存値では決めない）
-      return _isAdminAuthenticated === true;
+      if (!hits.length) return null;
+      hits.sort(function (a, b) { return recordSortTime(b).localeCompare(recordSortTime(a)); });
+      return hits[0];
     }
 
     // ─── Porte 共通ログイン管理（スタッフカード ＋ 4桁PIN / IDログイン） ───
@@ -2471,6 +2862,8 @@
     var _viewerFilter = 'current'; // 'current' | 'todo' | 'done' | 'all'
 
     window.addEventListener('DOMContentLoaded', async function () {
+      var grid0 = el('tr-login-staff-grid');
+      if (grid0) grid0.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:var(--sub);">読み込み中...</div>';
       await loadAllTrainingData();
       populateOfficialVideoSelect();
 
@@ -2490,8 +2883,16 @@
         }
       } catch (e) { }
 
+      // 保存済みセッションはAuth本人と一致するときだけ復元する（共通端末対策）
       if (restoredStaff) {
-        completeTrStaffLogin(restoredStaff);
+        var prof0 = await getAuthProfileSafe();
+        var restoredInStaff = STAFF.find(function (s) { return String(s.id) === String(restoredStaff.id); });
+        if (restoredInStaff && staffMatchesAuth(restoredInStaff, prof0)) {
+          completeTrStaffLogin(restoredInStaff);
+        } else {
+          clearPorteSessionOnly();
+          showTrLoginScreen();
+        }
       } else {
         showTrLoginScreen();
       }
@@ -2527,6 +2928,11 @@
       var grid = el('tr-login-staff-grid');
       if (!grid) return;
 
+      if (_staffLoadFailed || STAFF.length === 0) {
+        grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:#bf360c;font-weight:700;line-height:1.7;">職員名簿を取得できませんでした。<br>通信状態を確認して、上の「再読み込みする」を押してください。</div>';
+        showTrainingLoadError();
+        return;
+      }
       grid.innerHTML = STAFF.map(function (s) {
         var initial = esc(s.name ? s.name.charAt(0) : '?');
         var role = esc(s.role || 'スタッフ');
@@ -2589,8 +2995,16 @@
       if (!_trSelectedLoginStaff || _trPinInput.length !== 4) return;
       var s = _trSelectedLoginStaff;
       var entered = _trPinInput;
+      if (_staffLoadFailed) {
+        var errEl0 = el('tr-pin-err');
+        if (errEl0) { errEl0.style.display = 'block'; errEl0.textContent = '職員名簿を取得できていません。再読み込みしてください'; }
+        return;
+      }
       try {
         await HitotsugiAuth.signInStaff(s.id, entered, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+        var profPin = await getAuthProfileSafe();
+        if (!staffMatchesAuth(s, profPin)) throw new Error('本人確認ができませんでした');
+        await loadAllTrainingData();
         completeTrStaffLogin(s);
       } catch (e) {
         var errEl = el('tr-pin-err');
@@ -2617,10 +3031,17 @@
         if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'スタッフIDとPINを入力してください'; }
         return;
       }
+      if (_staffLoadFailed) {
+        if (errEl) { errEl.style.display = 'block'; errEl.textContent = '職員名簿を取得できていません。再読み込みしてください'; }
+        return;
+      }
       try {
         await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
         var found = STAFF.find(function (x) { return String(x.id) === id; });
         if (!found) throw new Error('not found');
+        var profTrad = await getAuthProfileSafe();
+        if (!staffMatchesAuth(found, profTrad)) throw new Error('本人確認ができませんでした');
+        await loadAllTrainingData();
         completeTrStaffLogin(found);
       } catch (e) {
         if (errEl) { errEl.style.display = 'block'; errEl.textContent = 'IDまたはPINが違います'; }
@@ -2628,6 +3049,14 @@
     }
 
     async function completeTrStaffLogin(staffObj) {
+      var profLogin = await getAuthProfileSafe();
+      if (!staffMatchesAuth(staffObj, profLogin)) {
+        clearPorteSessionOnly();
+        _curStaff = null;
+        showTrLoginScreen();
+        alert('ログインしている本人と一致しません。スタッフ選択から自分の名前でログインしてください。');
+        return;
+      }
       _curStaff = staffObj;
       try {
         var keepEl = el('chk-keep-login');
@@ -2658,10 +3087,18 @@
       updateHeaderLockState();
       switchMode('staff');
       renderStaffTrainingList();
-      renderAdminMatrix();
-      renderAnnualPlanner();
-      renderCommitteeList();
-      renderPublishedCoursesList();
+      if (_isAdminAuthenticated) {
+        syncAllToPorteOnce();
+        renderAdminMatrix();
+        renderAnnualPlanner();
+        renderCommitteeList();
+        renderPublishedCoursesList();
+      } else {
+        // 職員一般の端末に管理者用星取表等を非表示DOMへ描画しない
+        ['fy-calendar-section', 'admin-matrix-summary', 'matrix-table-body', 'published-courses-list'].forEach(function (id) {
+          if (el(id)) el(id).innerHTML = '';
+        });
+      }
     }
 
     async function logoutStaffSession() {
@@ -2685,8 +3122,20 @@
     }
 
     async function toggleAutoMonthSync(checked) {
+      if (!_isAdminAuthenticated) {
+        alert('自動配信の設定は管理者だけが変更できます。');
+        if (el('chk-auto-month-sync')) el('chk-auto-month-sync').checked = _autoMonthSync;
+        return;
+      }
+      var prevAuto = _autoMonthSync;
       _autoMonthSync = !!checked;
-      await saveStorageData('porte_training_auto_month', _autoMonthSync);
+      try {
+        await saveStorageData('porte_training_auto_month', _autoMonthSync);
+      } catch (e) {
+        _autoMonthSync = prevAuto;
+        if (el('chk-auto-month-sync')) el('chk-auto-month-sync').checked = _autoMonthSync;
+        return;
+      }
       if (_autoMonthSync) {
         var mLabel = currentMonthLabel();
         var curFyNow = getCurrentFiscalYear();
@@ -2705,7 +3154,8 @@
           }
         });
         if (changed) {
-          await saveStorageData('porte_training_courses', TRAINING_COURSES);
+          try { await saveStorageData('porte_training_courses', TRAINING_COURSES); }
+          catch (e) { await retryTrainingLoad(); return; }
           renderStaffGrid();
           renderStaffTrainingList();
           renderAdminMatrix();
@@ -2736,29 +3186,10 @@
       }
     }
 
-    function openPinModal() {
-      // 画面内PINは廃止。管理者はログイン時の役割・役職で判定する
-      alert('管理者メニューは、管理者・サービス管理責任者の役職の人だけが開けます。');
-    }
 
-    function closePinModal() {
-      el('pin-modal-overlay').classList.remove('active');
-    }
 
-    function verifyAdminPin() {
-      closePinModal();
-      alert('管理者メニューは、管理者・サービス管理責任者の役職の人だけが開けます。');
-    }
 
-    function logoutAdmin() {
-      try { sessionStorage.removeItem('porte_training_admin_auth'); } catch (e) { }
-      updateHeaderLockState();
-      switchMode('staff');
-    }
 
-    async function changeAdminPin() {
-      alert('管理者暗証番号（PIN）は廃止しました。管理者はログイン時の役割・役職で判定します。');
-    }
 
     // ─── モード切替 ─────────────────────────────────────────
     function switchMode(mode) {
@@ -2812,7 +3243,7 @@
 
       if (isDone) {
         btnHtml = '<button type="button" class="training-start-btn completed" onclick="openTrainingModal(\'' + tc.id + '\')" style="background:#e8f5e9;color:#1b5e20;border:1.5px solid #81c784;">' +
-          '↻ もう一度教材とクイズを復習する（' + rec.completedDate + ' 合格 ' + rec.score + '点）</button>';
+          '↻ もう一度教材とクイズを復習する（' + safeDateStr(rec.completedDate) + ' 合格 ' + safeScore(rec.score) + '点）</button>';
       } else if (tc.isCurrent) {
         btnHtml = '<button type="button" class="training-start-btn" onclick="openTrainingModal(\'' + tc.id + '\')">' +
           '▶ 今すぐ受講する（' + matLabel + ' ＋ ' + qCount + '問クイズ / 約10〜15分）</button>';
@@ -2823,13 +3254,13 @@
 
       var cardClass = isDone ? 'training-card done-card' : (tc.isCurrent ? 'training-card urgent' : 'training-card');
       var statusBadge = isDone
-        ? '<span class="badge-ok" style="font-size:12px;padding:4px 10px;">✅ 受講済（' + rec.score + '点）</span>'
+        ? '<span class="badge-ok" style="font-size:12px;padding:4px 10px;">✅ 受講済（' + safeScore(rec.score) + '点）</span>'
         : (tc.isCurrent
           ? '<span class="badge-no" style="font-size:12px;padding:4px 10px;">🔥 今月の要受講</span>'
           : '<span class="badge-no" style="background:#fff8e1;color:#f57f17;font-size:11.5px;padding:4px 10px;">⏳ 未受講</span>');
 
       var reflectionHtml = (isDone && rec.reflection)
-        ? '<div style="background:#fff;border:1px solid #c8e6c9;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;color:#2e4c21;"><b>✍️ 提出した所感：</b>' + esc(rec.reflection) + ' <span style="color:#666;font-size:11px;">（受講完了日: ' + esc(rec.completedDate) + '）</span></div>'
+        ? '<div style="background:#fff;border:1px solid #c8e6c9;border-radius:10px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;color:#2e4c21;"><b>✍️ 提出した所感：</b>' + esc(rec.reflection) + ' <span style="color:#666;font-size:11px;">（受講完了日: ' + safeDateStr(rec.completedDate) + '）</span></div>'
         : '';
 
       return '<div class="' + cardClass + '">' +
@@ -2896,7 +3327,9 @@
       }
       var listEl = el('staff-minutes-list');
       if (!listEl) return;
+      var minQ = el('minutes-search') ? el('minutes-search').value.trim().toLowerCase() : '';
       var items = visibleAll.filter(function (cm) {
+        if (minQ && [cm.title, cm.category, cm.date, cm.attendees].join(' ').toLowerCase().indexOf(minQ) < 0) return false;
         var isCase = String(cm.category || '').indexOf('事例検討会') >= 0;
         if (_staffMinutesFilter === 'case') return isCase;
         if (_staffMinutesFilter === 'committee') return !isCase;
@@ -2964,9 +3397,14 @@
         return mIdx >= 0 && mIdx <= curMIdx;
       };
 
+      var searchQ = el('training-search') ? el('training-search').value.trim().toLowerCase() : '';
       var baseCourses = TRAINING_COURSES.filter(function (tc) {
+        if (searchQ) {
+          var hay = [tc.title, tc.category, tc.month, tc.desc].join(' ').toLowerCase();
+          if (hay.indexOf(searchQ) < 0) return false;
+        }
         if (!isReleasedCourse(tc) && !findStaffRecord(_curStaff, tc.id)) return false;
-        if (_viewerShowAllYears) return true;
+        if (_viewerShowAllYears || searchQ) return true;
         return getCourseFiscalYear(tc) === curFy || !!tc.isCurrent;
       });
 
@@ -3106,6 +3544,7 @@
       if (!_curTraining) return;
 
       _quizAnswers = {};
+      _checklistAnswers = {};
       el('modal-training-title').textContent = _curTraining.title;
       renderModalStep();
       el('training-modal-overlay').classList.add('active');
@@ -3129,19 +3568,16 @@
       var h = '';
 
       // 1. 動画プレイヤー（動画ありの場合）または スライド・事例読本（動画なし／併用の場合）
-      var embedUrl = (!_curTraining.noVideo && _curTraining.videoEmbedUrl) ? _curTraining.videoEmbedUrl : '';
-      if (embedUrl.indexOf('watch?v=') >= 0) {
-        embedUrl = embedUrl.replace('watch?v=', 'embed/');
-      }
+      var embedUrl = (!_curTraining.noVideo) ? safeYoutubeEmbedUrl(_curTraining.videoEmbedUrl || _curTraining.youtubeWatchUrl) : '';
 
       if (embedUrl) {
         h += '<div class="video-wrapper">';
         h += '  <iframe src="' + embedUrl + '" title="' + esc(_curTraining.title) + '" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>';
         h += '</div>';
 
-        var watchUrl = _curTraining.youtubeWatchUrl || embedUrl.replace('embed/', 'watch?v=');
+        var watchUrl = safeYoutubeWatchUrl(_curTraining.youtubeWatchUrl || embedUrl);
         h += '<div style="text-align:center;margin:-6px 0 16px;">';
-        h += '  <a href="' + watchUrl + '" target="_blank" rel="noopener noreferrer" style="font-size:12.5px;font-weight:700;color:var(--accent);text-decoration:none;display:inline-flex;align-items:center;gap:6px;background:#fff;border:1.5px solid var(--accent);padding:7px 16px;border-radius:20px;box-shadow:0 2px 6px rgba(0,0,0,0.06);">';
+        h += '  <a href="' + esc(watchUrl) + '" target="_blank" rel="noopener noreferrer" style="font-size:12.5px;font-weight:700;color:var(--accent);text-decoration:none;display:inline-flex;align-items:center;gap:6px;background:#fff;border:1.5px solid var(--accent);padding:7px 16px;border-radius:20px;box-shadow:0 2px 6px rgba(0,0,0,0.06);">';
         h += '    ▶ YouTubeアプリ / 新しいタブで全画面視聴する ↗';
         h += '  </a>';
         h += '</div>';
@@ -3154,7 +3590,7 @@
         _curTraining.caseSlides.forEach(function (sl, sIdx) {
           h += '  <div style="background:#fff;border:1.5px solid #d1c4e9;border-radius:12px;padding:12px 14px;margin-bottom:' + (sIdx === _curTraining.caseSlides.length - 1 ? '0' : '10px') + ';">';
           h += '    <div style="font-size:13px;font-weight:700;color:#5e35b1;margin-bottom:4px;">【スライド ' + (sIdx + 1) + '】' + esc(sl.heading || '') + '</div>';
-          h += '    <div style="font-size:13px;line-height:1.65;color:#222;white-space:pre-wrap;">' + sl.body + '</div>';
+          h += '    <div style="font-size:13px;line-height:1.65;color:#222;white-space:pre-wrap;">' + escRich(sl.body || '') + '</div>';
           h += '  </div>';
         });
         h += '</div>';
@@ -3166,7 +3602,7 @@
         h += '  <div class="keypoints-title">💡 本日の研修重要ポイント（要約）</div>';
         h += '  <ul class="keypoints-list">';
         _curTraining.keypoints.forEach(function (kp) {
-          h += '    <li>' + kp + '</li>';
+          h += '    <li>' + escRich(kp) + '</li>';
         });
         h += '  </ul>';
         h += '</div>';
@@ -3179,7 +3615,7 @@
         h += '  <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">';
         _curTraining.checklist.forEach(function (chk, cIdx) {
           h += '    <label style="display:flex;align-items:flex-start;gap:8px;font-size:13px;line-height:1.55;color:#222;cursor:pointer;background:#fff;border:1px solid #c8e6c9;border-radius:8px;padding:8px 10px;">';
-          h += '      <input type="checkbox" class="training-self-chk" data-chk-idx="' + cIdx + '" style="margin-top:3px;width:16px;height:16px;accent-color:#2e7d32;flex-shrink:0;">';
+          h += '      <input type="checkbox" class="training-self-chk" data-chk-idx="' + cIdx + '"' + (_checklistAnswers[cIdx] ? ' checked' : '') + ' onchange="_checklistAnswers[' + cIdx + ']=this.checked" style="margin-top:3px;width:16px;height:16px;accent-color:#2e7d32;flex-shrink:0;">';
           h += '      <span>' + esc(chk) + '</span>';
           h += '    </label>';
         });
@@ -3190,7 +3626,7 @@
       // 3. 理解度チェッククイズ
       if (_curTraining.quizzes && _curTraining.quizzes.length > 0) {
         h += '<div class="section-title"><span>📝 理解度確認ミニクイズ（全' + _curTraining.quizzes.length + '問）</span></div>';
-        h += '<p style="font-size:12.5px;color:var(--sub);margin-bottom:14px;">教材の要点を振り返り、正しいと思う選択肢をタップしてください。合格基準：75点以上</p>';
+        h += '<p style="font-size:12.5px;color:var(--sub);margin-bottom:14px;">教材の要点を振り返り、正しいと思う選択肢をタップしてください。合格基準：75点以上（各問1回だけ回答できます。答え直しはできません）</p>';
 
         _curTraining.quizzes.forEach(function (q, idx) {
           var myAns = _quizAnswers[idx];
@@ -3207,7 +3643,7 @@
               else if (cIdx === myAns) btnClass += ' selected-wrong';
             }
             var icon = isAnswered && cIdx === q.ans ? ' ✓ 正解' : '';
-            h += '    <button type="button" class="' + btnClass + '" onclick="answerQuiz(' + idx + ', ' + cIdx + ')">' +
+            h += '    <button type="button" class="' + btnClass + '"' + (isAnswered ? ' disabled' : '') + ' onclick="answerQuiz(' + idx + ', ' + cIdx + ')">' +
               '<span>' + esc(choice) + '</span>' +
               '<span style="white-space:nowrap;">' + icon + '</span>' +
               '</button>';
@@ -3218,6 +3654,10 @@
           h += '  <div class="quiz-explanation" style="display:' + expDisplay + ';">' + esc(q.exp) + '</div>';
           h += '</div>';
         });
+      }
+
+      if (!_curTraining.quizzes || _curTraining.quizzes.length === 0) {
+        h += '<div style="background:#fff3e0;border:1.5px solid #ffb74d;border-radius:12px;padding:14px;margin-bottom:14px;font-size:13px;font-weight:700;color:#bf360c;line-height:1.6;">⚠️ この研修には理解度クイズが設定されていないため、この画面からは受講完了にできません。管理者にクイズの設定を依頼してください。</div>';
       }
 
       // 4. 所感入力
@@ -3234,36 +3674,10 @@
       body.innerHTML = h;
     }
 
-    function addReflectionSnippet(txt) {
-      var tf = el('f-training-reflection');
-      if (!tf) return;
-      if (tf.value) tf.value += '、' + txt;
-      else tf.value = txt;
-    }
 
-    async function generateReflectionWithAI() {
-      if (!_curTraining) return;
-      var btn = el('btn-ai-reflection');
-      var tf = el('f-training-reflection');
-      if (!tf) return;
-      if (btn) { btn.disabled = true; btn.textContent = '⏳ 作成中...'; }
-
-      var kpText = (_curTraining.keypoints || []).map(function (k) { return k.replace(/<[^>]+>/g, ''); }).join(' / ');
-      var prompt = 'あなたは' + getFacilityFullName() + 'のスタッフ（' + (_curStaff ? _curStaff.role : '支援員') + '）です。\n' +
-        '以下の法定研修を受講した後の「受講所感・現場で実践したいこと」を、実地指導の記録簿に適した誠実かつ具体的な1〜2文（80〜120文字程度）で作成してください。出力は本文のみにしてください。\n' +
-        '研修名：' + _curTraining.title + '\n' +
-        '重要ポイント：' + kpText;
-
-      var res = await callPorteAI(prompt);
-      if (res && res.text) {
-        tf.value = res.text.trim().replace(/^["「]|["」]$/g, '');
-      } else {
-        tf.value = '「' + _curTraining.category + '」の重要ポイントを再確認しました。日々の作業支援において利用者様の立場に立った丁寧な声かけと環境調整を心がけ、チーム全体で情報共有を徹底してまいります。';
-      }
-      if (btn) { btn.disabled = false; btn.textContent = '✨ 所感文を自動作成'; }
-    }
 
     function answerQuiz(qIdx, choiceIdx) {
+      if (_quizAnswers[qIdx] !== undefined) return; // 1問1回だけ（答え直し不可）
       _quizAnswers[qIdx] = choiceIdx;
       renderModalStep();
     }
@@ -3275,25 +3689,31 @@
         return;
       }
       if (!_curTraining) return;
+      if (!(await assertCurrentStaffIsAuth())) return;
 
       var total = (_curTraining.quizzes && _curTraining.quizzes.length) || 0;
-      var score = 100;
+      if (total === 0) {
+        alert('この研修には理解度クイズが設定されていないため、受講完了にできません。管理者にクイズの設定を依頼してください。');
+        return;
+      }
+      var answeredCount = Object.keys(_quizAnswers).length;
+      if (answeredCount < total) {
+        alert('まだ回答していない問題があります。全問回答してください。');
+        return;
+      }
       var correctCount = 0;
-
-      if (total > 0) {
-        var answeredCount = Object.keys(_quizAnswers).length;
-        if (answeredCount < total) {
-          alert('まだ回答していない問題があります。全問回答してください。');
-          return;
-        }
-
-        _curTraining.quizzes.forEach(function (q, idx) {
-          if (_quizAnswers[idx] === q.ans) correctCount++;
-        });
-        score = Math.round((correctCount / total) * 100);
-
-        if (score < 75) {
-          alert('得点が ' + score + '点 でした。合格基準は75点以上です。解説を確認して再度挑戦してください！');
+      _curTraining.quizzes.forEach(function (q, idx) {
+        if (_quizAnswers[idx] === q.ans) correctCount++;
+      });
+      var score = Math.round((correctCount / total) * 100);
+      if (score < 75) {
+        alert('得点が ' + score + '点 でした。合格基準は75点以上です。解説を確認して、研修を開き直して再度挑戦してください！');
+        return;
+      }
+      if (_curTraining.checklist && _curTraining.checklist.length > 0) {
+        var unchecked = _curTraining.checklist.some(function (chk, idx) { return !_checklistAnswers[idx]; });
+        if (unchecked) {
+          alert('セルフチェック項目をすべて確認してチェックしてください。');
           return;
         }
       }
@@ -3308,69 +3728,69 @@
         }
         return;
       }
-      var finalReflection = reflection;
 
+      var existing = findStaffRecord(_curStaff, _curTraining.id);
+      var nowIso = new Date().toISOString();
       var record = {
-        id: 'tr_rec_' + Date.now(),
+        // 再受講でも既存idを保持し、記録を二重化させない
+        id: existing && existing.id ? existing.id : ('tr_rec_' + String(_curTraining.id) + '__' + String(_curStaff.id)),
         trainingId: _curTraining.id,
         trainingTitle: _curTraining.title,
         staffId: _curStaff.id,
         staffName: _curStaff.name,
         staffRole: _curStaff.role,
         completedDate: todayStr(),
+        completedAt: todayStr(),
         score: score,
         total: total,
         correctCount: correctCount,
-        reflection: finalReflection,
-        submittedAt: new Date().toISOString()
+        reflection: reflection,
+        submittedAt: nowIso,
+        // 再提出でも元の完了履歴を失わない
+        history: existing ? (Array.isArray(existing.history) ? existing.history.slice() : []).concat([{
+          completedDate: existing.completedDate || '',
+          score: existing.score,
+          reflection: existing.reflection || '',
+          submittedAt: existing.submittedAt || ''
+        }]) : []
       };
 
+      var prevRecords = _trainingRecords.slice();
       var existIdx = _trainingRecords.findIndex(function (r) {
         return r.trainingId === _curTraining.id && (String(r.staffId) === String(_curStaff.id) || r.staffName === _curStaff.name);
       });
-      if (existIdx >= 0) {
-        _trainingRecords[existIdx] = record;
-      } else {
-        _trainingRecords.unshift(record);
+      if (existIdx >= 0) _trainingRecords[existIdx] = record;
+      else _trainingRecords.unshift(record);
+      _trainingRecords = dedupeLatestRecords(_trainingRecords);
+
+      try {
+        await saveStorageData('porte_training_records', _trainingRecords);
+      } catch (e) {
+        // 保存失敗時は受講済みに見せない（端末内への自動再投入もしない）
+        _trainingRecords = prevRecords;
+        renderStaffTrainingList();
+        return;
       }
 
-      await saveStorageData('porte_training_records', _trainingRecords);
-
-      // Porte本体の「研修報告」テーブルにも自動同期
-      var _repSyncError = null;
-      try {
-        if (typeof gas === 'function') {
-          var existingReports = await gas('getTrainingReports').catch(function () { return []; });
-          var matchRep = existingReports.find(function (r) { return r.trainingId === _curTraining.id && r.staffId === _curStaff.id; });
-          var repPayload = {
-            trainingId: _curTraining.id,
-            staffId: _curStaff.id,
-            staffName: _curStaff.name,
-            attended: '出席',
-            report: '【eラーニング合格 ' + score + '点】' + finalReflection,
-            submittedAt: todayStr()
-          };
-          if (matchRep && matchRep.id) {
-            repPayload.id = matchRep.id;
-            await gas('updateTrainingReport', repPayload);
-          } else {
-            await gas('addTrainingReport', repPayload);
-          }
-        }
-      } catch (e) { _repSyncError = e; }
+      // Porte本体へ同期（研修行id＝コースid、報告trainingId＝コースid）
+      var syncErrors = [];
+      try { await syncTrainingRowToPorte(courseToPortePayload(_curTraining)); }
+      catch (e) { syncErrors.push('研修一覧への同期: ' + ((e && e.message) || e)); }
+      try { await syncReportToPorte(_curTraining, _curStaff, score, reflection); }
+      catch (e) { syncErrors.push('研修報告への同期: ' + ((e && e.message) || e)); }
 
       alert('🎉 合格おめでとうございます！\n得点: ' + score + '点\n受講完了として実地指導記録簿に保存されました。' +
-        (_repSyncError ? '\n※Porte本体への同期に失敗しました: ' + ((_repSyncError && _repSyncError.message) || _repSyncError) : ''));
+        (syncErrors.length ? '\n※一部同期に失敗しました（受講記録自体は保存済みです）:\n' + syncErrors.join('\n') : ''));
 
       closeTrainingModal();
       renderStaffGrid();
       renderStaffTrainingList();
-      renderAdminMatrix();
+      if (_isAdminAuthenticated) renderAdminMatrix();
     }
 
     // ─── 管理者モード：4×3年度カレンダー ＆ 3ステップ月別作成ウィザード ＆ 受講星取表 ───
-    var _calFY = 2026;
-    var _activeAssignMonth = '11月';
+    var _calFY = getCurrentFiscalYear();
+    var _activeAssignMonth = currentMonthLabel();
     var _wizMode = 'kenshu'; // 'kenshu' | 'iinkai'
     var _wizFilterCat = '身体拘束廃止・防止';
     var _wizMaterialMode = 'video'; // 'video' | 'slide_only'
@@ -3654,7 +4074,7 @@
         var m = parseInt(parts[1], 10);
         return m >= 4 ? y : (y - 1);
       }
-      return 2026;
+      return getCurrentFiscalYear(); // 年度・日付なしは現在年度として扱い、翌年度以降も消えない
     }
 
     function getCommitteeFiscalYear(cm) {
@@ -3665,7 +4085,7 @@
         var m = parseInt(parts[1], 10);
         return m >= 4 ? y : (y - 1);
       }
-      return 2026;
+      return getCurrentFiscalYear(); // 年度・日付なしは現在年度として扱い、翌年度以降も消えない
     }
 
     function getFyCourses(fy) {
@@ -3690,7 +4110,7 @@
         var m = parseInt(String(cm.date).split('-')[1], 10);
         if (m >= 1 && m <= 12) return m + '月';
       }
-      return '11月';
+      return currentMonthLabel();
     }
 
     function renderFyCalendar() {
@@ -4017,6 +4437,7 @@
 
     // 管理者による手動受講記録の登録（集合研修や紙受講の反映用）
     async function markStaffCompleteByAdmin(courseId, staffId) {
+      if (!_isAdminAuthenticated) { alert('手動登録は管理者だけができます。'); return; }
       var tc = TRAINING_COURSES.find(function (c) { return c.id === courseId; });
       var s = STAFF.find(function (x) { return String(x.id) === String(staffId); });
       if (!tc || !s) return;
@@ -4027,27 +4448,47 @@
       if (refInput === null) return;
 
       var record = {
-        id: existing ? existing.id : ('tr_rec_' + Date.now()),
+        id: existing && existing.id ? existing.id : ('tr_rec_' + String(tc.id) + '__' + String(s.id)),
         trainingId: tc.id,
         trainingTitle: tc.title,
         staffId: s.id,
         staffName: s.name,
         staffRole: s.role,
         completedDate: todayStr(),
+        completedAt: todayStr(),
         score: 100,
-        total: (tc.quizzes && tc.quizzes.length) || 4,
-        correctCount: (tc.quizzes && tc.quizzes.length) || 4,
+        total: (tc.quizzes && tc.quizzes.length) || 0,
+        correctCount: (tc.quizzes && tc.quizzes.length) || 0,
         reflection: refInput.trim() || defRef,
-        submittedAt: new Date().toISOString()
+        submittedAt: new Date().toISOString(),
+        manualByAdmin: true,
+        history: existing ? (Array.isArray(existing.history) ? existing.history.slice() : []).concat([{
+          completedDate: existing.completedDate || '', score: existing.score,
+          reflection: existing.reflection || '', submittedAt: existing.submittedAt || ''
+        }]) : []
       };
 
+      var prevManualRecords = _trainingRecords.slice();
       var idx = _trainingRecords.findIndex(function (r) {
         return r.trainingId === tc.id && (String(r.staffId) === String(s.id) || r.staffName === s.name);
       });
       if (idx >= 0) _trainingRecords[idx] = record;
       else _trainingRecords.unshift(record);
+      _trainingRecords = dedupeLatestRecords(_trainingRecords);
 
-      await saveStorageData('porte_training_records', _trainingRecords);
+      try {
+        await saveStorageData('porte_training_records', _trainingRecords);
+      } catch (e) {
+        _trainingRecords = prevManualRecords;
+        renderMonthAssignModalBody();
+        return;
+      }
+      var manualSyncErr = null;
+      try {
+        await syncTrainingRowToPorte(courseToPortePayload(tc));
+        await syncReportToPorte(tc, s, 100, record.reflection);
+      } catch (e) { manualSyncErr = e; }
+      if (manualSyncErr) alert('受講記録は保存しましたが、Porte本体への同期に失敗しました: ' + ((manualSyncErr && manualSyncErr.message) || manualSyncErr));
       renderMonthAssignModalBody();
       renderAdminMatrix();
       renderPublishedCoursesList();
@@ -4117,8 +4558,8 @@
           h += '    <button type="button" onclick="printTrainingOfficialReport(\'' + tc.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#1565c0;color:#fff;font-weight:600;cursor:pointer;">🖨️ A4実施記録簿を印刷</button>';
           h += '    <button type="button" onclick="loadCourseIntoWizardEditor(\'' + tc.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid #1565c0;background:#fff;color:#1565c0;font-weight:600;cursor:pointer;">✏️ 編集</button>';
           h += '    <button type="button" onclick="duplicateCourseToCurrentMonth(\'' + tc.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1.5px solid #2e7d32;background:#f1f8e9;color:#1b5e20;font-weight:600;cursor:pointer;">再受講</button>';
-          h += '    <select onchange="moveCourseToMonth(\'' + tc.id + '\', this.value);renderMonthAssignModalBody();" style="font-size:11.5px;padding:4px 8px;border-radius:8px;border:1px solid #90caf9;background:#fff;font-weight:700;cursor:pointer;">' + moveOpts + '</select>';
-          h += '    <button type="button" onclick="deleteCourse(\'' + tc.id + '\');renderMonthAssignModalBody();" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
+          h += '    <select onchange="moveCourseToMonth(\'' + tc.id + '\', this.value).then(function(){renderMonthAssignModalBody();});" style="font-size:11.5px;padding:4px 8px;border-radius:8px;border:1px solid #90caf9;background:#fff;font-weight:700;cursor:pointer;">' + moveOpts + '</select>';
+          h += '    <button type="button" onclick="deleteCourse(\'' + tc.id + '\').then(function(){renderMonthAssignModalBody();});" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
           h += '  </div>';
 
           // スタッフ5名の受講状況・点数・所感一覧テーブル（常時表示）
@@ -4131,7 +4572,7 @@
             h += '      <tr>';
             h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;font-weight:600;">' + esc(s.name) + '</td>';
             if (r) {
-              h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><span class="badge-ok">✅ ' + r.score + '点</span></td>';
+              h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><span class="badge-ok">✅ ' + safeScore(r.score) + '点</span></td>';
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;">' + esc(r.completedDate) + '</td>';
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;">' + esc(r.reflection) + '</td>';
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><button type="button" onclick="markStaffCompleteByAdmin(\'' + tc.id + '\', \'' + s.id + '\')" style="font-size:10.5px;padding:2px 6px;border-radius:6px;border:1px solid #ccc;background:#f9f9f9;cursor:pointer;">所感修正</button></td>';
@@ -4202,7 +4643,7 @@
             h += '      <div style="font-size:11.5px;font-weight:600;color:var(--pri-dark);margin-top:4px;">📌 学習ポイント（' + tc.keypoints.length + '件）</div>';
             h += '      <ul style="margin:3px 0 6px 18px;padding:0;font-size:11.5px;color:#333;line-height:1.45;">';
             tc.keypoints.forEach(function (kp) {
-              h += '        <li>' + kp + '</li>';
+              h += '        <li>' + escRich(kp) + '</li>';
             });
             h += '      </ul>';
           }
@@ -4239,7 +4680,7 @@
           h += '      <div style="display:flex;gap:6px;flex-wrap:wrap;">';
           h += '        <button type="button" onclick="printCommitteeMinutes(\'' + cm.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:' + cPri + ';color:#fff;font-weight:600;cursor:pointer;">' + cPrintBtn + '</button>';
           h += '        <button type="button" onclick="loadCommitteeIntoWizardEditor(\'' + cm.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid ' + cPri + ';background:#fff;color:' + cDark + ';font-weight:600;cursor:pointer;">✏️ 編集</button>';
-          h += '        <button type="button" onclick="deleteCommitteeMinutes(\'' + cm.id + '\');renderMonthAssignModalBody();renderFyCalendar();" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
+          h += '        <button type="button" onclick="deleteCommitteeMinutes(\'' + cm.id + '\').then(function(){renderMonthAssignModalBody();renderFyCalendar();});" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
           h += '      </div>';
           h += '    </div>';
           h += '    <div style="display:flex;flex-direction:column;gap:6px;">';
@@ -4600,9 +5041,10 @@
         });
         _wizAiThemes = newAiList.concat(_wizAiThemes);
       } else {
+        alert('AIに接続できなかったため、定型のテーマ案を1件追加しました（AI生成ではありません）。');
         _wizAiThemes.unshift({
           isAi: true,
-          angle: '【現場ケース深掘り編】',
+          angle: '【定型提案・現場ケース深掘り編】',
           month: mLabel,
           category: cat,
           title: cat + '研修「珈琲作業・日常支援におけるケーススタディと声かけの改善ワーク」',
@@ -4694,7 +5136,7 @@
       var foundIds = [];
       try {
         var searchUrl = 'https://r.jina.ai/https://www.youtube.com/results?search_query=' + encodeURIComponent(query);
-        var resp = await fetch(searchUrl);
+        var resp = await fetchWithTimeout(searchUrl, {}, 15000);
         if (resp.ok) {
           var text = await resp.text();
           var regex = /watch\?v=([a-zA-Z0-9_-]{11})/g;
@@ -4712,9 +5154,9 @@
       if (foundIds.length > 0) {
         var metaPromises = foundIds.map(async function (vid) {
           try {
-            var oeResp = await fetch('https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=' + vid + '&format=json');
+            var oeResp = await fetchWithTimeout('https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=' + vid + '&format=json', {}, 10000);
             if (!oeResp.ok) {
-              oeResp = await fetch('https://noembed.com/embed?url=https://www.youtube.com/watch?v=' + vid);
+              oeResp = await fetchWithTimeout('https://noembed.com/embed?url=https://www.youtube.com/watch?v=' + vid, {}, 10000);
             }
             if (oeResp.ok) {
               var oe = await oeResp.json();
@@ -4832,6 +5274,7 @@
     }
 
     async function saveCommitteeMinutesFromWizard() {
+      if (!_isAdminAuthenticated) { alert('議事録の登録は管理者だけができます。'); return; }
       var mLabel = _activeAssignMonth;
       var cat = el('cm-category') ? el('cm-category').value : '身体拘束廃止・防止委員会';
       var date = el('cm-date') ? el('cm-date').value : todayStr();
@@ -4841,6 +5284,7 @@
       var decisions = el('cm-decisions') ? el('cm-decisions').value.trim() : '';
 
       var cmId = _editingCommitteeId || ('cm_' + Date.now());
+      var existCm = _committeeMinutes.find(function (x) { return x.id === cmId; });
       var cm = {
         id: cmId,
         fy: _calFY,
@@ -4851,22 +5295,39 @@
         attendees: attendees,
         agenda: agenda,
         decisions: decisions,
-        createdAt: new Date().toISOString()
+        caseData: existCm ? (existCm.caseData || null) : null,
+        createdAt: existCm && existCm.createdAt ? existCm.createdAt : new Date().toISOString(),
+        updatedAt: new Date().toISOString()
       };
 
+      var prevWizMinutes = _committeeMinutes.slice();
       var existIdx = _committeeMinutes.findIndex(function (x) { return x.id === cmId; });
       if (existIdx >= 0) _committeeMinutes[existIdx] = cm;
       else _committeeMinutes.unshift(cm);
 
+      try {
+        await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      } catch (e) {
+        _committeeMinutes = prevWizMinutes;
+        renderMonthAssignModalBody();
+        return;
+      }
       _editingCommitteeId = null;
-      await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      var wizCmSyncErr = null;
+      try { await syncTrainingRowToPorte(minutesToPortePayload(cm)); } catch (e) { wizCmSyncErr = e; }
       renderMonthAssignModalBody();
       renderFyCalendar();
       renderPublishedCoursesList();
-      alert('🏛️ 「' + mLabel + '」の委員会議事録としてカレンダーに登録しました！');
+      alert('🏛️ 「' + mLabel + '」の委員会議事録としてカレンダーに登録しました！' +
+        (wizCmSyncErr ? '\n※Porte本体への同期に失敗しました: ' + ((wizCmSyncErr && wizCmSyncErr.message) || wizCmSyncErr) : ''));
     }
 
     async function quickAssignCommitteeToMonth(mLabel, catName) {
+      if (!_isAdminAuthenticated) { alert('議事録の登録は管理者だけができます。'); return; }
+      var dupCm = _committeeMinutes.some(function (cm) {
+        return getCommitteeFiscalYear(cm) === _calFY && getCommitteeMonthLabel(cm) === mLabel && cm.category === catName;
+      });
+      if (dupCm) { alert('この月には同じ委員会がすでに登録されています。'); return; }
       var mNum = parseInt(String(mLabel).replace('月', ''), 10) || 11;
       var yr = (mNum >= 4) ? _calFY : (_calFY + 1);
       var dateStr = yr + '-' + String(mNum).padStart(2, '0') + '-24';
@@ -4909,14 +5370,24 @@
         createdAt: new Date().toISOString()
       };
 
+      var prevQuickMinutes = _committeeMinutes.slice();
       _committeeMinutes.unshift(cm);
-      await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      try {
+        await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      } catch (e) {
+        _committeeMinutes = prevQuickMinutes;
+        renderMonthAssignModalBody();
+        return;
+      }
+      try { await syncTrainingRowToPorte(minutesToPortePayload(cm)); }
+      catch (e) { alert('議事録は保存しましたが、Porte本体への同期に失敗しました: ' + ((e && e.message) || e)); }
       renderMonthAssignModalBody();
       renderFyCalendar();
       renderPublishedCoursesList();
     }
 
     function renderAdminMatrix() {
+      if (!_isAdminAuthenticated) return;
       renderFyCalendar();
       var c = el('matrix-table-body');
       if (!c) return;
@@ -4963,7 +5434,7 @@
       h += '<th style="width:120px;">職員名</th>';
       h += '<th style="width:105px;">役職</th>';
       fyCourses.forEach(function (tc) {
-        h += '<th>' + tc.month + '<br><span style="font-size:11px;font-weight:normal;">' + esc(tc.category) + '</span>' +
+        h += '<th>' + esc(tc.month) + '<br><span style="font-size:11px;font-weight:normal;">' + esc(tc.category) + '</span>' +
           '<div class="no-print" style="margin-top:4px;"><button type="button" onclick="printTrainingOfficialReport(\'' + tc.id + '\')" style="font-size:10px;padding:2px 6px;border-radius:6px;border:1px solid var(--bdr);background:#fff;color:var(--pri);cursor:pointer;font-weight:600;">🖨️記録簿</button></div>' +
           '</th>';
       });
@@ -4982,7 +5453,7 @@
         fyCourses.forEach(function (tc) {
           var rec = findStaffRecord(s, tc.id);
           if (rec) {
-            h += '<td><span class="badge-ok">✓ 済 (' + rec.score + '点)</span><div style="font-size:10px;color:#666;margin-top:2px;">' + rec.completedDate + '</div></td>';
+            h += '<td><span class="badge-ok">✓ 済 (' + safeScore(rec.score) + '点)</span><div style="font-size:10px;color:#666;margin-top:2px;">' + safeDateStr(rec.completedDate) + '</div></td>';
           } else if (tc.isCurrent) {
             h += '<td><span class="badge-no">⏳ 未受講</span></td>';
           } else {
@@ -5832,7 +6303,7 @@
       if (el('cr-video')) el('cr-video').value = 'https://www.youtube.com/watch?v=' + v.id;
       if (el('cr-title')) el('cr-title').value = v.category + '研修「' + v.title + '」';
       if (el('cr-due')) el('cr-due').value = todayStr();
-      window.scrollTo({ top: el('subtab-content-creator').offsetTop - 20, behavior: 'smooth' });
+      var creatorBox = el('subtab-content-creator'); if (creatorBox) window.scrollTo({ top: creatorBox.offsetTop - 20, behavior: 'smooth' });
     }
 
     function getDueTextForMonth(mLabel, fy) {
@@ -5843,9 +6314,43 @@
       return yr + '-' + String(mNum).padStart(2, '0') + '-' + String(lastDay).padStart(2, '0');
     }
 
+    async function saveCoursesAndSync(prevCourses, syncTargets, deleteIds) {
+      try {
+        await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      } catch (e) {
+        TRAINING_COURSES = prevCourses;
+        renderAnnualPlanner();
+        renderPublishedCoursesList();
+        renderStaffTrainingList();
+        renderAdminMatrix();
+        return false;
+      }
+      var errs = [];
+      var targets = (syncTargets || []).slice();
+      // 連番再計算でタイトルが変わった他コースもPorte本体へ同期する
+      TRAINING_COURSES.forEach(function (c) {
+        var before = (prevCourses || []).find(function (b) { return String(b.id) === String(c.id); });
+        if ((!before || before.title !== c.title)
+            && !targets.some(function (x) { return String(x.id) === String(c.id); })) {
+          targets.push(c);
+        }
+      });
+      try { if (targets.length) await syncCoursesToPorte(targets); }
+      catch (e) { errs.push(e); }
+      for (var i = 0; i < (deleteIds || []).length; i++) {
+        try { await deleteTrainingRowFromPorte(deleteIds[i]); } catch (e) { errs.push(e); }
+      }
+      if (errs.length) {
+        alert('研修コースは保存しましたが、Porte本体への同期に一部失敗しました: ' + ((errs[0] && errs[0].message) || errs[0]));
+      }
+      return true;
+    }
+
     async function assignPresetToMonth(monthLabel, presetKey) {
+      if (!_isAdminAuthenticated) { alert('研修の登録は管理者だけができます。'); return; }
       var tpl = COURSE_PRESETS[presetKey];
       if (!tpl) return;
+      var prevAssignCourses = TRAINING_COURSES.slice();
 
       var newCourse = {
         id: tpl.id + '_' + _calFY + '_' + Date.now(),
@@ -5866,7 +6371,7 @@
       TRAINING_COURSES.push(newCourse);
       resequenceFyCategoryTitles(_calFY, tpl.category);
       sortCoursesByFiscalMonth();
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      if (!(await saveCoursesAndSync(prevAssignCourses, [newCourse]))) return;
 
       renderAnnualPlanner();
       renderPublishedCoursesList();
@@ -5875,13 +6380,15 @@
     }
 
     async function moveCourseToMonth(courseId, newMonth) {
+      if (!_isAdminAuthenticated) { alert('研修の移動は管理者だけができます。'); return; }
       var tc = TRAINING_COURSES.find(function (c) { return c.id === courseId; });
-      if (!tc) return;
+      if (!tc || tc.month === newMonth) return;
+      var prevMoveCourses = JSON.parse(JSON.stringify(TRAINING_COURSES));
       tc.month = newMonth;
       tc.dueText = getDueTextForMonth(newMonth, getCourseFiscalYear(tc));
       resequenceFyCategoryTitles(getCourseFiscalYear(tc), tc.category);
       sortCoursesByFiscalMonth();
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      if (!(await saveCoursesAndSync(prevMoveCourses, [tc]))) return;
 
       renderAnnualPlanner();
       renderPublishedCoursesList();
@@ -5894,8 +6401,8 @@
       resetCreatorForm();
       if (el('cr-month')) el('cr-month').value = monthLabel;
       if (el('cr-due')) el('cr-due').value = getDueTextForMonth(monthLabel, _calFY);
-      el('creator-form-title').textContent = '✨ ' + monthLabel + '度の新規研修を作成';
-      window.scrollTo({ top: el('subtab-content-creator').offsetTop - 20, behavior: 'smooth' });
+      if (el('creator-form-title')) el('creator-form-title').textContent = '✨ ' + monthLabel + '度の新規研修を作成';
+      var creatorBox = el('subtab-content-creator'); if (creatorBox) window.scrollTo({ top: creatorBox.offsetTop - 20, behavior: 'smooth' });
     }
 
     function buildAutoFill12MonthPlanPreview(targetFy) {
@@ -6020,11 +6527,15 @@
     }
 
     async function autoFill12MonthPlan() {
+      if (!_isAdminAuthenticated) { alert('研修の登録は管理者だけができます。'); return; }
+      var prevAutoCourses = JSON.parse(JSON.stringify(TRAINING_COURSES));
       var entries = buildAutoFill12MonthPlanPreview(_calFY);
       var added = 0;
+      var addedCourses = [];
       entries.forEach(function (e) {
-        if (!e.exists && e.item) {
+        if (!e.exists && e.item && !TRAINING_COURSES.some(function (c) { return c.id === e.item.id; })) {
           TRAINING_COURSES.push(e.item);
+          addedCourses.push(e.item);
           added++;
         }
       });
@@ -6039,7 +6550,7 @@
       });
 
       sortCoursesByFiscalMonth();
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      if (!(await saveCoursesAndSync(prevAutoCourses, addedCourses))) return;
       closeMonthAssignModal();
       renderAnnualPlanner();
       renderPublishedCoursesList();
@@ -6059,6 +6570,8 @@
     }
 
     async function ensureAllAnnualCourses() {
+      if (!_isAdminAuthenticated) { alert('研修の登録は管理者だけができます。'); return; }
+      var prevEnsureCourses = JSON.parse(JSON.stringify(TRAINING_COURSES));
       var added = 0;
       Object.keys(COURSE_PRESETS).forEach(function (k) {
         var p = COURSE_PRESETS[k];
@@ -6070,7 +6583,8 @@
             category: p.category,
             title: p.title,
             isCurrent: false,
-            dueText: p.dueText,
+            fy: _calFY,
+            dueText: getDueTextForMonth(p.month, _calFY),
             desc: p.desc,
             videoEmbedUrl: p.videoUrl.replace('watch?v=', 'embed/'),
             youtubeWatchUrl: p.videoUrl,
@@ -6096,7 +6610,7 @@
         }
       });
 
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      if (!(await saveCoursesAndSync(prevEnsureCourses, TRAINING_COURSES))) return;
       renderPublishedCoursesList();
       renderStaffTrainingList();
       renderAdminMatrix();
@@ -6110,7 +6624,7 @@
       el('cr-month').value = tpl.month;
       el('cr-category').value = tpl.category;
       el('cr-title').value = tpl.title;
-      el('cr-due').value = tpl.dueText;
+      el('cr-due').value = getDueTextForMonth(tpl.month, _calFY);
       el('cr-video').value = tpl.videoUrl;
       el('cr-desc').value = tpl.desc;
       el('cr-is-current').checked = tpl.isCurrent;
@@ -6344,7 +6858,7 @@
             };
           })
         };
-        if (st) st.innerHTML = '✨ <b>作成完了</b>：スライド読本・要点・4択クイズを下のエディタで自由に微調整できます。';
+        if (st) st.innerHTML = '✨ <b>AI作成完了</b>：スライド読本・要点・4択クイズを下のエディタで自由に微調整できます。';
       } else {
         // オフライン・フォールバック（テーマに合わせたスライド読本3枚＋要点＋4択クイズを生成）
         var finalTitle = title || (cat + '研修「現場における基本指針の理解と実践ケーススタディ」');
@@ -6420,7 +6934,7 @@
             ]
           };
         }
-        if (st) st.innerHTML = '✨ <b>スライド読本＆テスト生成完了</b>：下のエディタで自由に編集・微調整できます。';
+        if (st) st.innerHTML = '⚠️ <b>AIに接続できなかったため定型文で作成しました</b>（生成完了ではありません）。内容を確認して下のエディタで編集してください。';
       }
 
       if (btn) { btn.disabled = false; btn.innerHTML = '<span>✨ スライド読本＆要点＆4択クイズを作成</span>'; }
@@ -6610,6 +7124,7 @@
     }
 
     async function saveCourseFromCreator() {
+      if (!_isAdminAuthenticated) { alert('研修の登録は管理者だけができます。'); return; }
       var month = (el('cr-month') && el('cr-month').value) ? el('cr-month').value : _activeAssignMonth;
       var category = el('cr-category') ? el('cr-category').value : '身体拘束廃止・防止';
       var title = el('cr-title') ? el('cr-title').value.trim() : '';
@@ -6664,6 +7179,7 @@
         newCourse.manualSeq = true;
       }
 
+      var prevCreatorCourses = JSON.parse(JSON.stringify(TRAINING_COURSES));
       var idx = TRAINING_COURSES.findIndex(function (c) { return c.id === courseId; });
       if (idx >= 0) {
         TRAINING_COURSES[idx] = newCourse;
@@ -6674,31 +7190,20 @@
       resequenceFyCategoryTitles(_calFY, category);
       title = newCourse.title;
 
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
-
-      // Porte本体の「研修」テーブルにも自動同期
-      var _trSyncError = null;
       try {
-        if (typeof gas === 'function') {
-          var allTr = await gas('getTrainings').catch(function () { return []; });
-          var existTr = allTr.find(function (t) { return t.id === courseId || t.title === title; });
-          var trPayload = {
-            date: due,
-            category: '研修',
-            type: category,
-            title: title,
-            location: '事業所内・eラーニング',
-            content: desc,
-            required: '必須'
-          };
-          if (existTr && existTr.id) {
-            trPayload.id = existTr.id;
-            await gas('updateTraining', trPayload);
-          } else {
-            await gas('addTraining', trPayload);
-          }
-        }
-      } catch (e) { _trSyncError = e; }
+        await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      } catch (e) {
+        TRAINING_COURSES = prevCreatorCourses;
+        renderPublishedCoursesList();
+        renderStaffTrainingList();
+        renderAdminMatrix();
+        return;
+      }
+
+      // Porte本体の「研修」行へコースidで同期（タイトル変更でも重複しない）
+      var _trSyncError = null;
+      try { await syncTrainingRowToPorte(courseToPortePayload(newCourse)); }
+      catch (e) { _trSyncError = e; }
 
       alert('🎉 「' + month + '」の研修カリキュラム「' + title + '」をカレンダーに登録・配信しました！\nスタッフ視聴側および星取表に即座に反映されます。' +
         (_trSyncError ? '\n※Porte本体への同期に失敗しました: ' + ((_trSyncError && _trSyncError.message) || _trSyncError) : ''));
@@ -6733,6 +7238,7 @@
     }
 
     function renderPublishedCoursesList() {
+      if (!_isAdminAuthenticated) return;
       var c = el('published-courses-list');
       if (!c) return;
 
@@ -6753,6 +7259,13 @@
         });
       }
 
+      var archQ = el('archive-search') ? el('archive-search').value.trim().toLowerCase() : '';
+      if (archQ) {
+        items = items.filter(function (it) {
+          var d = it.data || {};
+          return [d.title, d.category, it.month, d.date, d.dueText].join(' ').toLowerCase().indexOf(archQ) >= 0;
+        });
+      }
       items.sort(function (a, b) {
         var ia = FISCAL_MONTHS.indexOf(a.month);
         var ib = FISCAL_MONTHS.indexOf(b.month);
@@ -6819,10 +7332,12 @@
     }
 
     async function toggleCurrentCourse(id) {
+      if (!_isAdminAuthenticated) { alert('要受講の切替は管理者だけができます。'); return; }
       var target = TRAINING_COURSES.find(function (c) { return c.id === id; });
       if (!target) return;
+      var prevToggleCourses = JSON.parse(JSON.stringify(TRAINING_COURSES));
       target.isCurrent = !target.isCurrent;
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      if (!(await saveCoursesAndSync(prevToggleCourses, [target]))) return;
       renderAnnualPlanner();
       renderPublishedCoursesList();
       renderStaffGrid();
@@ -6835,6 +7350,7 @@
     }
 
     async function duplicateCourseToCurrentMonth(id) {
+      if (!_isAdminAuthenticated) { alert('研修の複製は管理者だけができます。'); return; }
       var src = TRAINING_COURSES.find(function (c) { return c.id === id; });
       if (!src) return;
       var curFy = getCurrentFiscalYear();
@@ -6859,10 +7375,11 @@
         keypoints: src.keypoints ? src.keypoints.slice() : [],
         quizzes: src.quizzes ? JSON.parse(JSON.stringify(src.quizzes)) : []
       };
+      var prevDupCourses = TRAINING_COURSES.slice();
       TRAINING_COURSES.push(newCopy);
       resequenceFyCategoryTitles(curFy, newCopy.category);
       sortCoursesByFiscalMonth();
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      if (!(await saveCoursesAndSync(prevDupCourses, [newCopy]))) return;
 
       _calFY = curFy;
       _activeAssignMonth = curMonth;
@@ -6879,13 +7396,15 @@
     }
 
     async function deleteCourse(id) {
+      if (!_isAdminAuthenticated) { alert('研修の削除は管理者だけができます。'); return; }
       if (!confirm('この研修カリキュラムを削除しますか？受講記録は保持されます。')) return;
       var target = TRAINING_COURSES.find(function (c) { return c.id === id; });
+      var prevDeleteCourses = JSON.parse(JSON.stringify(TRAINING_COURSES));
       TRAINING_COURSES = TRAINING_COURSES.filter(function (c) { return c.id !== id; });
       if (target) {
         resequenceFyCategoryTitles(getCourseFiscalYear(target), target.category);
       }
-      await saveStorageData('porte_training_courses', TRAINING_COURSES);
+      if (!(await saveCoursesAndSync(prevDeleteCourses, [], [id]))) return;
       renderAnnualPlanner();
       renderPublishedCoursesList();
       renderStaffTrainingList();
@@ -6945,15 +7464,15 @@
         html += '<td style="font-weight:bold;">' + esc(s.name) + '</td>';
         html += '<td>' + esc(s.role) + '</td>';
         if (r) {
-          html += '<td style="text-align:center;">' + r.completedDate + '</td>';
-          html += '<td style="text-align:center;">' + r.score + '点</td>';
+          html += '<td style="text-align:center;">' + safeDateStr(r.completedDate) + '</td>';
+          html += '<td style="text-align:center;">' + safeScore(r.score) + '点</td>';
           html += '<td style="text-align:center;font-weight:bold;color:#1b5e20;">合格</td>';
           html += '<td>' + esc(r.reflection) + '</td>';
         } else {
           html += '<td style="text-align:center;color:#999;">-</td>';
           html += '<td style="text-align:center;color:#999;">-</td>';
           html += '<td style="text-align:center;color:#e65100;">未受講</td>';
-          html += '<td style="color:#999;">' + (tc.dueText || '月末') + 'までに受講予定</td>';
+          html += '<td style="color:#999;">' + esc(tc.dueText || '月末') + 'までに受講予定</td>';
         }
         html += '</tr>';
       });
@@ -7011,7 +7530,7 @@
         fyCourses.forEach(function (tc) {
           var rec = findStaffRecord(s, tc.id);
           if (rec) {
-            html += '<td style="color:#1b5e20;font-weight:bold;">受講済 (' + rec.score + '点)<br><span style="font-size:8pt;font-weight:normal;color:#444;">' + rec.completedDate + '</span></td>';
+            html += '<td style="color:#1b5e20;font-weight:bold;">受講済 (' + safeScore(rec.score) + '点)<br><span style="font-size:8pt;font-weight:normal;color:#444;">' + safeDateStr(rec.completedDate) + '</span></td>';
           } else {
             html += '<td style="color:#777;">未受講 / 予定<br><span style="font-size:8pt;">(期限:' + esc(tc.dueText || '月末') + ')</span></td>';
           }
@@ -7038,6 +7557,7 @@
 
     // ─── 委員会議事録アーカイブ描画 ─────────────────────────
     function renderCommitteeList() {
+      if (!_isAdminAuthenticated) return;
       var c = el('committee-minutes-list');
       if (!c) return;
 
@@ -7051,7 +7571,7 @@
           '<div>' +
           '<span style="font-size:11px;font-weight:bold;background:var(--pri);color:#fff;padding:2px 8px;border-radius:8px;">' + esc(cm.category) + '</span>' +
           '<span style="font-weight:bold;margin-left:8px;color:var(--pri-dark);">' + esc(cm.title) + '</span>' +
-          '<div style="font-size:12px;color:var(--sub);margin-top:4px;">開催日: ' + cm.date + ' | 出席者: ' + esc(cm.attendees) + '</div>' +
+          '<div style="font-size:12px;color:var(--sub);margin-top:4px;">開催日: ' + safeDateStr(cm.date) + ' | 出席者: ' + esc(cm.attendees) + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;">' +
           '<button type="button" class="btn-print" style="font-size:12px;padding:6px 12px;" onclick="printCommitteeMinutes(\'' + cm.id + '\')">🖨️ 議事録を印刷</button>' +
@@ -7062,9 +7582,21 @@
     }
 
     async function deleteCommitteeMinutes(id) {
+      if (!_isAdminAuthenticated) { alert('議事録の削除は管理者だけができます。'); return; }
       if (!confirm('この委員会議事録を削除しますか？')) return;
+      var prevDeleteMinutes = _committeeMinutes.slice();
       _committeeMinutes = _committeeMinutes.filter(function (x) { return x.id !== id; });
-      await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      try {
+        await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      } catch (e) {
+        _committeeMinutes = prevDeleteMinutes;
+        renderCommitteeList();
+        renderPublishedCoursesList();
+        renderFyCalendar();
+        return;
+      }
+      try { await deleteTrainingRowFromPorte(id); }
+      catch (e) { alert('議事録は削除しましたが、Porte本体側の削除に失敗しました: ' + ((e && e.message) || e)); }
       renderCommitteeList();
       renderPublishedCoursesList();
       renderFyCalendar();
@@ -7139,8 +7671,9 @@
         var yr = (mNum >= 4) ? targetFy : (targetFy + 1);
         var dateStr = yr + '-' + String(mNum).padStart(2, '0') + '-20';
         var item = {
-          id: 'cm_auto_' + targetFy + '_' + idx + '_' + Date.now(),
+          id: 'cm_auto_' + targetFy + '_' + idx,
           fy: targetFy,
+          month: p.month,
           category: p.category,
           date: dateStr,
           title: p.title,
@@ -7193,16 +7726,29 @@
     }
 
     async function autoFillAnnualCommittees() {
+      if (!_isAdminAuthenticated) { alert('議事録の登録は管理者だけができます。'); return; }
+      var prevAutoMinutes = _committeeMinutes.slice();
       var entries = buildAnnualCommitteePlanPreview(_calFY);
       var added = 0;
+      var addedMinutes = [];
       entries.forEach(function (e) {
-        if (!e.exists && e.item) {
+        if (!e.exists && e.item && !_committeeMinutes.some(function (m) {
+          return getCommitteeFiscalYear(m) === _calFY && getCommitteeMonthLabel(m) === e.item.month && m.category === e.item.category;
+        })) {
           _committeeMinutes.push(e.item);
+          addedMinutes.push(e.item);
           added++;
         }
       });
 
-      await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      try {
+        await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      } catch (e) {
+        _committeeMinutes = prevAutoMinutes;
+        return;
+      }
+      try { if (addedMinutes.length) await syncMinutesToPorte(addedMinutes); }
+      catch (e) { alert('議事録は保存しましたが、Porte本体への同期に一部失敗しました: ' + ((e && e.message) || e)); }
       closeMonthAssignModal();
       renderFyCalendar();
       renderCommitteeList();
@@ -7233,7 +7779,8 @@
         users.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.name) + '</option>'; }).join('');
 
       var isCase = !!(type && type.indexOf('事例検討会') >= 0);
-      var defTitle = isCase ? '令和8年度 事例検討会（ケース会議）' : '令和8年度 第2回 身体拘束廃止・防止委員会';
+      var reiwaNow = '令和' + (getCurrentFiscalYear() - 2018) + '年度';
+      var defTitle = isCase ? (reiwaNow + ' 事例検討会（ケース会議）') : (reiwaNow + ' 第2回 身体拘束廃止・防止委員会');
       var defAgenda = isCase
         ? '1. 対象利用者の最近の状況（体調・作業ペース・対人関係・意欲面）の共有\n2. 強み・得意な作業と、困りごと・つまずきやすい場面の整理\n3. 個別支援計画に基づく環境調整・声かけ・道具や作業工程の工夫の検討'
         : '1. 事業所における身体拘束ゼロの継続確認\n2. 現場におけるスピーチロック（言葉の拘束）のヒヤリハット事例共有\n3. 11月スタッフ研修「スピーチロック防止と代替支援」の実施および受講状況確認';
@@ -7289,7 +7836,7 @@
       if (type && el('cm-category')) {
         el('cm-category').value = type;
         var titleEl = el('cm-title');
-        if (titleEl) titleEl.value = '令和8年度 ' + type;
+        if (titleEl) titleEl.value = '令和' + (getCurrentFiscalYear() - 2018) + '年度 ' + type;
       }
       el('committee-modal-overlay').classList.add('active');
     }
@@ -7304,11 +7851,18 @@
       var stdFields = el('cm-std-fields');
       if (stdFields) stdFields.style.display = isCase ? 'none' : 'flex';
       var titleEl = el('cm-title');
-      if (titleEl) titleEl.value = isCase ? '令和8年度 事例検討会（ケース会議）' : ('令和8年度 ' + cat + '（定例会議）');
-      if (!isCase) generateCommitteeWithAI();
+      // 入力済みの会議名・議題・決定事項を上書きしない。自動作成はボタン操作のときだけ。
+      if (titleEl && (!titleEl.value.trim() || /^令和\d+年度/.test(titleEl.value.trim()))) {
+        titleEl.value = isCase ? ('令和' + (getCurrentFiscalYear() - 2018) + '年度 事例検討会（ケース会議）') : ('令和' + (getCurrentFiscalYear() - 2018) + '年度 ' + cat + '（定例会議）');
+      }
     }
 
     async function generateCommitteeWithAI() {
+      var existingText = ['cm-agenda', 'cm-decisions', 'cm-case-problem', 'cm-case-analysis', 'cm-case-measures', 'cm-case-report']
+        .map(function (id) { return el(id) ? el(id).value.trim() : ''; }).join('');
+      // 定型の初期文だけの場合は確認なし。入力済み内容がある場合は上書き確認する
+      var isOnlyDefault = existingText.indexOf('事業所における身体拘束ゼロの継続確認') >= 0 && existingText.length < 600;
+      if (existingText && !isOnlyDefault && !confirm('入力済みの議題・決定事項などを自動作成の内容で上書きしますか？')) return;
       var cat = el('cm-category') ? el('cm-category').value : '身体拘束廃止・防止委員会';
       var btn = el('btn-ai-committee');
       if (btn) { btn.disabled = true; btn.textContent = '⏳ 作成中...'; }
@@ -7348,7 +7902,7 @@
           '※各フィールドの値（title, problem, analysis, measures, report）は必ず1つの文字列（String）とし、ネストしたオブジェクトや配列にはしないでください。\n' +
           (caseContext ? '\n' + caseContext + '\n' : '') +
           '{\n' +
-          '  "title": "令和8年度 事例検討会（ケース会議）",\n' +
+          '  "title": "令和' + (getCurrentFiscalYear() - 2018) + '年度 事例検討会（ケース会議）",\n' +
           '  "problem": "【課題】...\\n【背景要因】...",\n' +
           '  "analysis": "・強み・特性：...\\n・支援視点：...",\n' +
           '  "measures": "1. 環境調整：...\\n2. 声かけ・支援：...\\n3. 作業工程の工夫：...",\n' +
@@ -7357,13 +7911,15 @@
         : ('あなたは' + getFacilityFullName() + 'の管理者です。\n' +
           '実地指導（運営指導）の監査基準を満たす「' + cat + '」の議事録として、「協議事項・議題（3項目）」と「決定事項・改善策（3項目）」をJSON形式のみで出力してください。\n' +
           '{\n' +
-          '  "title": "令和8年度 第○回 ' + cat + '",\n' +
+          '  "title": "令和' + (getCurrentFiscalYear() - 2018) + '年度 第○回 ' + cat + '",\n' +
           '  "agenda": "1. ...\\n2. ...\\n3. ...",\n' +
           '  "decisions": "・...\\n・...\\n・..."\n' +
           '}');
 
       var res = await callPorteAI(prompt);
       var parsed = res ? extractJsonFromText(res.text) : null;
+      var aiOk = !!(parsed && ((isCaseAi && (parsed.problem || parsed.measures || parsed.report)) || (!isCaseAi && parsed.agenda && parsed.decisions)));
+      if (!aiOk) alert('AIに接続できなかったため定型文を入れました（生成完了ではありません）。内容を確認して編集してください。');
       function _cmFmtVal(v) {
         if (v === null || v === undefined) return '';
         if (typeof v === 'string') return v;
@@ -7424,7 +7980,7 @@
         if (el('cm-decisions')) el('cm-decisions').value = p.decisions;
       }
 
-      if (btn) { btn.disabled = false; btn.textContent = '✨ 議題と決定事項を自動作成'; }
+      if (btn) { btn.disabled = false; btn.textContent = '✨ 自動作成する'; }
     }
 
     function closeCommitteeModal() {
@@ -7432,6 +7988,7 @@
     }
 
     async function saveCommitteeMinutes() {
+      if (!_isAdminAuthenticated) { alert('議事録の登録は管理者だけができます。'); return; }
       var cat = el('cm-category') ? el('cm-category').value : '身体拘束廃止・防止委員会';
       var isCase = (cat.indexOf('事例検討会') >= 0);
       var date = el('cm-date').value || todayStr();
@@ -7463,25 +8020,22 @@
         createdAt: new Date().toISOString()
       };
 
+      cm.fy = getCommitteeFiscalYear(cm);
+      cm.month = getCommitteeMonthLabel(cm);
+      cm.updatedAt = new Date().toISOString();
+      var prevModalMinutes = _committeeMinutes.slice();
       _committeeMinutes.unshift(cm);
-      await saveStorageData('porte_committee_minutes', _committeeMinutes);
-
-      // Porte本体の「研修（委員会・事例検討会）」テーブルにも自動同期
-      var _cmSyncError = null;
       try {
-        if (typeof gas === 'function') {
-          var syncCat = (cat.indexOf('事例検討会') >= 0) ? '事例検討会' : '委員会';
-          await gas('addTraining', {
-            date: date,
-            category: syncCat,
-            type: cat,
-            title: title,
-            location: '事業所内',
-            content: '【議題】\n' + agenda + '\n\n【決定事項】\n' + decisions,
-            required: '必須'
-          });
-        }
-      } catch (e) { _cmSyncError = e; }
+        await saveStorageData('porte_committee_minutes', _committeeMinutes);
+      } catch (e) {
+        _committeeMinutes = prevModalMinutes;
+        return;
+      }
+
+      // Porte本体の「研修」行へ議事録idで同期（保存し直しても増えない）
+      var _cmSyncError = null;
+      try { await syncTrainingRowToPorte(minutesToPortePayload(cm)); }
+      catch (e) { _cmSyncError = e; }
 
       closeCommitteeModal();
       renderFyCalendar();
@@ -7517,7 +8071,7 @@
       html += '<table>';
       html += '<tr><th>事業所名</th><td>' + esc(getFacilityFullName()) + '</td></tr>';
       html += '<tr><th>会議・委員会区分</th><td>' + esc(cm.category || '法定委員会') + '</td></tr>';
-      html += '<tr><th>開催日時</th><td>' + cm.date + '</td></tr>';
+      html += '<tr><th>開催日時</th><td>' + safeDateStr(cm.date) + '</td></tr>';
       html += '<tr><th>出席者</th><td>' + esc(cm.attendees) + '</td></tr>';
       if (isCasePrint && cm.caseData) {
         if (cm.caseData.topic) html += '<tr><th>事例・状況概要</th><td style="white-space:pre-wrap;">' + esc(cm.caseData.topic) + '</td></tr>';
@@ -7543,6 +8097,30 @@
       w.document.write(html);
       w.document.close();
     }
+
+    // 保存系・ログイン系の二重送信防止（連打で二重化させない）
+    submitTrainingCompletion = guardAsync('submitTraining', submitTrainingCompletion);
+    markStaffCompleteByAdmin = guardAsync('manualRecord', markStaffCompleteByAdmin);
+    saveCommitteeMinutesFromWizard = guardAsync('saveMinutesWizard', saveCommitteeMinutesFromWizard);
+    quickAssignCommitteeToMonth = guardAsync('quickMinutes', quickAssignCommitteeToMonth);
+    saveCommitteeMinutes = guardAsync('saveMinutes', saveCommitteeMinutes);
+    deleteCommitteeMinutes = guardAsync('deleteMinutes', deleteCommitteeMinutes);
+    saveCourseFromCreator = guardAsync('saveCourse', saveCourseFromCreator);
+    deleteCourse = guardAsync('deleteCourse', deleteCourse);
+    toggleCurrentCourse = guardAsync('toggleCurrent', toggleCurrentCourse);
+    duplicateCourseToCurrentMonth = guardAsync('duplicateCourse', duplicateCourseToCurrentMonth);
+    moveCourseToMonth = guardAsync('moveCourse', moveCourseToMonth);
+    assignPresetToMonth = guardAsync('assignPreset', assignPresetToMonth);
+    autoFill12MonthPlan = guardAsync('autoFillCourses', autoFill12MonthPlan);
+    autoFillAnnualCommittees = guardAsync('autoFillMinutes', autoFillAnnualCommittees);
+    ensureAllAnnualCourses = guardAsync('ensureCourses', ensureAllAnnualCourses);
+    toggleAutoMonthSync = guardAsync('autoMonth', toggleAutoMonthSync);
+    generateCourseWithAI = guardAsync('genCourse', generateCourseWithAI);
+    generateCommitteeWithAI = guardAsync('genMinutes', generateCommitteeWithAI);
+    suggestThemesWithAI = guardAsync('suggestThemes', suggestThemesWithAI);
+    verifyTrPinInput = guardAsync('pinLogin', verifyTrPinInput);
+    doTrTradLogin = guardAsync('tradLogin', doTrTradLogin);
+    retryTrainingLoad = guardAsync('retryLoad', retryTrainingLoad);
   </script>
 
 </body>
