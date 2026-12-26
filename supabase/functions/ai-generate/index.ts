@@ -100,8 +100,8 @@ class ApiError extends Error {
 }
 
 // gemini-2.5-flash は2026-12-01廃止で新規プロジェクトでは使えないため、現行モデルへ差し替え済み。
-// 既定は精度優先の gemini-3.8-flash。404（モデルが見つからない）のときは
-// この許可リストの次候補へ1回だけ自動フォールバックする（下部ハンドラー参照）。
+// 既定は精度優先の gemini-3.8-flash。404（未提供）・503（混雑）・429（枠超過）の
+// ときは許可リスト内の別モデルへ切り替えて再試行する（下部ハンドラー参照）。
 export const DEFAULT_MODEL = "gemini-3.8-flash";
 export const LIGHT_MODEL = "gemini-3.5-flash-lite";
 export const ALLOWED_MODELS: readonly string[] = [
@@ -109,6 +109,14 @@ export const ALLOWED_MODELS: readonly string[] = [
   "gemini-3.6-flash",
   "gemini-3.5-flash-lite",
 ];
+
+// 混雑（503）・枠超過（429）・未提供（404）時のモデル切り替え順。
+// 混雑と無料枠はモデルごとに別なので、同じモデルで再試行しても落ち続ける。
+// 軽量→3.8→3.6、3.8→3.6→軽量、3.6→3.8→軽量 の順に許可リスト内を回る。
+export function modelFallbackChain(startModel: string): string[] {
+  const order = [startModel, DEFAULT_MODEL, "gemini-3.6-flash", LIGHT_MODEL];
+  return order.filter((m, i) => ALLOWED_MODELS.includes(m) && order.indexOf(m) === i);
+}
 
 interface PurposeConfig {
   // 用途別の既定モデル。画面が model を明示した場合はそちらを優先する。
@@ -680,8 +688,8 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
 
       checkRateLimit(hits, profile.id, deps.now());
 
-      // モデル廃止・未提供（404）で全滅しないよう、許可リストの次候補へ1回だけ
-      // 自動フォールバックする。タイムアウト時は軽量モデル（既に軽量なら同モデル）で
+      // モデル廃止・未提供（404）・混雑（503）・枠超過（429）で全滅しないよう、
+      // 許可リスト内の別モデルへ切り替える。タイムアウト時は軽量モデルで
       // 1回だけ再試行する。合計は GEMINI_TOTAL_BUDGET_MS 内に収め、画面側120秒と
       // Supabaseの応答待ち上限150秒を超えないようにする。
       const cfg = PURPOSE_CONFIG[validated.purpose];
@@ -729,25 +737,57 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       let useSchema = !!(validated.json && cfg.responseJsonSchema);
       let thinkingLevel: ThinkingLevel = cfg.thinkingLevel;
       let result: GeminiCallResult | undefined;
-      // 再試行は最大3回まで: 404→次モデル、400→スキーマなし、
-      // 5xx→スキーマなしで再試行、タイムアウト→軽量モデル。
-      // 19:14の502は表示文言から上流5xx（ai_upstream_error）が本命のため、
-      // スキーマ起因の5xxでも落とさずスキーマなしで拾う。
-      for (let attempt = 0; attempt < 4; attempt++) {
+      // 再試行の組み合わせ（最大6試行・時間予算内）:
+      //   503/5xx・429・404 → 別モデルへ切り替え（混雑・無料枠はモデル別。
+      //     スキーマは付けたまま切り替える。全モデルで落ちたら最後に
+      //     スキーマなしで1回だけ拾う＝スキーマ起因の5xx対策）
+      //   400 → スキーマなしで再試行
+      //   タイムアウト → 軽量モデル＋思考最小で1回だけ再試行
+      let justSwitchedModel = false;
+      const chain = modelFallbackChain(validated.model);
+      const triedModels = new Set<string>([usedModel]);
+      const switchModel = (reason: string): boolean => {
+        const next = chain.find((m) => !triedModels.has(m));
+        if (!next) return false;
+        console.error(
+          "ai-generate: switching model", validated.purpose,
+          usedModel, "->", next, reason,
+        );
+        usedModel = next;
+        justSwitchedModel = true;
+        triedModels.add(next);
+        fallbackUsed = true;
+        // 軽量モデルへ落とすときは思考を抑えて速く返す。
+        // 軽量から上位へ上がるときは元の思考量のまま
+        // （3.8のMINIMALは送信時にLOWへ補正される）。
+        if (next === LIGHT_MODEL &&
+            (thinkingLevel === "MEDIUM" || thinkingLevel === "HIGH")) {
+          thinkingLevel = "LOW";
+        }
+        return true;
+      };
+      for (let attempt = 0; attempt < 6; attempt++) {
         try {
           result = await callOnce(
             usedModel, thinkingLevel,
-            attempt === 0 ? cfg.timeoutMs : cfg.retryTimeoutMs, useSchema,
+            // 503等は数秒で返るため、切り替え先には1回目と同じ上限を与える
+            // （予算の残りで頭打ちになる）。スキーマなし再試行等は短めでよい。
+            attempt === 0 || justSwitchedModel ? cfg.timeoutMs : cfg.retryTimeoutMs,
+            useSchema,
           );
         } catch (e) {
           if (!(e instanceof ApiError) || e.code !== "ai_timeout" ||
               timeoutRetryUsed || remainingMs() < 10_000) throw e;
           timeoutRetryUsed = true;
+          justSwitchedModel = false;
+          if (usedModel !== LIGHT_MODEL) fallbackUsed = true;
           usedModel = LIGHT_MODEL;
+          triedModels.add(LIGHT_MODEL);
           thinkingLevel = "MINIMAL";
           console.error("ai-generate: timeout, retrying with light model", validated.purpose);
           continue;
         }
+        justSwitchedModel = false;
         if (result.status >= 200 && result.status < 300) break;
         console.error(
           "ai-generate: gemini error", validated.purpose, usedModel,
@@ -755,20 +795,26 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
           summarizeGeminiError(result.data) || "(no detail)",
         );
         if (remainingMs() < 10_000) break;
-        if (result.status === 404 && !fallbackUsed && ALLOWED_MODELS.length > 1) {
-          const idx = ALLOWED_MODELS.indexOf(usedModel);
-          usedModel = ALLOWED_MODELS[(idx + 1) % ALLOWED_MODELS.length];
-          fallbackUsed = true;
-          continue;
+        if (result.status === 404 || result.status === 429 ||
+            result.status >= 500) {
+          if (switchModel("http " + result.status)) {
+            if (result.status >= 500 || result.status === 429) {
+              upstreamRetryUsed = true;
+            }
+            continue;
+          }
+          // 全モデルで落ちた: スキーマ起因の可能性を最後に1回だけ外して拾う
+          if (result.status >= 500 && useSchema && !schemaRetryUsed) {
+            useSchema = false;
+            schemaRetryUsed = true;
+            upstreamRetryUsed = true;
+            continue;
+          }
+          break;
         }
         if (result.status === 400 && useSchema && !schemaRetryUsed) {
           useSchema = false;
           schemaRetryUsed = true;
-          continue;
-        }
-        if (result.status >= 500 && !upstreamRetryUsed) {
-          upstreamRetryUsed = true;
-          useSchema = false;
           continue;
         }
         break;
@@ -785,6 +831,7 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
         ...(timeoutRetryUsed ? { timeoutRetryUsed: true } : {}),
         ...(schemaRetryUsed ? { schemaRetryUsed: true } : {}),
         ...(upstreamRetryUsed ? { upstreamRetryUsed: true } : {}),
+        ...(fallbackUsed ? { modelFallbackUsed: true } : {}),
         purpose: validated.purpose,
         ...(parsed.usage ? { usage: parsed.usage } : {}),
       });
