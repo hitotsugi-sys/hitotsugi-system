@@ -750,7 +750,7 @@
         }
 
         .cart-row {
-            display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+            display: flex; align-items: center; gap: 5px;
             background: white; border-radius: 10px;
             padding: 8px 11px; margin-bottom: 5px;
             animation: popIn 0.18s ease;
@@ -761,32 +761,18 @@
         .cart-row-emoji { font-size: 1.3rem; flex-shrink: 0; }
         .cart-row-name  { font-size: 1rem; font-weight: 700; color: var(--brown); flex: 1; min-width: 0; overflow-wrap: anywhere; }
         .cart-row-ctrl  { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-        .cart-row-qty   { font-size: 1.1rem; font-weight: 800; min-width: 40px; text-align: center; }
+        .cart-row-qty   { font-size: 1rem; font-weight: 800; min-width: 34px; text-align: center; }
         .cart-row-sub   { font-size: 1rem; font-weight: 800; color: var(--coral); min-width: 52px; text-align: right; flex-shrink: 0; }
         .qty-btn {
             background: var(--light); border: 1.5px solid #e0d8cc;
-            border-radius: 8px; width: 42px; height: 42px;
-            font-size: 1.25rem; font-weight: 800; cursor: pointer;
+            border-radius: 8px; width: 30px; height: 30px;
+            font-size: 1.05rem; font-weight: 800; cursor: pointer;
             touch-action: manipulation;
             font-family: 'M PLUS Rounded 1c', sans-serif;
             display: flex; align-items: center; justify-content: center;
             color: var(--brown);
         }
         .qty-btn:active { background: #e0d8cc; }
-        /* 個数をまとめて増減する大きなボタン（通常商品の行だけ） */
-        .cart-row-bulk {
-            flex-basis: 100%;
-            display: flex; gap: 6px; margin-top: 4px;
-        }
-        .qty-bulk-btn {
-            flex: 1; width: auto; min-height: 50px; height: 50px;
-            border-radius: 10px; font-size: 1.1rem;
-        }
-        .qty-bulk-btn.qty-bulk-add {
-            background: var(--sage); border-color: var(--sage); color: #fff;
-        }
-        .qty-bulk-btn.qty-bulk-add:active { background: var(--coral); border-color: var(--coral); }
-
         @keyframes popIn {
             from { transform: scale(0.7); opacity: 0; }
             to   { transform: scale(1);   opacity: 1; }
@@ -877,6 +863,62 @@
         .action-btn:active { transform: scale(0.96); }
         .btn-checkout { background: var(--sage); }
         .btn-clear    { background: var(--coral); }
+
+        /* 個数入力モーダル（商品ボタンを押したとき） */
+        .qty-modal {
+            background: var(--white); border-radius: 24px;
+            width: 92vw; max-width: 460px; padding: 20px;
+            animation: modalIn 0.25s cubic-bezier(0.34,1.56,0.64,1);
+            max-height: 92vh; overflow-y: auto;
+        }
+        .qty-modal-item {
+            text-align: center; font-size: 1.35rem; font-weight: 800;
+            color: var(--brown); line-height: 1.35;
+        }
+        .qty-modal-price {
+            text-align: center; font-size: 1.05rem; font-weight: 700;
+            color: #8a8070; margin-top: 2px;
+        }
+        .qty-modal-display {
+            background: var(--light); border: 2px solid #f0ebe4; border-radius: 16px;
+            text-align: center; padding: 8px 12px; margin: 14px 0 10px;
+        }
+        .qty-modal-num {
+            font-size: 3.4rem; font-weight: 800; color: var(--coral); line-height: 1.1;
+        }
+        .qty-modal-sub { font-size: 1.05rem; font-weight: 800; color: var(--brown); }
+        .qty-shortcuts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+        .qty-shortcut-btn {
+            min-height: 56px; border: 2px solid var(--mustard); border-radius: 14px;
+            background: #fdf6e3; color: #8a6d3b;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 1.2rem; font-weight: 800; cursor: pointer;
+            touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+        }
+        .qty-shortcut-btn:active { background: #f5deb3; transform: scale(0.96); }
+        .qty-tenkey { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .qty-tenkey-btn {
+            min-height: 64px; border: none; border-radius: 14px;
+            background: var(--light); color: var(--brown);
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 1.8rem; font-weight: 800; cursor: pointer;
+            touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+            box-shadow: 0 2px 6px rgba(61,64,54,0.06);
+        }
+        .qty-tenkey-btn:active { background: #e0d8cc; transform: scale(0.95); }
+        .qty-tenkey-btn.del { background: #fce8e2; color: var(--coral); }
+        .qty-modal-btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin-top: 14px; }
+        .qty-cancel-btn, .qty-confirm-btn {
+            min-height: 68px; border: none; border-radius: 16px;
+            font-family: 'M PLUS Rounded 1c', sans-serif;
+            font-size: 1.25rem; font-weight: 800; cursor: pointer;
+            touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+        }
+        .qty-cancel-btn { background: var(--light); color: #8a8070; }
+        .qty-cancel-btn:active { background: #e0d8cc; }
+        .qty-confirm-btn { background: var(--sage); color: #fff; }
+        .qty-confirm-btn:active { transform: scale(0.97); }
+        .qty-confirm-btn:disabled { background: #ccc; cursor: not-allowed; }
 
         /* ═══════════════════════════
            お会計モーダル
@@ -1296,6 +1338,42 @@
         </div>
     </div>
 
+</div>
+
+<!-- 個数入力モーダル（商品ボタンを押したとき） -->
+<div class="modal-overlay" id="qty-modal" style="z-index: 160;">
+    <div class="qty-modal" role="dialog" aria-modal="true" aria-labelledby="qty-modal-item">
+        <div class="qty-modal-item" id="qty-modal-item"></div>
+        <div class="qty-modal-price" id="qty-modal-price"></div>
+        <div class="qty-modal-display">
+            <div class="qty-modal-num"><span id="qty-modal-num">1</span><span style="font-size:1.4rem;">個</span></div>
+            <div class="qty-modal-sub" id="qty-modal-sub"></div>
+        </div>
+        <div class="qty-shortcuts">
+            <button type="button" class="qty-shortcut-btn" onclick="qtyModalSet(1)">1個</button>
+            <button type="button" class="qty-shortcut-btn" onclick="qtyModalSet(5)">5個</button>
+            <button type="button" class="qty-shortcut-btn" onclick="qtyModalSet(10)">10個</button>
+            <button type="button" class="qty-shortcut-btn" onclick="qtyModalSet(20)">20個</button>
+        </div>
+        <div class="qty-tenkey">
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('7')">7</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('8')">8</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('9')">9</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('4')">4</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('5')">5</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('6')">6</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('1')">1</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('2')">2</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('3')">3</button>
+            <button type="button" class="qty-tenkey-btn del" onclick="qtyModalClear()">C</button>
+            <button type="button" class="qty-tenkey-btn" onclick="qtyModalKey('0')">0</button>
+            <button type="button" class="qty-tenkey-btn del" onclick="qtyModalDel()">⌫</button>
+        </div>
+        <div class="qty-modal-btns">
+            <button type="button" class="qty-cancel-btn" onclick="closeQtyModal()">やめる</button>
+            <button type="button" class="qty-confirm-btn" id="qty-confirm-btn" onclick="confirmQtyModal()">カートに入れる</button>
+        </div>
+    </div>
 </div>
 
 <!-- お会計モーダル（テンキー版） -->
@@ -2457,7 +2535,7 @@ function renderGrid() {
             el.style.color = fgColors[ci];
         }
 
-        bindFastTap(el, () => add(btn.price, btn.name, btn.emoji, btn.category));
+        bindFastTap(el, () => openQtyModal(btn.price, btn.name, btn.emoji, btn.category));
 
         let innerHtml = '';
         if (btnStyleMode === 'price_only') {
@@ -2512,6 +2590,81 @@ function addDiscount(amount) {
     cart.push({ price: -amount, label: `-${amount}円割引`, emoji: '🎟', isDiscount: true });
     updateDisplay();
 }
+
+// ═══ 個数入力モーダル（商品ボタン） ═══════════════
+// 商品ボタンを押すと個数を聞く。最初は1個なので、
+// そのまま「カートに入れる」を押せば今まで通り1個入る。
+// 当たり券モードのときはモーダルを出さず、無料1個のまま。
+let qtyModalItem = null;
+let qtyModalStr = '1';
+let qtyModalFresh = true; // 開いた直後は数字キーで置き換える
+
+function openQtyModal(price, name, emoji, category) {
+    if (atariMode) { add(price, name, emoji, category); return; }
+    qtyModalItem = { price: price, name: name, emoji: emoji, category: category };
+    qtyModalStr = '1';
+    qtyModalFresh = true;
+    document.getElementById('qty-modal-item').textContent = (emoji ? emoji + ' ' : '') + name;
+    document.getElementById('qty-modal-price').textContent = '1個 ' + Number(price).toLocaleString() + '円';
+    updateQtyModalDisplay();
+    document.getElementById('qty-modal').classList.add('show');
+}
+function closeQtyModal() {
+    qtyModalItem = null;
+    document.getElementById('qty-modal').classList.remove('show');
+}
+function qtyModalValue() {
+    const n = parseInt(qtyModalStr, 10);
+    return isNaN(n) ? 0 : n;
+}
+function updateQtyModalDisplay() {
+    const n = qtyModalValue();
+    document.getElementById('qty-modal-num').textContent = n.toLocaleString();
+    const price = qtyModalItem ? qtyModalItem.price : 0;
+    document.getElementById('qty-modal-sub').textContent =
+        n > 0 ? '合計 ' + (price * n).toLocaleString() + '円' : '個数を入れてください';
+    document.getElementById('qty-confirm-btn').disabled = (n < 1 || n > 999);
+}
+function qtyModalKey(d) {
+    if (qtyModalFresh || qtyModalStr === '0' || qtyModalStr === '') {
+        qtyModalStr = d;
+    } else if (qtyModalStr.length < 3) {
+        qtyModalStr += d;
+    }
+    if (qtyModalValue() > 999) qtyModalStr = '999';
+    qtyModalFresh = false;
+    updateQtyModalDisplay();
+}
+function qtyModalSet(n) {
+    qtyModalStr = String(Math.min(999, Math.max(0, n)));
+    qtyModalFresh = false;
+    updateQtyModalDisplay();
+}
+function qtyModalClear() { qtyModalStr = ''; qtyModalFresh = false; updateQtyModalDisplay(); }
+function qtyModalDel() {
+    qtyModalStr = qtyModalStr.slice(0, -1);
+    qtyModalFresh = false;
+    updateQtyModalDisplay();
+}
+function confirmQtyModal() {
+    if (!qtyModalItem) return;
+    const n = qtyModalValue();
+    if (n < 1 || n > 999) return;
+    const item = qtyModalItem;
+    closeQtyModal();
+    for (let i = 0; i < n; i++) add(item.price, item.name, item.emoji, item.category);
+}
+// モーダルの外側を押したらやめる／キーボードでも操作できる
+document.getElementById('qty-modal').addEventListener('click', function(e) {
+    if (e.target === this) closeQtyModal();
+});
+document.addEventListener('keydown', function(e) {
+    if (!qtyModalItem) return;
+    if (e.key >= '0' && e.key <= '9') qtyModalKey(e.key);
+    else if (e.key === 'Backspace') qtyModalDel();
+    else if (e.key === 'Enter') confirmQtyModal();
+    else if (e.key === 'Escape') closeQtyModal();
+});
 
 // ═══ トースト通知 ══════════════════════════════════
 function showRegiToast(msg) {
@@ -2646,22 +2799,6 @@ function updateDisplay(keepScroll) {
                 ctrl.appendChild(decBtn);
                 ctrl.appendChild(qtySpan);
                 ctrl.appendChild(incBtn);
-                // 通常商品だけ、個数をまとめて増減できる大きなボタンを付ける
-                // （割引・当たり無料は誤操作防止のため付けない）
-                if (!entry.isDiscount && !entry.isFree && entry.price > 0) {
-                    const bulk = document.createElement('div');
-                    bulk.className = 'cart-row-bulk';
-                    [-10, -5, 5, 10].forEach(function(delta) {
-                        const b = document.createElement('button');
-                        b.type = 'button';
-                        b.className = 'qty-btn qty-bulk-btn' + (delta > 0 ? ' qty-bulk-add' : '');
-                        b.textContent = (delta > 0 ? '＋' : '－') + Math.abs(delta);
-                        b.setAttribute('aria-label', entry.label + 'を' + Math.abs(delta) + '個' + (delta > 0 ? '増やす' : '減らす'));
-                        bindFastTap(b, () => changeGroupQty(gIdx, delta));
-                        bulk.appendChild(b);
-                    });
-                    row.appendChild(bulk);
-                }
                 wrap.appendChild(row);
             }
         });
