@@ -2530,7 +2530,7 @@
         }
         return fail('AIエラー', serverMsg || ('AI生成でエラーが発生しました（HTTP ' + res.status + '）'), res.status, serverCode);
       }
-      var model = data.model || 'gemini-2.5-flash';
+      var model = data.model || 'gemini-3.8-flash';
       return { text: data.text, provider: 'Gemini (' + model + ')', model: model, purpose: data.purpose || purpose };
     }
 

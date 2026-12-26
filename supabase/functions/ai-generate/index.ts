@@ -94,11 +94,14 @@ class ApiError extends Error {
   }
 }
 
-export const DEFAULT_MODEL = "gemini-2.5-flash";
+// gemini-2.5-flash は2026-12-01廃止で新規プロジェクトでは使えないため、現行モデルへ差し替え済み。
+// 既定は精度優先の gemini-3.8-flash。404（モデルが見つからない）のときは
+// この許可リストの次候補へ1回だけ自動フォールバックする（下部ハンドラー参照）。
+export const DEFAULT_MODEL = "gemini-3.8-flash";
 export const ALLOWED_MODELS: readonly string[] = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-pro",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
 ];
 
 interface PurposeConfig {
@@ -550,30 +553,46 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
 
       checkRateLimit(hits, profile.id, deps.now());
 
-      let result: GeminiCallResult;
-      try {
-        result = await deps.callGemini({ apiKey, ...validated });
-      } catch (e) {
-        const name = (e as Error)?.name || "";
-        if (name === "AbortError" || name === "TimeoutError") {
+      // モデル廃止・未提供（404）で全滅しないよう、許可リストの次候補へ1回だけ
+      // 自動フォールバックする。それ以外のエラー（認証・上限等）は再試行しない。
+      const callOnce = async (model: string): Promise<GeminiCallResult> => {
+        try {
+          return await deps.callGemini({ apiKey, ...validated, model });
+        } catch (e) {
+          const name = (e as Error)?.name || "";
+          if (name === "AbortError" || name === "TimeoutError") {
+            throw new ApiError(
+              504,
+              "ai_timeout",
+              "AIの応答が時間内に返りませんでした。時間をおいて再度お試しください。",
+            );
+          }
+          console.error("ai-generate: gemini call failed", name || "Error");
           throw new ApiError(
-            504,
-            "ai_timeout",
-            "AIの応答が時間内に返りませんでした。時間をおいて再度お試しください。",
+            502,
+            "ai_network_error",
+            "AIへ接続できませんでした。時間をおいて再度お試しください。",
           );
         }
-        console.error("ai-generate: gemini call failed", name || "Error");
-        throw new ApiError(
-          502,
-          "ai_network_error",
-          "AIへ接続できませんでした。時間をおいて再度お試しください。",
-        );
+      };
+
+      let usedModel = validated.model;
+      let result = await callOnce(usedModel);
+      let fallbackUsed = false;
+      if (result.status === 404 && ALLOWED_MODELS.length > 1) {
+        const idx = ALLOWED_MODELS.indexOf(usedModel);
+        const nextModel = ALLOWED_MODELS[(idx + 1) % ALLOWED_MODELS.length];
+        console.error("ai-generate: model unavailable, falling back", usedModel, "->", nextModel);
+        usedModel = nextModel;
+        fallbackUsed = true;
+        result = await callOnce(usedModel);
       }
 
       const parsed = parseGeminiResult(result);
       return jsonResponse(200, {
         text: parsed.text,
-        model: validated.model,
+        model: usedModel,
+        ...(fallbackUsed ? { requestedModel: validated.model, fallbackUsed: true } : {}),
         purpose: validated.purpose,
         ...(parsed.usage ? { usage: parsed.usage } : {}),
       });
@@ -743,6 +762,21 @@ async function fetchCallerUser(jwt: string): Promise<{ id: string } | null> {
   return null;
 }
 
+// Gemini 3.5 Flash-Lite / 3.6 Flash 以降は temperature / topP / topK が
+// 無視され、将来のモデルではエラーになる公式仕様のため、サンプリング
+// パラメータは送らない（画面・用途別の温度指定は互換のため受け取るだけ）。
+// maxOutputTokens と responseMimeType（JSONモード）は現行モデルでも有効。
+export function buildGenerationConfig(args: {
+  maxOutputTokens: number;
+  json: boolean;
+}): Record<string, unknown> {
+  const generationConfig: Record<string, unknown> = {
+    maxOutputTokens: args.maxOutputTokens,
+  };
+  if (args.json) generationConfig.responseMimeType = "application/json";
+  return generationConfig;
+}
+
 function createSupabaseDeps(): Deps {
   return {
     getCallerUser: (jwt: string) => fetchCallerUser(jwt),
@@ -755,11 +789,7 @@ function createSupabaseDeps(): Deps {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
       try {
-        const generationConfig: Record<string, unknown> = {
-          temperature: args.temperature,
-          maxOutputTokens: args.maxOutputTokens,
-        };
-        if (args.json) generationConfig.responseMimeType = "application/json";
+        const generationConfig = buildGenerationConfig(args);
         const res = await fetch(
           "https://generativelanguage.googleapis.com/v1beta/models/" +
             encodeURIComponent(args.model) + ":generateContent",
