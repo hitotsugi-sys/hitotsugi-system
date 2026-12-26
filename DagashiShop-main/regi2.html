@@ -372,7 +372,18 @@
       e.preventDefault();
     }, { passive: false });
 
-    var sb = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+    var sb = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || null;
+    function escHtml(v) {
+      return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    var displayId = (function() {
+      var q = new URLSearchParams(location.search).get('display');
+      var id = parseInt(q || localStorage.getItem('scanner_display_id') || '1', 10);
+      if (!id || id < 1) id = 1;
+      try { localStorage.setItem('scanner_display_id', String(id)); } catch (e) {}
+      return id;
+    })();
 
     // デバッグログ（無効化。問題発生時にコメントアウトを外して調査）
     var dbgEl = document.createElement('div');
@@ -411,12 +422,12 @@
           wrap.innerHTML = cart.map(function (it) {
             if (it.isDivider) {
               return '<div class="divider-row">'
-                + '<div class="dname">👤 ' + it.name + ' (' + (it.count || 0) + '点)</div>'
+                + '<div class="dname">👤 ' + escHtml(it.name) + ' (' + (it.count || 0) + '点)</div>'
                 + '<div class="dsub">¥' + (it.subtotal || 0).toLocaleString() + '</div>'
                 + '</div>';
             }
             return '<div class="item-row">'
-              + '<div class="iname">' + it.name + (it.qty > 1 ? ' ×' + it.qty : '') + '</div>'
+              + '<div class="iname">' + escHtml(it.name) + (it.qty > 1 ? ' ×' + it.qty : '') + '</div>'
               + '<div class="iprice">¥' + ((it.price || 0) * (it.qty || 0)).toLocaleString() + '</div>'
               + '</div>';
           }).join('');
@@ -424,10 +435,10 @@
         }
         dlog('[6] リスト更新完了');
 
-        var total = cart.reduce(function (s, it) { return s + (it.isDivider ? 0 : (it.price || 0) * (it.qty || 0)); }, 0);
+        var total = Math.max(0, cart.reduce(function (s, it) { return s + (it.isDivider ? 0 : (it.price || 0) * (it.qty || 0)); }, 0));
         dlog('[7] total計算=' + total);
         document.getElementById('total-val').textContent = total.toLocaleString();
-        var points = state.points || 0;
+        var points = Math.min(Math.max(0, state.points || 0), total);
         var pointsRow = document.getElementById('points-row');
         if (points > 0) {
           document.getElementById('points-val').textContent = points.toLocaleString();
@@ -444,8 +455,18 @@
     }
 
     function fetchState() {
-      sb.from('display_state').select('*').eq('id', 1).single().then(function (res) {
-        if (res.error) { dlog('fetchState ERROR: ' + JSON.stringify(res.error)); return; }
+      if (!sb) {
+        document.getElementById('list-wrap').innerHTML =
+          '<div class="empty-msg">ログイン情報が取得できません。再度ログインしてください</div>';
+        return;
+      }
+      sb.from('display_state').select('*').eq('id', displayId).single().then(function (res) {
+        if (res.error) {
+          dlog('fetchState ERROR: ' + JSON.stringify(res.error));
+          document.getElementById('list-wrap').innerHTML =
+            '<div class="empty-msg">表示データを取得できません（id=' + displayId + '）</div>';
+          return;
+        }
         if (res.data) renderState(res.data);
         else dlog('fetchState: no data');
       });
@@ -453,8 +474,9 @@
 
     function initListener() {
       fetchState();
+      if (!sb) return;
       sb.channel('display_state_channel')
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'display_state', filter: 'id=eq.1' }, function (payload) {
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'display_state', filter: 'id=eq.' + displayId }, function (payload) {
           dlog('Realtime UPDATE受信');
           renderState(payload.new);
         })

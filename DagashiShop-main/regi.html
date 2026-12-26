@@ -1677,6 +1677,32 @@
 </div>
 
 <script>
+
+// ── 共通（エスケープ・権限・会計ID） ──
+function escHtml(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function jsStr(v) {
+    return String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;').replace(/</g, '\\x3c').replace(/\n/g, '\\n').replace(/\r/g, '');
+}
+function regiRole() {
+    return (window.HitotsugiAuth && HitotsugiAuth.profile && HitotsugiAuth.profile.role) || null;
+}
+function requireStaffRegi(action) {
+    var r = regiRole();
+    if (r === 'staff' || r === 'admin') return true;
+    showRegiToast('権限がないため' + action + 'はできません（職員のみ）');
+    return false;
+}
+function newClientOrderId() {
+    if (typeof sbNewClientOrderId === 'function') return sbNewClientOrderId();
+    try { if (window.crypto && crypto.randomUUID) return crypto.randomUUID(); } catch (e) {}
+    return 'c' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+function isFreeCartItem(i) { return !!(i && i.isFree); }
+
 // ═══ メニューに戻る ══════════════════════════════
 function goMenu() {
     location.href = '../index.html';
@@ -1720,47 +1746,68 @@ let salesLog = [];
 try { salesLog = JSON.parse(localStorage.getItem('salesLog') || '[]'); if (!Array.isArray(salesLog)) salesLog = []; }
 catch (e) { salesLog = []; }
 let g_todaySalesData = null;
-let g_localAddedTotal = 0; // GAS取得後にローカルで追加した売上
-
+let g_localAddedTotal = 0;
+function pruneSalesLog() {
+    // 端末内ログは直近90日・最大2000件（容量超過で会計を止めない）
+    var cutoff = Date.now() - 90 * 24 * 60 * 60 * 1000;
+    salesLog = salesLog.filter(function(s) {
+        var t = s.ts ? Date.parse(s.ts) : NaN;
+        return isNaN(t) || t >= cutoff;
+    }).slice(-2000);
+}
+pruneSalesLog();
+function localTodayTotal() {
+    var todayIso = getTodayJSTDate();
+    var todayLegacy = new Date().toLocaleDateString('ja-JP');
+    return salesLog.filter(function(s){ return s.dateIso === todayIso || (!s.dateIso && s.date === todayLegacy); })
+        .reduce(function(sum, s){ return sum + (Number(s.total) || 0); }, 0);
+}
 function updateSalesBadge() {
-    // 初回・定期的にSupabaseから最新データを取得
     GAS.getTodaySalesData().then(function(data) {
-                if (data) {
-                    g_todaySalesData = data;
-                    g_localAddedTotal = 0;
-                    var displayTotal = data.total;
-                    document.getElementById('sales-badge').textContent = '本日 ' + displayTotal.toLocaleString() + '円';
-                }
-            }).catch(function(){});
-
-    // ローカルでも即座に表示（GAS未接続時やGAS応答前のフォールバック）
-    var today = new Date().toLocaleDateString('ja-JP');
-    var todaySales = salesLog.filter(function(s){ return s.date === today; });
-    var localTotal = todaySales.reduce(function(sum, s){ return sum + s.total; }, 0);
+        if (data) {
+            g_todaySalesData = data;
+            g_localAddedTotal = 0;
+            document.getElementById('sales-badge').textContent = '本日 ' + data.total.toLocaleString() + '円';
+        }
+    }).catch(function() {
+        if (!g_todaySalesData) {
+            document.getElementById('sales-badge').textContent =
+                '本日 ' + localTodayTotal().toLocaleString() + '円（端末内）';
+        }
+    });
     if (!g_todaySalesData) {
-        document.getElementById('sales-badge').textContent = '本日 ' + localTotal.toLocaleString() + '円';
+        document.getElementById('sales-badge').textContent =
+            '本日 ' + localTodayTotal().toLocaleString() + '円（端末内）';
     }
 }
-
 function updateBadgeAfterSale(saleTotal) {
-    // 売上確定後：GASデータ + ローカル追加分で即座に表示
     g_localAddedTotal += saleTotal;
     if (g_todaySalesData) {
-        var displayTotal = g_todaySalesData.total + g_localAddedTotal;
-        document.getElementById('sales-badge').textContent = '本日 ' + displayTotal.toLocaleString() + '円';
+        document.getElementById('sales-badge').textContent =
+            '本日 ' + (g_todaySalesData.total + g_localAddedTotal).toLocaleString() + '円';
     } else {
-        var today = new Date().toLocaleDateString('ja-JP');
-        var todaySales = salesLog.filter(function(s){ return s.date === today; });
-        var localTotal = todaySales.reduce(function(sum, s){ return sum + s.total; }, 0);
-        document.getElementById('sales-badge').textContent = '本日 ' + localTotal.toLocaleString() + '円';
+        document.getElementById('sales-badge').textContent =
+            '本日 ' + localTodayTotal().toLocaleString() + '円（端末内）';
     }
 }
-
 function recordSale(total) {
-    var today = new Date().toLocaleDateString('ja-JP');
-    var time  = new Date().toLocaleTimeString('ja-JP', {hour:'2-digit', minute:'2-digit'});
-    salesLog.push({ date: today, time: time, total: total, items: cart.filter(i => !i.isBreak) });
-    localStorage.setItem('salesLog', JSON.stringify(salesLog));
+    var now = new Date();
+    salesLog.push({
+        date: now.toLocaleDateString('ja-JP'),
+        dateIso: getTodayJSTDate(),
+        ts: now.toISOString(),
+        time: now.toLocaleTimeString('ja-JP', {hour:'2-digit', minute:'2-digit'}),
+        total: total,
+        items: cart.filter(i => !i.isBreak)
+    });
+    pruneSalesLog();
+    try {
+        localStorage.setItem('salesLog', JSON.stringify(salesLog));
+    } catch (e) {
+        // 容量超過時は古い分を落として再試行（会計自体は止めない）
+        salesLog = salesLog.slice(-200);
+        try { localStorage.setItem('salesLog', JSON.stringify(salesLog)); } catch (e2) {}
+    }
     updateBadgeAfterSale(total);
 }
 
@@ -1812,7 +1859,7 @@ function renderSalesModalFromGas(data) {
         } else {
             breakdown.innerHTML = data.items.map(function(d) {
                 return '<div class="sales-item-row">' +
-                    '<span class="sales-item-name">' + d.name + '</span>' +
+                    '<span class="sales-item-name">' + escHtml(d.name) + '</span>' +
                     '<span style="color:#888;font-size:0.8rem;">×' + d.qty + '</span>' +
                     '<span class="sales-item-amt">' + (d.subtotal || 0).toLocaleString() + '円</span>' +
                 '</div>';
@@ -1822,19 +1869,20 @@ function renderSalesModalFromGas(data) {
 }
 
 function renderSalesModalLocal() {
-    var today = new Date().toLocaleDateString('ja-JP');
-    var todaySales = salesLog.filter(function(s){ return s.date === today; });
+    var todayIso = getTodayJSTDate();
+    var todayLegacy = new Date().toLocaleDateString('ja-JP');
+    var todaySales = salesLog.filter(function(s){ return s.dateIso === todayIso || (!s.dateIso && s.date === todayLegacy); });
     var total = todaySales.reduce(function(sum, s){ return sum + s.total; }, 0);
 
     var totalEl = document.getElementById('sales-total-big');
     if (totalEl) totalEl.textContent = total.toLocaleString() + '円';
     var countEl = document.getElementById('sales-count');
-    if (countEl) countEl.textContent = todaySales.length + '件のお会計';
+    if (countEl) countEl.textContent = todaySales.length + '件のお会計（端末内の記録・取得失敗のため）';
 
     var itemMap = {};
     todaySales.forEach(function(s) {
         s.items.forEach(function(item) {
-            if (item.isDiscount || item.isBreak) return;
+            if (item.isDiscount || item.isBreak || item.isFree) return;
             var key = item.label;
             if (!itemMap[key]) itemMap[key] = { qty: 0, subtotal: 0 };
             itemMap[key].qty     += item.qty || 1;
@@ -1850,7 +1898,7 @@ function renderSalesModalLocal() {
         } else {
             breakdown.innerHTML = entries.map(function(e) {
                 return '<div class="sales-item-row">' +
-                    '<span class="sales-item-name">' + e[0] + '</span>' +
+                    '<span class="sales-item-name">' + escHtml(e[0]) + '</span>' +
                     '<span style="color:#888;font-size:0.8rem;">×' + e[1].qty + '</span>' +
                     '<span class="sales-item-amt">' + e[1].subtotal.toLocaleString() + '円</span>' +
                 '</div>';
@@ -1939,41 +1987,36 @@ function loadPurchaseHistoryForDate() {
 function processAndRenderPurchaseHistory(rows) {
     var map = {};
     var orderSequence = [];
-
     rows.forEach(function(r) {
-        // r = [order_code, ts, label, price, qty, subtotal, deposit, change, status, id]
         var code = r[0] || '不明';
         if (!map[code]) {
             map[code] = {
-                orderCode: code,
-                ts: r[1] || '',
-                deposit: r[6],
-                change: r[7],
-                status: r[8] || '有効',
-                items: [],
-                totalSales: 0,
-                totalQty: 0
+                orderCode: code, ts: r[1] || '', deposit: r[6], change: r[7],
+                status: '有効', items: [], totalSales: 0, totalQty: 0, hasValid: false
             };
             orderSequence.push(code);
         }
         var subtotal = Number(r[5]) || 0;
-        var qty = Number(r[4]) || 1;
+        var qty = Number(r[4]) || 0;
         var label = r[2] || '';
+        var isVoid = String(r[8] == null ? '' : r[8]).trim() === '無効';
+        var isFree = (Number(r[3]) || 0) === 0 && subtotal === 0 &&
+            (label.indexOf('無料') === 0 || label.indexOf('（当たり）') >= 0);
         map[code].items.push({
-            id: r[9],
-            label: label,
-            price: Number(r[3]) || 0,
-            qty: qty,
-            subtotal: subtotal
+            id: r[9], label: label, price: Number(r[3]) || 0,
+            qty: qty, subtotal: subtotal, isVoid: isVoid, isFree: isFree
         });
-        if (map[code].status === '有効') {
-            if (!label.includes('無料') && !label.includes('当')) {
-                map[code].totalSales += subtotal;
+        if (!isVoid) {
+            map[code].hasValid = true;
+            if (!isFree) map[code].totalSales += subtotal;
+            if (!(subtotal < 0 || label.indexOf('割引') >= 0 || label.indexOf('ポイント') >= 0)) {
+                map[code].totalQty += qty;
             }
-            map[code].totalQty += qty;
         }
     });
-
+    orderSequence.forEach(function(code) {
+        if (!map[code].hasValid) map[code].status = '無効';
+    });
     orderSequence.reverse();
     g_phAllOrders = orderSequence.map(function(code){ return map[code]; });
     filterPurchaseHistory();
@@ -2022,12 +2065,12 @@ function renderPurchaseHistoryCards(orders) {
 
         var itemsHtml = o.items.map(function(it) {
             var isDisc = it.label.includes('割引') || it.label.includes('ポイント') || it.subtotal < 0;
-            var isFree = it.label.includes('無料') || it.label.includes('当');
+            var isFree = !!it.isFree;
             var badgeClass = isDisc ? 'background:#fef3c7;color:#d97706;' : isFree ? 'background:#dcfce7;color:#15803d;' : 'background:#f1f5f9;color:#475569;';
             return '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;border-bottom:1px dashed #eee;font-size:0.83rem;">' +
                 '<span style="font-weight:700;color:var(--brown);">' +
                     '<span style="display:inline-block;font-size:0.65rem;font-weight:800;padding:1px 5px;border-radius:4px;margin-right:5px;' + badgeClass + '">' + (isDisc?'割引':isFree?'無料':'通常') + '</span>' +
-                    it.label +
+                    escHtml(it.label) + (it.isVoid ? '（無効）' : '') +
                 '</span>' +
                 '<span style="font-weight:800;color:#666;">×' + it.qty + '　<span style="color:var(--brown);min-width:55px;text-align:right;display:inline-block;">¥' + it.subtotal.toLocaleString() + '</span></span>' +
             '</div>';
@@ -2039,9 +2082,11 @@ function renderPurchaseHistoryCards(orders) {
 
         var voidBtnHtml = isVoid
             ? '<span style="font-size:0.75rem;font-weight:800;color:#ef4444;background:#fee2e2;padding:3px 8px;border-radius:6px;">🚫 無効化済み</span>'
-            : '';
+            : (regiRole() === 'admin'
+                ? '<button data-void-code="' + escHtml(o.orderCode) + '" data-void-amount="' + o.totalSales + '" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;border-radius:8px;padding:4px 10px;font-size:0.75rem;font-weight:800;cursor:pointer;font-family:inherit;">🚫 会計を取り消す</button>'
+                : '');
 
-        var printBtnHtml = '<button onclick="printHistoryReceipt(\'' + o.orderCode + '\')" style="background:#e0f2fe;color:#0284c7;border:1px solid #7dd3fc;border-radius:8px;padding:4px 10px;font-size:0.75rem;font-weight:800;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:4px;">🖨 レシート発行</button>';
+        var printBtnHtml = '<button data-print-code="' + escHtml(o.orderCode) + '" style="background:#e0f2fe;color:#0284c7;border:1px solid #7dd3fc;border-radius:8px;padding:4px 10px;font-size:0.75rem;font-weight:800;cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:4px;">🖨 レシート発行</button>';
 
         return '<div class="ph-order-card" style="background:white;border-radius:14px;border:2px solid ' + (isVoid ? '#e2e8f0' : '#e0d8cc') + ';padding:10px 12px;opacity:' + (isVoid ? '0.6' : '1') + ';">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:6px;border-bottom:1.5px solid #f0ebe4;">' +
@@ -2064,6 +2109,14 @@ function renderPurchaseHistoryCards(orders) {
             '</div>' +
         '</div>';
     }).join('');
+    container.querySelectorAll('[data-print-code]').forEach(function(btn) {
+        btn.addEventListener('click', function() { printHistoryReceipt(btn.getAttribute('data-print-code')); });
+    });
+    container.querySelectorAll('[data-void-code]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+            voidOrderCode(btn.getAttribute('data-void-code'), Number(btn.getAttribute('data-void-amount')) || 0);
+        });
+    });
 }
 
 function printHistoryReceipt(orderCode) {
@@ -2078,7 +2131,7 @@ function printHistoryReceipt(orderCode) {
         var label = item.label || '商品';
         var qty = item.qty || 1;
         var subtotal = item.subtotal !== undefined ? item.subtotal : (item.price * qty);
-        return '<tr><td>' + label + '</td><td style="text-align:center;">' + qty + '</td><td style="text-align:right;">¥' + subtotal.toLocaleString() + '</td></tr>';
+        return '<tr><td>' + escHtml(label) + '</td><td style="text-align:center;">' + qty + '</td><td style="text-align:right;">¥' + subtotal.toLocaleString() + '</td></tr>';
     }).join('');
 
     var total = order.totalSales || 0;
@@ -2117,31 +2170,33 @@ function printHistoryReceipt(orderCode) {
 }
 
 function renderPurchaseHistoryLocal(dateStr) {
-    var today = new Date().toLocaleDateString('ja-JP');
     var targetDateFormatted = dateStr.replace(/-/g, '/');
-    var todaySales = (typeof salesLog !== 'undefined' ? salesLog : []).filter(function(s){ return s.date === today || s.date === targetDateFormatted; });
-
+    var legacy = targetDateFormatted.replace(/\/0(\d)/g, '/$1');
+    var todaySales = (typeof salesLog !== 'undefined' ? salesLog : []).filter(function(s) {
+        return s.dateIso === dateStr || (!s.dateIso && (s.date === targetDateFormatted || s.date === legacy));
+    });
     g_phAllOrders = todaySales.map(function(s, idx) {
-        var totalSales = s.total || 0;
-        var totalQty = (s.items || []).reduce(function(acc, it){ return acc + (it.qty || 1); }, 0);
+        var totalQty = (s.items || []).filter(function(it){ return !it.isDiscount && !it.isFree; })
+            .reduce(function(acc, it){ return acc + (it.qty || 1); }, 0);
         return {
             orderCode: 'LOCAL_' + idx,
             ts: s.time || '',
-            deposit: '',
-            change: '',
-            status: '有効',
+            deposit: '', change: '', status: '有効',
             items: (s.items || []).map(function(it){
-                return { label: it.label || '商品', price: it.price || 0, qty: it.qty || 1, subtotal: (it.price || 0) * (it.qty || 1) };
+                return { label: it.label || '商品', price: it.price || 0, qty: it.qty || 1,
+                    subtotal: (it.price || 0) * (it.qty || 1), isFree: !!it.isFree };
             }),
-            totalSales: totalSales,
+            totalSales: s.total || 0,
             totalQty: totalQty
         };
     }).reverse();
-
     filterPurchaseHistory();
+    var countEl = document.getElementById('ph-total-count');
+    if (countEl) countEl.textContent = g_phAllOrders.length + '（端末内）';
 }
 
 function voidOrderCode(orderCode, amount) {
+    if (regiRole() !== 'admin') { alert('会計の取り消しは管理者のみできます'); return; }
     if (!confirm('この会計（¥' + amount.toLocaleString() + '）を無効（取り消し）にしますか？\n※売上から除外されます。')) return;
 
     if (typeof GAS !== 'undefined' && typeof GAS.invalidateOrderCode === 'function') {
@@ -2159,7 +2214,7 @@ function voidOrderCode(orderCode, amount) {
 // ═══ ちょうどボタン ══════════════════════════════
 function tenkeyChodo() {
     const total  = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
-    const points = Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0);
+    const points = Math.min(total, Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0));
     const cash   = Math.max(0, total - points);
     setTenkeyMode('receive');
     receiveStr = String(cash);
@@ -2180,7 +2235,9 @@ function loadCustomCategories() {
 }
 
 function saveCustomCategories() {
-    localStorage.setItem('regi_categories', JSON.stringify(customCategories));
+    if (!requireStaffRegi('レジ設定の変更')) return;
+    try { localStorage.setItem('regi_categories', JSON.stringify(customCategories)); }
+    catch (e) { showRegiToast('端末への保存に失敗しました'); return; }
     if (typeof syncBroadcastChannel !== 'undefined' && syncBroadcastChannel) {
         try { syncBroadcastChannel.postMessage({ type: 'settings_changed', timestamp: Date.now() }); } catch(e) {}
     }
@@ -2189,8 +2246,8 @@ function saveCustomCategories() {
             .then(function() {
                 if (typeof showRegiToast === 'function') showRegiToast('タブ設定を保存しました');
             }).catch(function(e) {
-                if (typeof showRegiToast === 'function') showRegiToast('タブ設定の保存に失敗しました: ' + ((e && e.message) || e));
-                else alert('タブ設定の保存に失敗しました: ' + ((e && e.message) || e));
+                if (typeof showRegiToast === 'function') showRegiToast('タブ設定の保存に失敗しました。保存前の設定に戻します');
+                initSettings(true);
             });
     } else if (typeof GAS !== 'undefined' && GAS.saveCategories) {
         GAS.saveCategories(JSON.stringify(customCategories)).catch(function(e) {
@@ -2469,7 +2526,7 @@ function renderCategoryTabs() {
         else if (cat === 'ドリンク') icon = '🥤';
         else if (cat === 'おもちゃ') icon = '🧸';
 
-        btn.innerHTML = '<span>' + icon + ' ' + cat + '</span><span class="cat-tab-count">' + count + '</span>';
+        btn.innerHTML = '<span>' + icon + ' ' + escHtml(cat) + '</span><span class="cat-tab-count">' + count + '</span>';
         bindFastTap(btn, function() {
             selectCategory(cat);
         });
@@ -2542,11 +2599,11 @@ function renderGrid() {
             innerHtml = `<span class="btn-price" style="font-size: clamp(1.2rem, 2.6vw, 1.7rem); white-space: nowrap;">${btn.price}円</span>`;
         } else if (btnStyleMode === 'no_icon') {
             innerHtml = `<span class="btn-price">${btn.price}円</span>
-                         <span class="btn-label">${btn.name}</span>`;
+                         <span class="btn-label">${escHtml(btn.name)}</span>`;
         } else {
-            innerHtml = `<span class="btn-emoji">${btn.emoji}</span>
+            innerHtml = `<span class="btn-emoji">${escHtml(btn.emoji)}</span>
                          <span class="btn-price">${btn.price}円</span>
-                         <span class="btn-label">${btn.name}</span>`;
+                         <span class="btn-label">${escHtml(btn.name)}</span>`;
         }
 
         el.innerHTML = `<div class="btn-inner">${innerHtml}</div>`;
@@ -2587,7 +2644,19 @@ function add(price, name, emoji, category) {
 }
 function addDiscount(amount) {
     if (atariMode) cancelAtariMode();
-    cart.push({ price: -amount, label: `-${amount}円割引`, emoji: '🎟', isDiscount: true });
+    var gross = cart.reduce(function(sum, i) {
+        return sum + (!i.isBreak && !i.isDiscount && !i.isFree && i.price > 0 ? i.price : 0);
+    }, 0);
+    var used = cart.reduce(function(sum, i) {
+        return sum + (i.isDiscount ? -i.price : 0);
+    }, 0);
+    var allowed = Math.min(amount, Math.max(0, gross - used));
+    if (allowed <= 0) {
+        showRegiToast('割引は商品合計までしか使えません');
+        return;
+    }
+    if (allowed < amount) showRegiToast('割引を商品合計までの ' + allowed + '円にしました');
+    cart.push({ price: -allowed, label: `-${allowed}円割引`, emoji: '🎟', isDiscount: true });
     updateDisplay();
 }
 
@@ -2787,8 +2856,8 @@ function updateDisplay(keepScroll) {
                 bindFastTap(incBtn, () => incrementGroup(gIdx));
 
                 row.innerHTML = `
-                    <span class="cart-row-emoji">${entry.emoji}</span>
-                    <span class="cart-row-name">${entry.label}</span>
+                    <span class="cart-row-emoji">${escHtml(entry.emoji)}</span>
+                    <span class="cart-row-name">${escHtml(entry.label)}</span>
                     <span class="cart-row-ctrl">
                     </span>
                     <span class="cart-row-sub">${(entry.price * entry.qty).toLocaleString()}円</span>`;
@@ -2924,13 +2993,16 @@ function tenkeyDel() {
 
 function updateReceiveDisplay() {
     const total    = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
-    const points   = Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0);
+    const pointsRaw = Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0);
+    const points   = Math.min(pointsRaw, total); // ポイントは合計まで
     const cash     = Math.max(0, total - points);
     const received = parseInt(receiveStr) || 0;
     document.getElementById('receive-display-num').textContent =
         receiveStr ? `${received}円` : '';
     const cashDisp = document.getElementById('cash-amount-display');
-    cashDisp.textContent = points > 0 ? `現金支払い額: ${cash}円` : '';
+    cashDisp.textContent = pointsRaw > total
+        ? `ポイントは合計${total}円までです（現金支払い額: ${cash}円）`
+        : (points > 0 ? `現金支払い額: ${cash}円` : '');
 
     const changeNum  = document.getElementById('change-num');
     const changeBox  = document.getElementById('change-box');
@@ -2961,116 +3033,256 @@ function updateReceiveDisplay() {
 
 function closeModal() { document.getElementById('modal').classList.remove('show'); }
 
+let g_checkoutBusy = false;
 async function confirmCheckout() {
+    if (g_checkoutBusy) return; // 連打防止
+    const validCart = cart.filter(i => !i.isBreak);
+    if (!validCart.length) return;
     const total    = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
-    const points   = Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0);
+    const points   = Math.min(total, Math.max(0, parseInt(document.getElementById('point-use-input').value) || 0));
     const cash     = Math.max(0, total - points);
     const received = parseInt(receiveStr) || 0;
     if (received < cash) return;
     const change = received - cash;
-    closeModal();
-    recordSale(total);
-    document.getElementById('done-sub').textContent = `おつり ${change}円`;
-    const overlay = document.getElementById('done-overlay');
-    overlay.classList.add('show');
-    setTimeout(() => overlay.classList.remove('show'), 2200);
-
-    // キューに追加してバックグラウンド送信
-    const summarize = items => items.reduce((acc, item) => {
-        const f = acc.find(a => a.label === item.label);
-        if (f) { f.qty++; f.subtotal += item.price; }
-        else acc.push({ label:item.label, price:item.price, qty:1, subtotal:item.price });
-        return acc;
-    }, []);
-    const orders = summarize(cart.filter(i => !i.isFree && !i.isDiscount && !i.isBreak));
-    if (points > 0) {
-        orders.push({ label: '🪙 マチカネポイント', price: -points, qty: 1, subtotal: -points });
+    g_checkoutBusy = true;
+    const confirmBtn = document.getElementById('confirm-btn');
+    if (confirmBtn) confirmBtn.disabled = true;
+    try {
+        const summarize = items => items.reduce((acc, item) => {
+            const f = acc.find(a => a.label === item.label && a.price === item.price);
+            if (f) { f.qty++; f.subtotal += item.price; }
+            else acc.push({ label:item.label, price:item.price, qty:1, subtotal:item.price });
+            return acc;
+        }, []);
+        const orders = summarize(cart.filter(i => !i.isFree && !i.isDiscount && !i.isBreak));
+        if (points > 0) {
+            orders.push({ label: '🪙 マチカネポイント', price: -points, qty: 1, subtotal: -points });
+        }
+        const payload = {
+            client_order_id: newClientOrderId(), // 会計確定時に固定。再送でも同じID
+            timestamp: (function () {
+                var jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+                return jst.toISOString().replace('Z', '+09:00');
+            })(),
+            orders,
+            free:      summarize(cart.filter(i => i.isFree && !i.isBreak)),
+            discounts: summarize(cart.filter(i => i.isDiscount && !i.isBreak)),
+            total: total - points, received, change
+        };
+        enqueue(payload); // 保存に失敗したらカートを消さずに止める
+        closeModal();
+        recordSale(total - points);
+        document.getElementById('done-sub').textContent = `おつり ${change}円`;
+        const overlay = document.getElementById('done-overlay');
+        overlay.classList.add('show');
+        setTimeout(() => overlay.classList.remove('show'), 2200);
+        clearCart();
+    } catch (e) {
+        alert('会計を保存できませんでした。カートはそのままです。\n' + ((e && e.message) || e));
+    } finally {
+        g_checkoutBusy = false;
+        if (confirmBtn) confirmBtn.disabled = false;
     }
-    const payload = {
-        timestamp: (function () {
-            var jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
-            return jst.toISOString().replace('Z', '+09:00');
-        })(),
-        orders,
-        free:      summarize(cart.filter(i => i.isFree && !i.isBreak)),
-        discounts: summarize(cart.filter(i => i.isDiscount && !i.isBreak)),
-        total, received, change
-    };
-    enqueue(payload);
-    clearCart();
 }
 
 // ═══ 送信キュー管理 ══════════════════════════════
+// 会計ID固定＋複数タブ排他（localStorageリース）＋失敗時の退避（dead queue）。
+// 応答喪失時の再送は同じIDのため、サーバー側で二重計上しない。
+const QUEUE_KEY = 'sendQueue';
+const DEAD_KEY = 'sendQueueDead';
+const LOCK_KEY = 'sendQueueLock';
+const TAB_ID = newClientOrderId();
 function loadQueue() {
-    try { return JSON.parse(localStorage.getItem('sendQueue') || '[]'); }
-    catch { return []; }
+    try {
+        var q = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+        if (!Array.isArray(q)) throw new Error('queue not array');
+        return q;
+    } catch (e) {
+        try {
+            var raw = localStorage.getItem(QUEUE_KEY);
+            if (raw) localStorage.setItem(QUEUE_KEY + '_corrupt_' + Date.now(), raw);
+            localStorage.setItem(QUEUE_KEY, '[]');
+        } catch (e2) {}
+        return [];
+    }
+}
+function loadDeadQueue() {
+    try {
+        var q = JSON.parse(localStorage.getItem(DEAD_KEY) || '[]');
+        return Array.isArray(q) ? q : [];
+    } catch (e) { return []; }
 }
 function saveQueue(q) {
-    localStorage.setItem('sendQueue', JSON.stringify(q));
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(q));
     updateQueueBadge();
 }
-
+function saveDeadQueue(q) {
+    try { localStorage.setItem(DEAD_KEY, JSON.stringify(q)); } catch (e) {}
+    updateQueueBadge();
+}
 function updateQueueBadge() {
     const q = loadQueue();
+    const dead = loadDeadQueue();
     const badge = document.getElementById('queue-badge');
     if (!badge) return;
-    if (q.length === 0) {
+    badge.onclick = onQueueBadgeClick;
+    badge.title = 'タップで再送／書き出し';
+    if (q.length === 0 && dead.length === 0) {
         badge.className = 'queue-badge';
         badge.innerHTML = '🟢 未送信 0件';
         badge.style.display = 'none';
     } else {
         badge.className = 'queue-badge has-queue';
-        badge.innerHTML = `⚠️ 未送信 ${q.length}件 (自動送信中...)`;
+        badge.innerHTML = '⚠️ 未送信 ' + q.length + '件' +
+            (dead.length ? '／要確認 ' + dead.length + '件' : '') + '（タップで再送）';
         badge.style.display = 'inline-flex';
     }
 }
-
+function exportQueueJson() {
+    var data = JSON.stringify({ queue: loadQueue(), dead: loadDeadQueue() }, null, 2);
+    var blob = new Blob([data], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = '未送信会計_' + getTodayJSTDate() + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+function onQueueBadgeClick() {
+    var dead = loadDeadQueue();
+    if (dead.length) {
+        if (confirm('送信できなかった会計が ' + dead.length + '件あります。\n「OK」で再送キューに戻します。「キャンセル」で書き出しを確認します。')) {
+            var q = loadQueue();
+            dead.forEach(function(item) { item._attempts = 0; delete item._nextRetryAt; q.push(item); });
+            saveDeadQueue([]);
+            saveQueue(q);
+            sendQueueAsync(true);
+            return;
+        }
+    }
+    if (confirm('未送信の会計を今すぐ再送しますか？\n「キャンセル」で内容をファイルに書き出します。')) {
+        sendQueueAsync(true);
+    } else {
+        exportQueueJson();
+    }
+}
 function enqueue(payload) {
+    if (!payload.client_order_id) payload.client_order_id = newClientOrderId();
     const q = loadQueue();
+    if (q.some(function(item) { return item.client_order_id === payload.client_order_id; })) {
+        sendQueueAsync();
+        return;
+    }
     q.push(payload);
-    saveQueue(q);
+    saveQueue(q); // 容量超過等は例外にして呼び出し側でカートを保持
     sendQueueAsync();
 }
-
+function acquireQueueLock() {
+    try {
+        var now = Date.now();
+        var raw = localStorage.getItem(LOCK_KEY);
+        if (raw) {
+            var lock = JSON.parse(raw);
+            if (lock && lock.owner !== TAB_ID && lock.expires > now) return false;
+        }
+        localStorage.setItem(LOCK_KEY, JSON.stringify({ owner: TAB_ID, expires: now + 60000 }));
+        var check = JSON.parse(localStorage.getItem(LOCK_KEY) || '{}');
+        return check.owner === TAB_ID;
+    } catch (e) { return true; }
+}
+function releaseQueueLock() {
+    try {
+        var lock = JSON.parse(localStorage.getItem(LOCK_KEY) || '{}');
+        if (lock.owner === TAB_ID) localStorage.removeItem(LOCK_KEY);
+    } catch (e) {}
+}
 var _queueSending = false;
 var _queueRetryTimer = null;
-function sendQueueAsync() {
+function scheduleQueueRetry(ms) {
+    if (_queueRetryTimer) clearTimeout(_queueRetryTimer);
+    _queueRetryTimer = setTimeout(function() { sendQueueAsync(); }, ms);
+}
+function sendQueueAsync(force) {
     if (_queueSending) return;
     const q = loadQueue();
     updateQueueBadge();
     if (q.length === 0) return;
-    _queueSending = true;
     const item = q[0];
+    if (!item.client_order_id) {
+        // 旧キュー（IDなし）にも固定IDを付けてから送る
+        item.client_order_id = newClientOrderId();
+        q[0] = item;
+        try { saveQueue(q); } catch (e) {}
+    }
+    if (!force && item._nextRetryAt && item._nextRetryAt > Date.now()) {
+        scheduleQueueRetry(Math.min(item._nextRetryAt - Date.now(), 60000));
+        return;
+    }
+    if (!acquireQueueLock()) {
+        scheduleQueueRetry(5000); // 別タブが送信中
+        return;
+    }
+    _queueSending = true;
     GAS.saveOrderFromRegi(JSON.stringify(item)).then(function() {
-            _queueSending = false;
-            const q2 = loadQueue();
-            q2.shift();
-            saveQueue(q2);
-            if (q2.length > 0) {
-                sendQueueAsync();
-            }
-        }).catch(function(e) {
-            _queueSending = false;
-            updateQueueBadge();
-            var badge = document.getElementById('queue-badge');
-            if (badge) badge.innerHTML = '⚠️ 未送信 ' + loadQueue().length + '件（送信失敗: ' +
-                String((e && e.message) || e).slice(0, 60) + '／自動で再試行します）';
-            if (_queueRetryTimer) clearTimeout(_queueRetryTimer);
-            _queueRetryTimer = setTimeout(sendQueueAsync, 30000);
+        _queueSending = false;
+        releaseQueueLock();
+        // 先頭を盲目的に消さず、送った会計IDの分だけ消す（別タブ追加分を消さない）
+        const q2 = loadQueue().filter(function(x) {
+            return x.client_order_id !== item.client_order_id;
         });
+        saveQueue(q2);
+        if (q2.length > 0) sendQueueAsync();
+    }).catch(function(e) {
+        _queueSending = false;
+        releaseQueueLock();
+        const q2 = loadQueue();
+        const idx = q2.findIndex(function(x) { return x.client_order_id === item.client_order_id; });
+        if (idx >= 0) {
+            q2[idx]._attempts = (q2[idx]._attempts || 0) + 1;
+            q2[idx]._lastError = String((e && e.message) || e).slice(0, 200);
+            if (q2[idx]._attempts >= 5) {
+                // 詰まり退避: 後続を止め続けず、要確認キューへ移す
+                const deadItem = q2.splice(idx, 1)[0];
+                const dead = loadDeadQueue();
+                dead.push(deadItem);
+                saveDeadQueue(dead);
+                saveQueue(q2);
+                showRegiToast('送信できない会計を要確認に退避しました（未送信バッジをタップ）');
+                if (q2.length > 0) sendQueueAsync();
+                return;
+            }
+            var wait = Math.min(30000 * Math.pow(2, q2[idx]._attempts - 1), 600000);
+            q2[idx]._nextRetryAt = Date.now() + wait;
+            try { saveQueue(q2); } catch (e2) {}
+            scheduleQueueRetry(wait);
+        }
+        updateQueueBadge();
+        var badge = document.getElementById('queue-badge');
+        if (badge && loadQueue().length) {
+            badge.innerHTML = '⚠️ 未送信 ' + loadQueue().length + '件（送信失敗: ' +
+                escHtml(String((e && e.message) || e).slice(0, 60)) + '／自動で再試行します）';
+        }
+    });
 }
-
-// ネット復帰時・画面閉じる時の安全装置
 window.addEventListener('online', function() {
-    sendQueueAsync();
+    sendQueueAsync(true);
     updateQueueBadge();
 });
 window.addEventListener('offline', function() {
     updateQueueBadge();
 });
+window.addEventListener('storage', function(e) {
+    if (e.key === QUEUE_KEY || e.key === DEAD_KEY) {
+        updateQueueBadge();
+        sendQueueAsync();
+    }
+});
 window.addEventListener('beforeunload', function(e) {
     const q = loadQueue();
-    if (q.length > 0) {
+    const dead = loadDeadQueue();
+    if (q.length > 0 || dead.length > 0) {
         e.preventDefault();
         e.returnValue = '⚠️ 未送信のお会計データが残っています。ネット接続が復帰して送信完了するまで画面を閉じないでください。';
         return e.returnValue;
@@ -3168,7 +3380,7 @@ function buildReceiptHTML() {
 
     var itemsHTML = groups.map(function(g) {
         var sub = g.price * g.qty;
-        return '<tr><td style="text-align:left;">' + g.label + '</td>' +
+        return '<tr><td style="text-align:left;">' + escHtml(g.label) + '</td>' +
             '<td style="text-align:center;">' + g.qty + '</td>' +
             '<td style="text-align:right;">' + sub.toLocaleString() + '</td></tr>';
     }).join('');
@@ -3301,6 +3513,7 @@ function changeBtnStyleMode(val) {
 
 // ═══ 設定モーダル ═════════════════════════════════
 function openCfgModal() {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     loadThemeSettings();
     renderCfgTabList();
     updateCfgCategorySelects();
@@ -3329,9 +3542,9 @@ function renderCfgTabList() {
     wrap.innerHTML = customCategories.map(function(cat) {
         var isDeletable = customCategories.length > 1;
         return '<div class="cfg-tab-chip" style="display:inline-flex;align-items:center;gap:6px;background:#ffffff;border:1.5px solid #d4c8b8;padding:5px 12px;border-radius:20px;font-size:0.85rem;font-weight:700;color:var(--brown);">' +
-            '<span>' + cat + '</span>' +
+            '<span>' + escHtml(cat) + '</span>' +
             (isDeletable
-                ? '<button onclick="cfgDelTab(\'' + cat.replace(/'/g,"\\'") + '\')" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-weight:bold;font-size:0.9rem;padding:0 2px;line-height:1;" title="このタブを削除">✕</button>'
+                ? '<button onclick="cfgDelTab(\'' + jsStr(cat) + '\')" style="background:none;border:none;color:#e74c3c;cursor:pointer;font-weight:bold;font-size:0.9rem;padding:0 2px;line-height:1;" title="このタブを削除">✕</button>'
                 : '') +
         '</div>';
     }).join('');
@@ -3343,7 +3556,7 @@ function updateCfgCategorySelects() {
 
     if (catSelect) {
         catSelect.innerHTML = customCategories.map(function(cat) {
-            return '<option value="' + cat + '">' + cat + '</option>';
+            return '<option value="' + escHtml(cat) + '">' + escHtml(cat) + '</option>';
         }).join('');
         if (currentCategory && customCategories.indexOf(currentCategory) >= 0) {
             catSelect.value = currentCategory;
@@ -3354,7 +3567,7 @@ function updateCfgCategorySelects() {
         var prevFilter = filterSelect.value || 'all';
         filterSelect.innerHTML = '<option value="all">すべてのタブを表示</option>' +
             customCategories.map(function(cat) {
-                return '<option value="' + cat + '">' + cat + ' のみ</option>';
+                return '<option value="' + escHtml(cat) + '">' + escHtml(cat) + ' のみ</option>';
             }).join('');
         if (customCategories.indexOf(prevFilter) >= 0 || prevFilter === 'all') {
             filterSelect.value = prevFilter;
@@ -3365,6 +3578,7 @@ function updateCfgCategorySelects() {
 }
 
 function cfgAddTab() {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     var input = document.getElementById('cfg-new-tab-name');
     var err = document.getElementById('cfg-tab-error');
     var name = (input.value || '').trim();
@@ -3386,6 +3600,7 @@ function cfgAddTab() {
 }
 
 function cfgDelTab(tabName) {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     if (customCategories.length <= 1) {
         alert('タブは最低1つ必要です');
         return;
@@ -3429,16 +3644,16 @@ function renderCfgBtnList() {
 
     list.innerHTML = all.map(function(btn) {
         var catOptions = customCategories.map(function(c) {
-            return '<option value="' + c + '"' + (btn.category === c ? ' selected' : '') + '>' + c + '</option>';
+            return '<option value="' + escHtml(c) + '"' + (btn.category === c ? ' selected' : '') + '>' + escHtml(c) + '</option>';
         }).join('');
 
         return '<div class="cfg-row">' +
-            '<span class="cfg-row-emoji" style="cursor:pointer;" onclick="openBtnEditModal(' + btn.price + ',\'' + btn.name.replace(/'/g,"\\'") + '\')" title="クリックして編集">' + btn.emoji + '</span>' +
-            '<span class="cfg-row-name" style="flex:1;cursor:pointer;font-weight:700;" onclick="openBtnEditModal(' + btn.price + ',\'' + btn.name.replace(/'/g,"\\'") + '\')" title="クリックして編集">' + btn.name + '</span>' +
+            '<span class="cfg-row-emoji" style="cursor:pointer;" onclick="openBtnEditModal(' + btn.price + ',\'' + jsStr(btn.name) + '\')" title="クリックして編集">' + escHtml(btn.emoji) + '</span>' +
+            '<span class="cfg-row-name" style="flex:1;cursor:pointer;font-weight:700;" onclick="openBtnEditModal(' + btn.price + ',\'' + jsStr(btn.name) + '\')" title="クリックして編集">' + escHtml(btn.name) + '</span>' +
             '<span class="cfg-row-price" style="min-width:55px;">' + btn.price + '円</span>' +
-            '<select onchange="cfgChangeBtnCat(' + btn.price + ',\'' + btn.name.replace(/'/g,"\\'") + '\',this.value)" style="font-size:0.75rem;padding:2px 4px;border:1px solid #ccc;border-radius:6px;margin-right:6px;cursor:pointer;" title="所属タブを変更">' + catOptions + '</select>' +
-            '<button type="button" onclick="openBtnEditModal(' + btn.price + ',\'' + btn.name.replace(/'/g,"\\'") + '\')" style="background:none;border:none;cursor:pointer;font-size:1.1rem;padding:2px 4px;margin-right:2px;" title="中身を編集">✏️</button>' +
-            '<button class="cfg-del-btn" onclick="cfgDelBtn(' + btn.price + ',\'' + btn.name.replace(/'/g,"\\'") + '\')" title="削除">🗑</button>' +
+            '<select onchange="cfgChangeBtnCat(' + btn.price + ',\'' + jsStr(btn.name) + '\',this.value)" style="font-size:0.75rem;padding:2px 4px;border:1px solid #ccc;border-radius:6px;margin-right:6px;cursor:pointer;" title="所属タブを変更">' + catOptions + '</select>' +
+            '<button type="button" onclick="openBtnEditModal(' + btn.price + ',\'' + jsStr(btn.name) + '\')" style="background:none;border:none;cursor:pointer;font-size:1.1rem;padding:2px 4px;margin-right:2px;" title="中身を編集">✏️</button>' +
+            '<button class="cfg-del-btn" onclick="cfgDelBtn(' + btn.price + ',\'' + jsStr(btn.name) + '\')" title="削除">🗑</button>' +
         '</div>';
     }).join('');
 }
@@ -3460,6 +3675,7 @@ function renderCfgDiscList() {
 var editSelectedEmoji = '🍬';
 
 function openBtnEditModal(price, name) {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     var btn = customButtons.find(function(b){ return b.price === price && b.name === name; });
     if (!btn) return;
     
@@ -3475,7 +3691,7 @@ function openBtnEditModal(price, name) {
     
     var catSelect = document.getElementById('edit-btn-category');
     catSelect.innerHTML = customCategories.map(function(c) {
-        return '<option value="' + c + '"' + (btn.category === c ? ' selected' : '') + '>' + c + '</option>';
+        return '<option value="' + escHtml(c) + '"' + (btn.category === c ? ' selected' : '') + '>' + escHtml(c) + '</option>';
     }).join('');
     
     document.getElementById('edit-btn-error').textContent = '';
@@ -3489,6 +3705,7 @@ function closeBtnEditModal() {
 }
 
 function saveBtnEdit() {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     var origPrice = parseInt(document.getElementById('edit-btn-orig-price').value);
     var origName  = document.getElementById('edit-btn-orig-name').value;
     
@@ -3576,6 +3793,7 @@ function renderEditEmojiGrid(cat) {
 }
 
 function cfgChangeBtnCat(price, name, newCat) {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     var btn = customButtons.find(function(b){ return b.price === price && b.name === name; });
     if (btn) {
         btn.category = newCat;
@@ -3587,7 +3805,10 @@ function cfgChangeBtnCat(price, name, newCat) {
 }
 
 function cfgSaveToGas() {
-    localStorage.setItem('customButtons', JSON.stringify(customButtons));
+    if (!requireStaffRegi('レジ設定の変更')) return;
+    try {
+        localStorage.setItem('customButtons', JSON.stringify(customButtons));
+    } catch (e) { showRegiToast('端末への保存に失敗しました'); return; }
     localStorage.setItem('customDiscounts', JSON.stringify(customDiscounts));
     localStorage.setItem('regi_categories', JSON.stringify(customCategories));
 
@@ -3606,14 +3827,14 @@ function cfgSaveToGas() {
             })
             .catch(function(err) {
                 console.error('Failed to save settings:', err);
-                if (typeof showRegiToast === 'function') {
-                    showRegiToast('クラウド保存に失敗しました');
-                }
+                showRegiToast('クラウド保存に失敗しました。保存前の設定に戻します');
+                initSettings(true); // サーバーの設定へ戻す（ローカル先行反映を残さない）
             });
     }
 }
 
 function cfgAddBtn() {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     var emoji = selectedEmoji || '🍬';
     var name  = document.getElementById('cfg-name').value.trim();
     var price = parseInt(document.getElementById('cfg-price').value);
@@ -3636,6 +3857,8 @@ function cfgAddBtn() {
 }
 
 function cfgDelBtn(price, name) {
+    if (!requireStaffRegi('レジ設定の変更')) return;
+    if (!confirm('「' + name + '」を削除しますか？')) return;
     customButtons = customButtons.filter(function(b){ return !(b.price === price && b.name === name); });
     cfgSaveToGas();
     renderCategoryTabs();
@@ -3644,6 +3867,7 @@ function cfgDelBtn(price, name) {
 }
 
 function cfgAddDisc() {
+    if (!requireStaffRegi('レジ設定の変更')) return;
     var amount = parseInt(document.getElementById('cfg-disc-amt').value);
     var err    = document.getElementById('cfg-disc-error');
     if (!amount || amount<1) { err.textContent = '割引額を1以上で入力してください'; return; }
@@ -3657,6 +3881,8 @@ function cfgAddDisc() {
 }
 
 function cfgDelDisc(amount) {
+    if (!requireStaffRegi('レジ設定の変更')) return;
+    if (!confirm(amount + '円割引券を削除しますか？')) return;
     customDiscounts = customDiscounts.filter(function(d){ return d !== amount; });
     cfgSaveToGas();
     renderDiscountGrid();
@@ -3664,7 +3890,11 @@ function cfgDelDisc(amount) {
 }
 
 // ═══ メモリー（一時保存） ═════════════════════════
-var memorySlots = JSON.parse(localStorage.getItem('memorySlots') || '[null,null,null]');
+var memorySlots = [null, null, null];
+try {
+    var _mem = JSON.parse(localStorage.getItem('memorySlots') || '[null,null,null]');
+    if (Array.isArray(_mem)) memorySlots = _mem;
+} catch (e) {}
 
 function openMemoryModal() {
     renderMemorySlots();
@@ -3703,7 +3933,7 @@ function renderMemorySlots() {
                 '<div class="memory-slot-label">M' + (i+1) + '</div>' +
                 '<div class="memory-slot-info">' +
                     '<div class="memory-slot-detail">' + total.toLocaleString() + '円 / ' + data.cart.length + '点</div>' +
-                    '<div class="memory-slot-items">' + summary + '</div>' +
+                    '<div class="memory-slot-items">' + escHtml(summary) + '</div>' +
                 '</div>' +
                 '<div class="memory-slot-btns">' +
                     '<button class="mem-btn mem-btn-load" onclick="memLoad(' + i + ')">戻す</button>' +
@@ -3750,6 +3980,7 @@ function memLoad(idx) {
 }
 
 function memClear(idx) {
+    if (memorySlots[idx] && !confirm('メモリー' + (idx + 1) + 'を消しますか？')) return;
     memorySlots[idx] = null;
     localStorage.setItem('memorySlots', JSON.stringify(memorySlots));
     renderMemorySlots();

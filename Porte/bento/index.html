@@ -327,7 +327,7 @@
           <div style="display:grid; grid-template-columns: 2fr 1fr; gap:12px;">
             <div class="form-group">
               <label for="bentoNameInput" style="font-weight:800;">お弁当名 <span class="req">*</span></label>
-              <input type="text" id="bentoNameInput" required placeholder="例: タラのトマトソース弁当" style="font-size:1.05rem;">
+              <input type="text" id="bentoNameInput" required maxlength="100" placeholder="例: タラのトマトソース弁当" style="font-size:1.05rem;">
             </div>
             <div class="form-group">
               <label for="bentoCategoryInput" style="font-weight:800;">カテゴリー</label>
@@ -371,7 +371,7 @@
 
           <div class="form-group" style="margin-top:12px;">
             <label for="bentoPriceInput" style="font-weight:800;">単価（円）</label>
-            <input type="number" id="bentoPriceInput" min="0" step="10" value="500" style="font-size:1rem; max-width:180px;">
+            <input type="number" id="bentoPriceInput" min="1" max="100000" step="10" value="500" required style="font-size:1rem; max-width:180px;">
           </div>
           <div style="display:none;">
             <input type="number" id="bentoStockInput" value="0">
@@ -407,7 +407,7 @@
           <input type="hidden" id="addLotBentoId">
           <div class="form-group" style="margin-bottom:14px;">
             <label style="font-weight:700;">📦 今回の入荷数（食）</label>
-            <input type="number" id="lotQtyInput" class="form-control" min="1" value="5" required style="font-size:1.1rem; padding:8px 12px;">
+            <input type="number" id="lotQtyInput" class="form-control" min="1" max="10000" step="1" value="5" required style="font-size:1.1rem; padding:8px 12px;">
           </div>
           <div class="form-group" style="margin-bottom:14px;">
             <label style="font-weight:700;">📅 この入荷分の賞味期限</label>

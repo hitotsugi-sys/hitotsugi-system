@@ -108,16 +108,19 @@
      レジ用に職員用カードをONにした行もそのまま効かせる。
      保存行のある項目を保存順に先へ、行の無い項目（初期値のまま）を下へ置く。
      これにより、初期値74行の状態でもレジ用の職員用カードはOFFで下に並ぶ。 */
-  function mergeSettings(rows, role, device) {
+  function mergeSettings(rows, role, device, storeId) {
     var items = defaultItems(role, device);
     var byKey = {};
     items.forEach(function (it) { byKey[it.key] = it; });
     (rows || []).forEach(function (row) {
       if (!row || row.role !== role || row.device !== device) return;
+      /* 他店舗の設定行を混ぜない */
+      if (storeId && row.store_id && row.store_id !== storeId) return;
       var it = byKey[row.screen_key];
       if (!it) return; /* 未知・管理設定・端末固定に反する行は効かせない */
       it.hasRow = true;
-      if (typeof row.visible === 'boolean') it.visible = row.visible;
+      /* visible が true のときだけ表示（不正値は隠す側に倒す） */
+      it.visible = row.visible === true;
       var order = Number(row.sort_order);
       if (isFinite(order)) it.sortOrder = order;
     });
@@ -128,8 +131,8 @@
     return items;
   }
 
-  function visibleItems(rows, role, device) {
-    return mergeSettings(rows, role, device).filter(function (it) { return it.visible; });
+  function visibleItems(rows, role, device, storeId) {
+    return mergeSettings(rows, role, device, storeId).filter(function (it) { return it.visible; });
   }
 
   /* 画面アクセス判定。
@@ -145,13 +148,15 @@
     if (role === 'admin') return true;
     if (!ROLE_LEVEL[role]) return false;
     if (screen.menu === false) return false; /* 旧店舗TOPは直接URLでも戻す */
-    if (DEVICES.indexOf(device) >= 0 && screen.devices.indexOf(device) < 0) return false;
+    if (DEVICES.indexOf(device) < 0) return false; /* 端末不明は止める */
+    if (screen.devices.indexOf(device) < 0) return false;
     if (!opts.loaded) return defaultVisible(screen, role);
     var rows = opts.rows || [];
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
-      if (row && row.role === role && row.device === device && row.screen_key === screen.key) {
-        return row.visible !== false;
+      if (row && row.role === role && row.device === device && row.screen_key === screen.key &&
+          (!opts.storeId || !row.store_id || row.store_id === opts.storeId)) {
+        return row.visible === true;
       }
     }
     return defaultVisible(screen, role); /* 行が無ければ初期値 */
@@ -184,21 +189,31 @@
     } catch (e) { return null; }
   }
 
-  /* 所属店舗を決める。staff_stores（自分の所属）→ stores の store1 の順。
-     どちらも読めなければ null（保存はできないが、参照はRLSの範囲で試す）。 */
-  async function resolveStoreId(client, uid) {
-    if (uid) {
+  /* 所属店舗を決める。推測で1号店へ落とさない（多店舗で誤った店舗を編集しないため）。
+     - 所属が1店舗だけならそれ
+     - 所属が複数なら特定できないので null（店舗選択UIが要る。管理設定の保存は止める）
+     - 所属が無く本部の場合だけ、店舗が1つだけならそれ
+     - それ以外は null */
+  async function resolveStoreId(client, uid, profile) {
+    var ids = (profile && Array.isArray(profile.storeIds)) ? profile.storeIds.filter(Boolean) : null;
+    if (!ids && uid) {
       try {
         var r = await client.from('staff_stores').select('store_id')
-          .eq('staff_id', uid).limit(1).maybeSingle();
-        if (!r.error && r.data && r.data.store_id) return r.data.store_id;
+          .eq('staff_id', uid).order('store_id');
+        if (r.error) return null;
+        ids = (r.data || []).map(function (x) { return x.store_id; }).filter(Boolean);
+      } catch (e) { return null; }
+    }
+    ids = ids || [];
+    if (ids.length === 1) return ids[0];
+    if (ids.length > 1) return null;
+    if (profile && profile.profileRole === 'hq') {
+      try {
+        var s = await client.from('stores').select('id')
+          .eq('is_active', true).order('code').limit(2);
+        if (!s.error && s.data && s.data.length === 1) return s.data[0].id;
       } catch (e) {}
     }
-    try {
-      var s = await client.from('stores').select('id')
-        .eq('code', 'store1').limit(1).maybeSingle();
-      if (!s.error && s.data && s.data.id) return s.data.id;
-    } catch (e) {}
     return null;
   }
 
@@ -207,13 +222,16 @@
     if (!client) return { loaded: false, rows: [], storeId: null, reason: 'no-client' };
     try {
       var uid = await authUserId(client);
-      var storeId = await resolveStoreId(client, uid);
-      /* 件数上限対策: 1000件ずつ全件取得（店舗が増えても欠けないよう安定ソート付き） */
+      var storeId = await resolveStoreId(client, uid, profile);
+      /* 店舗を特定できないときは全店舗分を読まない（混ざるため）。
+         呼び出し側は初期メニュー／初期権限判定に落とす。 */
+      if (!storeId) return { loaded: false, rows: [], storeId: null, uid: uid, reason: 'store-unresolved' };
+      /* 件数上限対策: 1000件ずつ全件取得（安定ソート付き） */
       var rows = [], pageSize = 1000, offset = 0;
       while (true) {
         var query = client.from('menu_settings')
-          .select('store_id,role,device,screen_key,visible,sort_order');
-        if (storeId) query = query.eq('store_id', storeId);
+          .select('store_id,role,device,screen_key,visible,sort_order')
+          .eq('store_id', storeId);
         query = query.order('store_id').order('role').order('device').order('screen_key')
           .range(offset, offset + pageSize - 1);
         var res = await withTimeout(query, 5000);
@@ -223,7 +241,7 @@
         if (page.length < pageSize) break;
         offset += pageSize;
       }
-      if (!storeId && rows.length && rows[0].store_id) storeId = rows[0].store_id;
+      rows = rows.filter(function (row) { return row && row.store_id === storeId; });
       return { loaded: true, rows: rows, storeId: storeId, uid: uid };
     } catch (e) {
       return { loaded: false, rows: [], storeId: null, reason: 'exception', error: e };
@@ -239,7 +257,7 @@
       seen[it.key] = true;
       return configurable(screenByKey(it.key), device);
     }).map(function (it, idx) {
-      return { screen_key: it.key, visible: it.visible !== false, sort_order: idx + 1 };
+      return { screen_key: it.key, visible: it.visible === true, sort_order: idx + 1 };
     });
   }
 
@@ -248,8 +266,33 @@
     if (!client) throw new Error('接続設定がありません');
     if (ROLES.indexOf(role) < 0 || DEVICES.indexOf(device) < 0) throw new Error('権限・端末の指定が不正です');
     var uid = await authUserId(client);
-    if (!storeId) storeId = await resolveStoreId(client, uid);
-    if (!storeId) throw new Error('所属店舗を確認できませんでした');
+    if (!uid) throw new Error('ログイン情報を確認できませんでした');
+    /* 画面側の profile だけを信じず、DBのプロフィールと所属で再確認する
+       （最終防御はRLSの can_admin_store）。 */
+    var prof = await client.from('staff_profiles')
+      .select('role,is_active').eq('id', uid).maybeSingle();
+    if (prof.error || !prof.data || prof.data.is_active !== true ||
+        ['hq', 'store_admin'].indexOf(prof.data.role) < 0) {
+      throw new Error('管理者だけが保存できます');
+    }
+    var mine = await client.from('staff_stores')
+      .select('store_id,store_role').eq('staff_id', uid).order('store_id');
+    if (mine.error) throw new Error('所属店舗を確認できませんでした');
+    var adminStores = (mine.data || []).filter(function (r) {
+      return prof.data.role === 'store_admin' || r.store_role === 'store_admin';
+    }).map(function (r) { return r.store_id; });
+    if (prof.data.role === 'hq') {
+      if (!storeId) storeId = await resolveStoreId(client, uid, profile);
+      if (!storeId) throw new Error('対象店舗を特定できませんでした（店舗が複数ある場合は店舗選択が必要です）');
+      var st = await client.from('stores').select('id')
+        .eq('id', storeId).eq('is_active', true).maybeSingle();
+      if (st.error || !st.data) throw new Error('対象店舗を確認できませんでした');
+    } else {
+      if (!storeId && adminStores.length === 1) storeId = adminStores[0];
+      if (!storeId || adminStores.indexOf(storeId) < 0) {
+        throw new Error('所属店舗を確認できませんでした');
+      }
+    }
     var clean = sanitizeItems(items, role, device);
     if (!clean.length) throw new Error('保存する項目がありません');
     var now = new Date().toISOString();

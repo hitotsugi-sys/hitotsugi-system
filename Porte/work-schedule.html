@@ -911,96 +911,182 @@
     var PORTE_CLOSED_DAYS_BY_YM = {};
 
     var TASKS = loadLocal(STORAGE_KEYS.TASKS, DEFAULT_TASKS);
-    // 初期設定で清掃が「pm（午後のみ）」になっていた既存の保存データを「all（終日）」へ自動マイグレーション（午前のみの利用者にも清掃が入るように）
-    if (!localStorage.getItem('work_sched_period_migrated_v1')) {
-      TASKS.forEach(function(t) {
-        if ((t.id === 't_clean' && t.period === 'pm') || (t.id === 't_bento_prep' && t.period === 'am')) {
-          t.period = 'all';
-        }
-      });
-      saveLocal(STORAGE_KEYS.TASKS, TASKS);
-      try { localStorage.setItem('work_sched_period_migrated_v1', '1'); } catch(e) {}
-    }
     var PROFICIENCY = loadLocal(STORAGE_KEYS.PROF, {}); // { [userId]: { [taskId]: 0|1|2|3 } }
     var TIME_CFG = Object.assign({}, DEFAULT_CFG, loadLocal(STORAGE_KEYS.CFG, DEFAULT_CFG));
     var SAVED_SCHEDULES = loadLocal(STORAGE_KEYS.DAYS, {}); // { [dateStr]: { [userId]: { [hour]: { taskId, spanInfo, manualStatus } } } }
 
+    var _localLoadFailed = false;
     function loadLocal(key, fallback) {
       try {
         var raw = localStorage.getItem(key);
         if (raw) return JSON.parse(raw);
-      } catch (e) {}
+      } catch (e) { _localLoadFailed = true; }
       return JSON.parse(JSON.stringify(fallback));
     }
     function saveLocal(key, val) {
-      try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+      try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+      catch (e) {
+        if (typeof showToast === 'function') showToast('⚠️ この端末内に保存できませんでした（容量不足の可能性があります）');
+        return false;
+      }
+    }
+    // 共有保存の状態。読み込み完了までは編集させない（古い端末内データで上書きしないため）
+    var WS_STORE_ID = null;
+    var WS_PROFILE = null;
+    var SCHEDULE_LOADED = false;
+    var MASTER_LOADED = false;
+    var MASTER_UNREGISTERED = false;
+    var MASTER_UPDATED_AT = null;
+    var SCHEDULE_UPDATED_AT = {}; // date -> updated_at
+    var PORTE_LOAD_OK = {}; // date -> true/false
+    async function resolveWsStore(sb) {
+      var prof = await HitotsugiAuth.getCurrentProfile();
+      WS_PROFILE = prof;
+      if (!prof || (prof.role !== 'staff' && prof.role !== 'admin')) throw new Error('ログイン状態を確認できません');
+      var sess = await sb.auth.getSession();
+      var uid = sess && sess.data && sess.data.session && sess.data.session.user ? sess.data.session.user.id : null;
+      if (!uid) throw new Error('ログイン状態を確認できません');
+      var r = await sb.from('staff_stores').select('store_id').eq('staff_id', uid).limit(2);
+      if (r.error) throw r.error;
+      if (r.data && r.data.length > 1) throw new Error('複数店舗に所属しているため、この画面では店舗を特定できません');
+      if (r.data && r.data.length === 1) return r.data[0].store_id;
+      // 所属登録が無い場合（本部等）は既存データの店舗を使う
+      var st = await sb.from('stores').select('id').eq('code', 'store1').limit(1).maybeSingle();
+      if (st.error) throw st.error;
+      if (st.data && st.data.id) return st.data.id;
+      throw new Error('所属店舗を確認できませんでした');
+    }
+    function requireScheduleLoaded() {
+      if (!SCHEDULE_LOADED) { showToast('⚠️ 共有スケジュールを読み込めていないため編集できません。再読み込みしてください'); return false; }
+      return true;
     }
 
-    var _scheduleSyncWarnedAt = 0;
+    // 1日分の保存。読み込み時点のupdated_atと一致する場合だけ更新し、
+    // 他端末の変更を黙って上書きしない。クリアは行削除ではなく空で保存する
+    // （削除は管理者のみのため職員一般でもクリアできるようにし、復活も防ぐ）。
     async function syncScheduleDayToSupabase(dateStr, isDelete, quiet) {
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
-        if (!sb || !dateStr) throw new Error('接続を確認してください');
+        if (!sb || !dateStr || !WS_STORE_ID) throw new Error('接続・所属店舗を確認してください');
+        var slots = isDelete ? {} : (SAVED_SCHEDULES[dateStr] || {});
+        var nowIso = new Date().toISOString();
+        var known = SCHEDULE_UPDATED_AT[dateStr];
         var res;
-        if (isDelete) {
-          res = await sb.from('作業スケジュール').delete().eq('date', dateStr).select();
-          // 削除は対象が無い場合もあるため0件は許すが、エラーは失敗にする
+        if (known) {
+          res = await sb.from('作業スケジュール')
+            .update({ slots: slots, updated_at: nowIso, updatedBy: (WS_PROFILE && (WS_PROFILE.staffId || WS_PROFILE.loginName)) || '' })
+            .eq('store_id', WS_STORE_ID).eq('date', dateStr).eq('updated_at', known)
+            .select('date,updated_at');
           if (res.error) throw res.error;
+          if (!res.data || res.data.length === 0) throw new Error('他の端末で変更されています。画面を再読み込みしてから編集してください');
         } else {
-          res = await sb.from('作業スケジュール').upsert({
-            date: dateStr,
-            slots: SAVED_SCHEDULES[dateStr] || {},
-            updated_at: new Date().toISOString()
-          }, { onConflict: 'date' }).select();
-          if (res.error) throw res.error;
+          res = await sb.from('作業スケジュール').insert({
+            store_id: WS_STORE_ID, date: dateStr, slots: slots,
+            updatedBy: (WS_PROFILE && (WS_PROFILE.staffId || WS_PROFILE.loginName)) || '',
+            updated_at: nowIso
+          }).select('date,updated_at');
+          if (res.error) {
+            if (res.error.code === '23505') throw new Error('他の端末で先に保存されています。画面を再読み込みしてから編集してください');
+            throw res.error;
+          }
           if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
         }
+        SCHEDULE_UPDATED_AT[dateStr] = nowIso;
         return true;
       } catch (e) {
         console.warn('syncScheduleDayToSupabase:', e);
-        if (!quiet && Date.now() - _scheduleSyncWarnedAt > 15000) {
-          _scheduleSyncWarnedAt = Date.now();
-          if (typeof showToast === 'function') {
-            showToast('⚠️ スケジュールを共有保存できませんでした（この端末内にだけ残っています）');
-          }
-        }
+        if (!quiet) showToast('⚠️ 共有保存できませんでした: ' + ((e && e.message) || e));
         return false;
       }
     }
 
     async function loadSchedulesFromSupabase() {
+      var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
+      if (!sb) throw new Error('接続を確認してください');
+      if (!WS_STORE_ID) WS_STORE_ID = await resolveWsStore(sb);
+      var rows = await HitotsugiAuth.fetchAllPages(function () {
+        return sb.from('作業スケジュール').select('date, slots, updated_at')
+          .eq('store_id', WS_STORE_ID).order('date', { ascending: true });
+      });
+      // サーバー側を正とする。端末内にだけある日は自動再送せず破棄する
+      // （他端末でクリアした日が復活しないようにするため）。
+      var fresh = {};
+      SCHEDULE_UPDATED_AT = {};
+      rows.forEach(function (r) {
+        if (r && r.date) {
+          fresh[r.date] = r.slots || {};
+          SCHEDULE_UPDATED_AT[r.date] = r.updated_at || null;
+        }
+      });
+      SAVED_SCHEDULES = fresh;
+      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
+      SCHEDULE_LOADED = true;
+    }
+
+    // 作業マスタ・熟練度・時間枠設定の共有保存（work_schedule_master）
+    async function loadMasterFromSupabase() {
+      var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
+      if (!sb) throw new Error('接続を確認してください');
+      if (!WS_STORE_ID) WS_STORE_ID = await resolveWsStore(sb);
+      var r = await sb.from('work_schedule_master')
+        .select('tasks, proficiency, cfg, updated_at')
+        .eq('store_id', WS_STORE_ID).limit(1).maybeSingle();
+      if (r.error) throw r.error;
+      if (r.data) {
+        if (Array.isArray(r.data.tasks)) TASKS = r.data.tasks;
+        if (r.data.proficiency && typeof r.data.proficiency === 'object') PROFICIENCY = r.data.proficiency;
+        if (r.data.cfg && typeof r.data.cfg === 'object') TIME_CFG = Object.assign({}, DEFAULT_CFG, r.data.cfg);
+        MASTER_UPDATED_AT = r.data.updated_at;
+        MASTER_UNREGISTERED = false;
+        saveLocal(STORAGE_KEYS.TASKS, TASKS);
+        saveLocal(STORAGE_KEYS.PROF, PROFICIENCY);
+        saveLocal(STORAGE_KEYS.CFG, TIME_CFG);
+      } else {
+        MASTER_UPDATED_AT = null;
+        MASTER_UNREGISTERED = true;
+      }
+      MASTER_LOADED = true;
+    }
+    var _masterSaveChain = Promise.resolve();
+    function saveMasterToSupabase() {
+      var run = _masterSaveChain.then(function(){ return _saveMasterNow(); });
+      _masterSaveChain = run.catch(function(){});
+      return run;
+    }
+    async function _saveMasterNow() {
+      if (!MASTER_LOADED) {
+        showToast('⚠️ 共有マスタを読み込めていないため、この端末内にだけ保存しました');
+        return false;
+      }
       try {
         var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
-        if (!sb) throw new Error('接続を確認してください');
-        // 件数上限対策: 全件ページング取得（1日1行でも数年で1000件を超える）
-        var rows = await HitotsugiAuth.fetchAllPages(function () {
-          return sb.from('作業スケジュール').select('date, slots').order('date', { ascending: true });
-        });
-        var sbDates = {};
-        rows.forEach(function (r) {
-          if (r && r.date && r.slots) {
-            SAVED_SCHEDULES[r.date] = r.slots;
-            sbDates[r.date] = true;
+        if (!sb || !WS_STORE_ID) throw new Error('接続・所属店舗を確認してください');
+        var nowIso = new Date().toISOString();
+        var payload = { tasks: TASKS, proficiency: PROFICIENCY, cfg: TIME_CFG, updated_at: nowIso };
+        var res;
+        if (MASTER_UPDATED_AT) {
+          res = await sb.from('work_schedule_master').update(payload)
+            .eq('store_id', WS_STORE_ID).eq('updated_at', MASTER_UPDATED_AT)
+            .select('store_id');
+          if (res.error) throw res.error;
+          if (!res.data || res.data.length === 0) throw new Error('他の端末で変更されています。画面を再読み込みしてください');
+        } else {
+          res = await sb.from('work_schedule_master')
+            .insert(Object.assign({ store_id: WS_STORE_ID }, payload)).select('store_id');
+          if (res.error) {
+            if (res.error.code === '23505') throw new Error('他の端末で先に登録されています。画面を再読み込みしてください');
+            throw res.error;
           }
-        });
-        // ローカルにのみあるスケジュールも新テーブルへ自動同期
-        var localKeys = Object.keys(SAVED_SCHEDULES);
-        for (var i = 0; i < localKeys.length; i++) {
-          var k = localKeys[i];
-          if (!sbDates[k] && SAVED_SCHEDULES[k] && Object.keys(SAVED_SCHEDULES[k]).length > 0) {
-            await syncScheduleDayToSupabase(k, false, true);
-          }
+          if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
         }
-        saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
-        if (typeof renderScheduleView === 'function') renderScheduleView();
+        MASTER_UPDATED_AT = nowIso;
+        MASTER_UNREGISTERED = false;
+        return true;
       } catch (e) {
-        console.warn('loadSchedulesFromSupabase:', e);
-        if (typeof showToast === 'function') {
-          showToast('⚠️ 作業スケジュールの取得に失敗しました（この端末内の表示です）');
-        }
+        showToast('⚠️ 作業マスタを共有保存できませんでした: ' + ((e && e.message) || e));
+        return false;
       }
     }
-    setTimeout(loadSchedulesFromSupabase, 600);
 
     function showToast(msg) {
       var el = document.getElementById('toast-msg');
@@ -1012,7 +1098,19 @@
     }
 
     function esc(s) {
-      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function escJs(s) {
+      return esc(String(s == null ? '' : s).split('\\').join('\\\\').split("'").join("\\'"));
+    }
+    function safeColor(c) {
+      return /^[#a-zA-Z0-9(),. %]+$/.test(String(c || '')) ? esc(c) : '#e0f2fe';
+    }
+    function isValidDateStr(v) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))) return false;
+      var p = String(v).split('-');
+      var d = new Date(+p[0], +p[1] - 1, +p[2]);
+      return d.getFullYear() === +p[0] && d.getMonth() === +p[1] - 1 && d.getDate() === +p[2];
     }
 
     function pad(n) { return String(n).padStart(2, '0'); }
@@ -1022,8 +1120,8 @@
     }
     function formatJpDateWithDow(val) {
       if (!val) return '----年--月--日(-)';
+      if (!isValidDateStr(val)) return esc(val);
       var p = String(val).split('-');
-      if (p.length !== 3) return val;
       var y = parseInt(p[0], 10), m = parseInt(p[1], 10), d = parseInt(p[2], 10);
       var dt = new Date(y, m - 1, d);
       var dow = ['日', '月', '火', '水', '木', '金', '土'][dt.getDay()];
@@ -1116,19 +1214,51 @@
       document.getElementById('cfg-prefer-2h').checked = !!TIME_CFG.prefer2h;
       document.getElementById('cfg-rotate-tasks').checked = !!TIME_CFG.rotateTasks;
 
+      try {
+        await loadSchedulesFromSupabase();
+        try { await loadMasterFromSupabase(); } catch (eM) { MASTER_LOADED = false; showToast('⚠️ 作業マスタの共有取得に失敗しました（マスタはこの端末内の表示です）'); }
+        // マスタ読み込み後の設定値を画面へ反映
+        document.getElementById('cfg-day-start').value = String(TIME_CFG.dayStart);
+        document.getElementById('cfg-day-end').value = String(TIME_CFG.dayEnd);
+        document.getElementById('cfg-break-hour').value = String(TIME_CFG.breakHour);
+        document.getElementById('cfg-prefer-2h').checked = !!TIME_CFG.prefer2h;
+        document.getElementById('cfg-rotate-tasks').checked = !!TIME_CFG.rotateTasks;
+        if (MASTER_UNREGISTERED) showToast('作業マスタは未登録です（初期表示）。設定を保存すると共有登録されます');
+      } catch (e) {
+        console.warn('shared load:', e);
+        showToast('⚠️ 共有データの取得に失敗しました（この端末内の表示です。編集はできません）');
+      }
+      if (_localLoadFailed) showToast('⚠️ この端末内の保存データを読み取れませんでした');
       await reloadPorteData();
     }
 
+    var _porteSeq = 0;
     async function reloadPorteData() {
       var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      if (!isValidDateStr(dateStr)) { showToast('日付が正しくありません'); return; }
       var ym = dateStr.slice(0, 7);
+      var seq = ++_porteSeq;
       try {
+        // 共有スケジュール・マスタも再取得する
+        try {
+          await loadSchedulesFromSupabase();
+        } catch (e2) {
+          SCHEDULE_LOADED = false;
+          showToast('⚠️ 共有スケジュールの取得に失敗しました（編集はできません）');
+        }
+        try {
+          await loadMasterFromSupabase();
+        } catch (e3) {
+          MASTER_LOADED = false;
+          showToast('⚠️ 作業マスタの共有取得に失敗しました（マスタはこの端末内の表示です）');
+        }
         var res = await Promise.all([
           gas('getUsers'),
           gas('getAttendanceByDate', dateStr),
           gas('getTempByDate', dateStr),
-          gas('getClosedDays', ym).catch(function(){ return []; })
+          gas('getClosedDays', ym)
         ]);
+        if (seq !== _porteSeq) return;
         PORTE_USERS = (res[0] || []).filter(function(u) {
           if (!u) return false;
           if (u.enrollDate && u.enrollDate > dateStr) return false;
@@ -1148,13 +1278,16 @@
         });
         PORTE_TEMP_BY_DATE[dateStr] = tmpMap;
         PORTE_CLOSED_DAYS_BY_YM[ym] = Array.isArray(res[3]) ? res[3] : [];
+        PORTE_LOAD_OK[dateStr] = true;
 
         renderScheduleView();
         renderProficiencyTable();
         renderTaskMasterList();
       } catch (e) {
         console.error('Porte read error:', e);
-        showToast('⚠️ Porteデータの取得に失敗しました');
+        PORTE_LOAD_OK[dateStr] = false;
+        showToast('⚠️ Porteデータの取得に失敗しました（対象者が正しくない可能性があるため編集はできません）');
+        renderScheduleView();
       }
     }
 
@@ -1165,21 +1298,24 @@
           var res = await Promise.all([
             gas('getAttendanceByDate', dateStr),
             gas('getTempByDate', dateStr),
-            PORTE_CLOSED_DAYS_BY_YM[ym] ? Promise.resolve(PORTE_CLOSED_DAYS_BY_YM[ym]) : gas('getClosedDays', ym).catch(function(){ return []; })
+            PORTE_CLOSED_DAYS_BY_YM[ym] ? Promise.resolve(PORTE_CLOSED_DAYS_BY_YM[ym]) : gas('getClosedDays', ym)
           ]);
           var attMap = {};
           (res[0] || []).forEach(function(a) {
             if (a && a.userId) attMap[String(a.userId).trim()] = a;
           });
           PORTE_ATT_BY_DATE[dateStr] = attMap;
-
           var tmpMap = {};
           (res[1] || []).forEach(function(t) {
             if (t && t.userId) tmpMap[String(t.userId).trim()] = t;
           });
           PORTE_TEMP_BY_DATE[dateStr] = tmpMap;
           PORTE_CLOSED_DAYS_BY_YM[ym] = Array.isArray(res[2]) ? res[2] : [];
-        } catch (e) {}
+          PORTE_LOAD_OK[dateStr] = true;
+        } catch (e) {
+          PORTE_LOAD_OK[dateStr] = false;
+          showToast('⚠️ この日の出欠データを取得できませんでした（編集はできません）');
+        }
       }
     }
 
@@ -1217,7 +1353,7 @@
         var isRegDay = !isClosedDay && (days.indexOf(dow) >= 0);
 
         var status = isClosedDay ? '休所日' : (att ? (att.status || '出席') : (tmp ? '臨時' : (isRegDay ? '予定' : '予定外')));
-        var isAbsent = isClosedDay || ['欠席', '体調不良', '通院', '調整休'].indexOf(status) >= 0;
+        var isAbsent = isClosedDay || ['欠席', '体調不良', '通院', '調整休', 'お休み', '公休', '無断欠席'].indexOf(status) >= 0;
         var isScheduled = !isClosedDay && !isAbsent && (isRegDay || !!tmp || (att && ['出席', '遅刻', '早退', '予定'].indexOf(att.status) >= 0));
 
         if (!isScheduled && !showAll) return;
@@ -1279,8 +1415,21 @@
     // =========================================================================
     // 自動割り当てエンジン（熟練度優先・午前/午後で異なる得意作業へバランス振り分け）
     // =========================================================================
-    function autoGenerateSchedule() {
+    async function autoGenerateSchedule() {
+      if (!requireScheduleLoaded()) return;
       var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      if (!isValidDateStr(dateStr)) { showToast('日付が正しくありません'); return; }
+      if (PORTE_LOAD_OK[dateStr] === false) { showToast('⚠️ 出欠データを取得できていないため自動割り当てできません'); return; }
+      var existing = SAVED_SCHEDULES[dateStr] || {};
+      var existingCount = 0;
+      Object.keys(existing).forEach(function(uid) {
+        Object.keys(existing[uid] || {}).forEach(function(h) {
+          var c = existing[uid][h];
+          if (c && c.type === 'task' && c.taskId) existingCount++;
+        });
+      });
+      if (existingCount > 0 && !confirm(formatJpDateWithDow(dateStr) + ' には既に ' + existingCount + ' コマの割り当てがあります。\n自動割り当てで全て上書きしますか？（手動調整も消えます）')) return;
+      if (isFacilityClosedDate(dateStr) && !confirm('この日は休所日です。それでも自動割り当てしますか？')) return;
       var users = getUsersForDate(dateStr);
       if (users.length === 0) {
         showToast('対象となるメンバーさんがいません');
@@ -1698,20 +1847,33 @@
         }
       });
 
+      var prevSched = SAVED_SCHEDULES[dateStr];
       SAVED_SCHEDULES[dateStr] = daySched;
-      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
-      syncScheduleDayToSupabase(dateStr, false);
       renderScheduleView();
+      var ok = await syncScheduleDayToSupabase(dateStr, false);
+      if (!ok) {
+        if (prevSched) SAVED_SCHEDULES[dateStr] = prevSched; else delete SAVED_SCHEDULES[dateStr];
+        renderScheduleView();
+        return;
+      }
+      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
       showToast('✨ 午前・午後で得意作業をバランスよく自動割り当てしました');
     }
 
-    function clearDaySchedule() {
+    async function clearDaySchedule() {
+      if (!requireScheduleLoaded()) return;
       var dateStr = document.getElementById('sched-date').value || getTodayStr();
       if (!confirm(formatJpDateWithDow(dateStr) + ' のスケジュール割り当てをクリアしますか？')) return;
-      delete SAVED_SCHEDULES[dateStr];
-      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
-      syncScheduleDayToSupabase(dateStr, true);
+      var prev = SAVED_SCHEDULES[dateStr];
+      SAVED_SCHEDULES[dateStr] = {};
       renderScheduleView();
+      var ok = await syncScheduleDayToSupabase(dateStr, true);
+      if (!ok) {
+        if (prev) SAVED_SCHEDULES[dateStr] = prev; else delete SAVED_SCHEDULES[dateStr];
+        renderScheduleView();
+        return;
+      }
+      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
       showToast('スケジュールをクリアしました');
     }
 
@@ -1776,16 +1938,16 @@
           }
 
           if (cell.type === 'break') {
-            rowsHtml += '<td class="slot-cell slot-break" onclick="openSlotModal(\'' + u.id + '\',' + h + ')">🍱 休憩</td>';
+            rowsHtml += '<td class="slot-cell slot-break" onclick="openSlotModal(\'' + escJs(u.id) + '\',' + h + ')">🍱 休憩</td>';
           } else if (cell.type === 'off') {
-            rowsHtml += '<td class="slot-cell slot-off" onclick="openSlotModal(\'' + u.id + '\',' + h + ')">時間外</td>';
+            rowsHtml += '<td class="slot-cell slot-off" onclick="openSlotModal(\'' + escJs(u.id) + '\',' + h + ')">時間外</td>';
           } else if (cell.type === 'task' && cell.taskId) {
             var task = TASKS.find(function(t){ return t.id === cell.taskId; });
             if (task) {
               var lv = getProfLevel(u.id, task.id);
               var durBadge = (cell.spanTag === '2h-1') ? '【2時間①】' : (cell.spanTag === '2h-2') ? '【2時間②】' : '';
-              rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + u.id + '\',' + h + ')">' +
-                '<div class="slot-task-box" style="background:' + esc(task.color || '#e0f2fe') + ';">' +
+              rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + escJs(u.id) + '\',' + h + ')">' +
+                '<div class="slot-task-box" style="background:' + safeColor(task.color) + ';">' +
                   '<div class="slot-task-name">' + esc(task.icon || '') + ' ' + esc(task.name) + '</div>' +
                   '<div class="slot-task-sub">' +
                     '<span>熟練:' + profSymbol(lv) + '</span>' +
@@ -1794,10 +1956,10 @@
                 '</div>' +
               '</td>';
             } else {
-              rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + u.id + '\',' + h + ')"><div class="slot-empty-box">未割当</div></td>';
+              rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + escJs(u.id) + '\',' + h + ')"><div class="slot-empty-box">未割当</div></td>';
             }
           } else {
-            rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + u.id + '\',' + h + ')"><div class="slot-empty-box">＋ 割当</div></td>';
+            rowsHtml += '<td class="slot-cell" onclick="openSlotModal(\'' + escJs(u.id) + '\',' + h + ')"><div class="slot-empty-box">＋ 割当</div></td>';
           }
         });
 
@@ -1854,7 +2016,7 @@
           countBadge = '<span style="color:var(--pri);background:var(--pri-light);padding:2px 8px;border-radius:999px;">計 ' + cur + ' コマ</span>';
         }
         return '<div class="summary-chip">' +
-          '<span class="dot" style="background:' + esc(t.color) + ';border:1px solid rgba(0,0,0,0.2);"></span>' +
+          '<span class="dot" style="background:' + safeColor(t.color) + ';border:1px solid rgba(0,0,0,0.2);"></span>' +
           '<span>' + esc(t.icon) + ' ' + esc(t.name) + ' <small style="color:var(--sub);">(' + durText + ')</small></span>' +
           countBadge +
         '</div>';
@@ -1891,11 +2053,11 @@
         var can2h = (nextHour < Number(TIME_CFG.dayEnd) && nextHour !== Number(TIME_CFG.breakHour));
 
         html += '<div style="display:flex;gap:6px;align-items:center;">' +
-          '<button class="btn" style="flex:1;justify-content:space-between;background:' + esc(t.color) + ';border-color:rgba(0,0,0,0.15);" onclick="applySlotChoice(\'task\', \'' + t.id + '\', 1)">' +
+          '<button class="btn" style="flex:1;justify-content:space-between;background:' + safeColor(t.color) + ';border-color:rgba(0,0,0,0.15);" onclick="applySlotChoice(\'task\', \'' + escJs(t.id) + '\', 1)">' +
             '<span>' + esc(t.icon) + ' ' + esc(t.name) + ' <small>(1時間)</small></span>' +
             '<span class="badge-pill prof-lv-' + lv + '">' + profBadgeText(lv) + '</span>' +
           '</button>' +
-          (can2h ? '<button class="btn" style="background:' + esc(t.color) + ';border-color:rgba(0,0,0,0.2);font-size:12px;" onclick="applySlotChoice(\'task\', \'' + t.id + '\', 2)" title="このコマと次のコマの2時間連続で割り当てます">2時間連続</button>' : '') +
+          (can2h ? '<button class="btn" style="background:' + safeColor(t.color) + ';border-color:rgba(0,0,0,0.2);font-size:12px;" onclick="applySlotChoice(\'task\', \'' + escJs(t.id) + '\', 2)" title="このコマと次のコマの2時間連続で割り当てます">2時間連続</button>' : '') +
         '</div>';
       });
 
@@ -1915,11 +2077,14 @@
       _editingSlot = null;
     }
 
-    function applySlotChoice(type, taskId, spanHours) {
+    async function applySlotChoice(type, taskId, spanHours) {
       if (!_editingSlot) return;
+      if (!requireScheduleLoaded()) return;
       var d = _editingSlot.dateStr;
       var uid = _editingSlot.userId;
       var h = _editingSlot.hour;
+      if (PORTE_LOAD_OK[d] === false) { showToast('⚠️ 出欠データを取得できていないため編集できません'); return; }
+      var prev = SAVED_SCHEDULES[d] ? JSON.parse(JSON.stringify(SAVED_SCHEDULES[d])) : null;
 
       if (!SAVED_SCHEDULES[d]) SAVED_SCHEDULES[d] = {};
       if (!SAVED_SCHEDULES[d][uid]) SAVED_SCHEDULES[d][uid] = {};
@@ -1933,10 +2098,15 @@
         SAVED_SCHEDULES[d][uid][h] = { type: type, taskId: null };
       }
 
-      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
-      syncScheduleDayToSupabase(d, false);
       closeSlotModal();
       renderScheduleView();
+      var ok = await syncScheduleDayToSupabase(d, false);
+      if (!ok) {
+        if (prev) SAVED_SCHEDULES[d] = prev; else delete SAVED_SCHEDULES[d];
+        renderScheduleView();
+        return;
+      }
+      saveLocal(STORAGE_KEYS.DAYS, SAVED_SCHEDULES);
     }
 
     // =========================================================================
@@ -1971,23 +2141,23 @@
         var row = '<tr><td style="text-align:left;padding-left:12px;font-weight:800;">' + esc(u.name) + '</td>';
         TASKS.forEach(function(t) {
           var lv = getProfLevel(uid, t.id);
-          row += '<td><button class="prof-btn prof-lv-' + lv + '" onclick="cycleProficiency(\'' + uid + '\',\'' + t.id + '\')">' + profBadgeText(lv) + '</button></td>';
+          row += '<td><button class="prof-btn prof-lv-' + lv + '" onclick="cycleProficiency(\'' + escJs(uid) + '\',\'' + escJs(t.id) + '\')">' + profBadgeText(lv) + '</button></td>';
         });
         row += '</tr>';
         return row;
       }).join('');
     }
 
-    function cycleProficiency(userId, taskId) {
+    async function cycleProficiency(userId, taskId) {
       var cur = getProfLevel(userId, taskId);
-      // 3(◎) -> 2(〇) -> 1(△) -> 0(✕) -> 3(◎)
       var next = (cur === 3) ? 2 : (cur === 2) ? 1 : (cur === 1) ? 0 : 3;
       setProfLevel(userId, taskId, next);
       renderProficiencyTable();
+      await saveMasterToSupabase();
     }
 
-    function setAllProficiency(lv) {
-      if (!confirm('全員の熟練度を「' + profBadgeText(lv) + '」に一括設定しますか？')) return;
+    async function setAllProficiency(lv) {
+      if (!confirm('表示中の' + PORTE_USERS.length + '名の熟練度を「' + profBadgeText(lv) + '」に一括設定しますか？')) return;
       PORTE_USERS.forEach(function(u) {
         var uid = String(u.id).trim();
         if (!PROFICIENCY[uid]) PROFICIENCY[uid] = {};
@@ -1997,7 +2167,7 @@
       });
       saveLocal(STORAGE_KEYS.PROF, PROFICIENCY);
       renderProficiencyTable();
-      showToast('全員の熟練度を更新しました');
+      if (await saveMasterToSupabase()) showToast('全員の熟練度を更新しました');
     }
 
     // =========================================================================
@@ -2012,7 +2182,8 @@
         return;
       }
 
-      listEl.innerHTML = TASKS.map(function(t) {
+      var noteHtml = MASTER_UNREGISTERED ? '<div style="padding:10px 14px;color:#b45309;background:#fffbeb;border:1px solid #f59e0b;border-radius:8px;margin-bottom:10px;font-weight:700;">作業マスタは未登録です（初期表示）。保存すると共有登録されます。</div>' : '';
+      listEl.innerHTML = noteHtml + TASKS.map(function(t) {
         var durLabel = t.durationMode === '2_strict' ? '⏱️ 2時間連続のみ' : (t.durationMode === '2' ? '⏱️ 2時間連続優先' : '⏱️ 1時間単位');
         var perLabel = t.period === 'am' ? '🌅 午前のみ' : (t.period === 'pm' ? '🌇 午後のみ' : '☀️ 終日');
         var req = Number(t.requiredDailySlots) || 0;
@@ -2020,7 +2191,7 @@
           ? '<span class="badge-pill" style="background:#fef3c7;color:#b45309;border:1px solid #f59e0b;">🚨 1日必須: ' + req + ' コマ</span>'
           : '<span class="badge-pill">1日必須: 指定なし</span>';
         return '<div class="task-item">' +
-          '<div class="task-color-swatch" style="background:' + esc(t.color) + ';"></div>' +
+          '<div class="task-color-swatch" style="background:' + safeColor(t.color) + ';"></div>' +
           '<div class="task-info">' +
             '<div class="task-title"><span>' + esc(t.icon) + '</span><span>' + esc(t.name) + '</span></div>' +
             '<div class="task-meta">' +
@@ -2032,26 +2203,28 @@
           '</div>' +
           '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">' +
             '<div style="display:flex;gap:6px;">' +
-              '<button class="btn" onclick="openTaskModal(\'' + t.id + '\')" style="padding:6px 10px;">✏️ 編集</button>' +
-              '<button class="btn btn-danger" onclick="deleteTaskMaster(\'' + t.id + '\')" style="padding:6px 10px;">🗑</button>' +
+              '<button class="btn" onclick="openTaskModal(\'' + escJs(t.id) + '\')" style="padding:6px 10px;">✏️ 編集</button>' +
+              '<button class="btn btn-danger" onclick="deleteTaskMaster(\'' + escJs(t.id) + '\')" style="padding:6px 10px;">🗑</button>' +
             '</div>' +
             '<label style="font-size:11.5px;font-weight:700;color:var(--sub);display:inline-flex;align-items:center;gap:4px;background:#faf6f0;padding:4px 8px;border-radius:8px;border:1px solid var(--bdr);" title="1日に最低限確保したい合計コマ数（0で指定なし）">' +
               '<span>必須コマ:</span>' +
-              '<input type="number" min="0" max="100" value="' + req + '" onchange="quickChangeRequiredSlots(\'' + t.id + '\', this.value)" style="width:48px;padding:3px 4px;border:1px solid var(--bdr);border-radius:5px;font-weight:800;text-align:center;">' +
+              '<input type="number" min="0" max="100" value="' + req + '" onchange="quickChangeRequiredSlots(\'' + escJs(t.id) + '\', this.value)" style="width:48px;padding:3px 4px;border:1px solid var(--bdr);border-radius:5px;font-weight:800;text-align:center;">' +
             '</label>' +
           '</div>' +
         '</div>';
       }).join('');
     }
 
-    function quickChangeRequiredSlots(taskId, val) {
+    async function quickChangeRequiredSlots(taskId, val) {
       var t = TASKS.find(function(x){ return x.id === taskId; });
       if (!t) return;
-      t.requiredDailySlots = Math.max(0, parseInt(val, 10) || 0);
+      var n = Number(val);
+      if (!Number.isInteger(n) || n < 0 || n > 100) { alert('必須コマ数は0〜100の整数で入力してください'); renderTaskMasterList(); return; }
+      t.requiredDailySlots = n;
       saveLocal(STORAGE_KEYS.TASKS, TASKS);
       renderTaskMasterList();
       renderScheduleView();
-      showToast('「' + t.name + '」の1日必須コマ数を ' + t.requiredDailySlots + ' コマに設定しました');
+      if (await saveMasterToSupabase()) showToast('「' + t.name + '」の1日必須コマ数を ' + t.requiredDailySlots + ' コマに設定しました');
     }
 
     function openTaskModal(taskId) {
@@ -2073,7 +2246,7 @@
       document.getElementById('task-modal').classList.remove('show');
     }
 
-    function saveTaskModal() {
+    async function saveTaskModal() {
       var id = document.getElementById('tm-id').value;
       var name = document.getElementById('tm-name').value.trim();
       var icon = document.getElementById('tm-icon').value.trim() || '📦';
@@ -2088,6 +2261,11 @@
         alert('作業名を入力してください');
         return;
       }
+      if (name.length > 50) { alert('作業名は50文字以内で入力してください'); return; }
+      if (TASKS.some(function(x){ return x.id !== id && x.name === name; })) { alert('同じ名前の作業がすでにあります'); return; }
+      if (minPeople > maxPeople) { alert('1枠目標人数は上限人数以下にしてください'); return; }
+      if (requiredDailySlots > 100) { alert('1日必須コマ数は100以下にしてください'); return; }
+      if (!/^#[0-9a-fA-F]{6}$/.test(color)) color = '#dcfce7';
 
       if (id) {
         var idx = TASKS.findIndex(function(x){ return x.id === id; });
@@ -2104,36 +2282,50 @@
       renderTaskMasterList();
       renderProficiencyTable();
       renderScheduleView();
-      showToast('作業種別を保存しました');
+      if (await saveMasterToSupabase()) showToast('作業種別を保存しました');
     }
 
-    function deleteTaskMaster(taskId) {
+    async function deleteTaskMaster(taskId) {
       var t = TASKS.find(function(x){ return x.id === taskId; });
       if (!t) return;
-      if (!confirm('作業「' + t.name + '」を削除しますか？')) return;
+      var used = 0;
+      Object.keys(SAVED_SCHEDULES).forEach(function(d) {
+        Object.keys(SAVED_SCHEDULES[d] || {}).forEach(function(uid) {
+          Object.keys(SAVED_SCHEDULES[d][uid] || {}).forEach(function(h) {
+            var c = SAVED_SCHEDULES[d][uid][h];
+            if (c && c.taskId === taskId) used++;
+          });
+        });
+      });
+      if (!confirm('作業「' + t.name + '」を削除しますか？' + (used ? '\n読み込み済みスケジュールに ' + used + ' コマの割り当てがあり、未割当表示になります。' : ''))) return;
       TASKS = TASKS.filter(function(x){ return x.id !== taskId; });
       saveLocal(STORAGE_KEYS.TASKS, TASKS);
       renderTaskMasterList();
       renderProficiencyTable();
       renderScheduleView();
-      showToast('作業種別を削除しました');
+      if (await saveMasterToSupabase()) showToast('作業種別を削除しました');
     }
 
-    function saveTimeConfig() {
-      TIME_CFG.dayStart = parseInt(document.getElementById('cfg-day-start').value, 10) || 9;
-      TIME_CFG.dayEnd = parseInt(document.getElementById('cfg-day-end').value, 10) || 16;
-      TIME_CFG.breakHour = parseInt(document.getElementById('cfg-break-hour').value, 10);
+    async function saveTimeConfig() {
+      var dayStart = parseInt(document.getElementById('cfg-day-start').value, 10);
+      var dayEnd = parseInt(document.getElementById('cfg-day-end').value, 10);
+      var breakHour = parseInt(document.getElementById('cfg-break-hour').value, 10);
+      if (isNaN(dayStart) || isNaN(dayEnd) || dayStart < 0 || dayEnd > 24 || dayEnd <= dayStart) {
+        alert('開始・終了時刻を正しく設定してください');
+        return;
+      }
+      if (!isNaN(breakHour) && breakHour >= 0 && (breakHour < dayStart || breakHour >= dayEnd)) {
+        alert('休憩時間は開始〜終了の範囲内で設定してください');
+        return;
+      }
+      TIME_CFG.dayStart = dayStart;
+      TIME_CFG.dayEnd = dayEnd;
+      TIME_CFG.breakHour = breakHour;
       TIME_CFG.prefer2h = document.getElementById('cfg-prefer-2h').checked;
       TIME_CFG.rotateTasks = document.getElementById('cfg-rotate-tasks').checked;
-
-      if (TIME_CFG.dayEnd <= TIME_CFG.dayStart) {
-        TIME_CFG.dayEnd = TIME_CFG.dayStart + 1;
-        document.getElementById('cfg-day-end').value = String(TIME_CFG.dayEnd);
-      }
-
       saveLocal(STORAGE_KEYS.CFG, TIME_CFG);
       renderScheduleView();
-      showToast('⏰ 時間枠・休憩時間の設定を反映しました');
+      if (await saveMasterToSupabase()) showToast('⏰ 時間枠・休憩時間の設定を反映しました');
     }
 
     // =========================================================================
@@ -2153,9 +2345,18 @@
       if (viewName === 'schedule') renderScheduleView();
     }
 
+    var _dateSeq = 0;
     async function onDateChange() {
-      var dateStr = document.getElementById('sched-date').value || getTodayStr();
+      var dateStr = document.getElementById('sched-date').value;
+      if (!isValidDateStr(dateStr)) {
+        showToast('日付が正しくありません');
+        document.getElementById('sched-date').value = getTodayStr();
+        dateStr = getTodayStr();
+      }
+      var seq = ++_dateSeq;
       await ensureDateLoaded(dateStr);
+      if (seq !== _dateSeq) return;
+      if (document.getElementById('sched-date').value !== dateStr) return;
       renderScheduleView();
     }
 

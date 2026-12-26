@@ -66,6 +66,8 @@ canvas{border:2px solid #ddd;border-radius:10px;width:100%;height:200px;touch-ac
 .spin{width:24px;height:24px;border:3px solid #ddd;border-top-color:#5d4037;border-radius:50%;animation:sp .6s linear infinite;margin:0 auto}
 @keyframes sp{to{transform:rotate(360deg)}}
 .loading-center{display:flex;flex-direction:column;align-items:center;gap:10px;padding:40px;color:#888}
+.pin-input{width:100%;padding:16px;border:2px solid #d7ccc8;border-radius:12px;font-size:28px;font-weight:900;text-align:center;letter-spacing:12px;margin:8px 0 16px}
+.pin-label{font-size:14px;font-weight:700;color:#5d4037;text-align:center}
 </style>
 </head>
 <body>
@@ -96,6 +98,11 @@ canvas{border:2px solid #ddd;border-radius:10px;width:100%;height:200px;touch-ac
 var sb=(window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 if(window.PorteAuth){PorteAuth.ensureAuth(sb);}
 var TCData=null,STData=null,currentMode='user';
+var CURRENT_PROFILE=null,_loadSeq=0,_submitting=false,_modalDate=null,_successTimer=null,_loadedDate=_today();
+function esc(v){return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function escJs(v){return esc(String(v==null?'':v).split('\\').join('\\\\').split("'").join("\\'"));}
+async function loadCurrentProfile(){try{CURRENT_PROFILE=await HitotsugiAuth.getCurrentProfile();}catch(e){CURRENT_PROFILE=null;}return CURRENT_PROFILE;}
+function isOwnStaff(staffId){return !!(CURRENT_PROFILE&&(CURRENT_PROFILE.role==='staff'||CURRENT_PROFILE.role==='admin')&&String(CURRENT_PROFILE.staffId||CURRENT_PROFILE.legacyStaffId||'')===String(staffId));}
 
 function _today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function _now(){var d=new Date();return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');}
@@ -123,7 +130,7 @@ function getUserScheduleForDate(user, dateStr) {
     try { hist = JSON.parse(hist); } catch(e) { hist = null; }
   }
   if (!hist || !Array.isArray(hist) || hist.length === 0) return def;
-  var target = (typeof dateStr === 'string' && dateStr.length >= 10) ? dateStr.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  var target = (typeof dateStr === 'string' && dateStr.length >= 10) ? dateStr.slice(0, 10) : _today();
   var sorted = hist.slice().filter(function(item){ return item && typeof item === 'object'; }).sort(function(a, b){
     var da = a.startDate || a.effectiveDate || '1970-01-01';
     var db = b.startDate || b.effectiveDate || '1970-01-01';
@@ -165,7 +172,7 @@ async function getTimecardUsers(){
     if(u.userStatus==='利用終了'&&!u.endDate)return;
     if(u.enrollDate&&u.enrollDate>today2)return;
     if(u.endDate&&u.endDate<today2)return;
-    var rec=null;att.forEach(function(a){if(String(a.userId)===String(u.id))rec=a;});
+    var rec=null,recCount=0;att.forEach(function(a){if(String(a.userId)===String(u.id)){rec=a;recCount++;}});
 
     var isOffStatus=rec&&['欠席','体調不良','通院','調整休','お休み','公休','無断欠席'].indexOf(rec.status)>=0;
     var sc=getUserScheduleForDate(u,today2);
@@ -182,7 +189,7 @@ async function getTimecardUsers(){
       status:rec?rec.status:'',
       clockedIn:rec&&rec.startTime?true:false,
       clockedOut:rec&&rec.endTime?true:false,
-      startTime:rec?rec.startTime:'',endTime:rec?rec.endTime:''});
+      startTime:rec?rec.startTime:'',endTime:rec?rec.endTime:'',recId:rec?rec.id:'',recCount:recCount});
   });
   return{users:result,date:today2,dow:dow2,isTodayClosed:isTodayClosed};
 }
@@ -218,7 +225,7 @@ async function getStaffTimecard(){
     if(lid==='administrator'||sname==='administrator')return;
     if(s.startDate&&s.startDate>today2)return;
     if(s.endDate&&s.endDate<today2)return;
-    var rec=null;att.forEach(function(a){if(String(a.staffId)===String(s.id))rec=a;});
+    var rec=null,recCount=0;att.forEach(function(a){if(String(a.staffId)===String(s.id)){rec=a;recCount++;}});
     var shRec=null;shifts.forEach(function(sh){if(String(sh.staffId)===String(s.id))shRec=sh;});
     var plannedShift=(shRec&&shRec.pattern&&shRec.pattern!=='休')?shRec.pattern:'日勤';
     var shift=(rec&&rec.shift)?rec.shift:plannedShift;
@@ -226,67 +233,61 @@ async function getStaffTimecard(){
       clockedIn:rec&&rec.startTime?true:false,
       clockedOut:rec&&rec.endTime?true:false,
       startTime:rec?rec.startTime:'',endTime:rec?rec.endTime:'',shift:shift,
-      plannedShift:plannedShift});
+      plannedShift:plannedShift,recCount:recCount});
   });
   return{staff:result,date:today2,dow:dow2};
 }
 
-async function staffClockIn(staffId){
-  var today2=_today();var now=_now();
-  var r=await sb.from('スタッフ出欠').select('*').eq('staffId',staffId).eq('date',today2).limit(1);
-  var existing=(r.data&&r.data.length>0)?r.data[0]:null;
-  var rShift=await sb.from('シフト').select('pattern').eq('staffId',staffId).eq('date',today2).limit(1);
-  var planned=(rShift.data&&rShift.data.length>0&&rShift.data[0].pattern&&rShift.data[0].pattern!=='休')?rShift.data[0].pattern:'日勤';
-  var shift=(existing&&existing.shift)?existing.shift:planned;
-  if(existing){
-    _mustAffected(await sb.from('スタッフ出欠').update({startTime:now,shift:shift}).eq('id',existing.id).select());
-  }else{
-    var rec={id:_genId('sa'),staffId:staffId,date:today2,startTime:now,endTime:null,shift:shift};
-    for(var retry=0;retry<10;retry++){
-      var ir=await sb.from('スタッフ出欠').insert([rec]).select();
-      if(!ir.error){_mustAffected(ir);break;}
-      if(ir.error.message&&ir.error.message.indexOf('Could not find the')>=0){
-        var m=ir.error.message.match(/find the '([^']+)'/);if(m){delete rec[m[1]];continue;}
-      }
-      throw ir.error;
-    }
+async function staffClock(staffId,action,pin){
+  var rpc=await sb.rpc('staff_timecard_clock',{p_staff_id:String(staffId),p_pin:pin||null,p_action:action});
+  if(rpc.error){
+    var msg=String(rpc.error.message||rpc.error);
+    if(/staff_timecard_clock|Could not find|does not exist|schema cache/i.test(msg))throw new Error('職員打刻の本人確認機能が未設定です（修正SQL_14の実行が必要です）');
+    throw rpc.error;
   }
-  return{success:true,time:now,shift:shift};
+  var d=rpc.data;
+  if(!d||d.ok!==true)throw new Error((d&&d.error)||'打刻できませんでした');
+  return{success:true,time:d.time,shift:d.shift||''};
 }
-
-async function staffClockOut(staffId){
-  var today2=_today();var now=_now();
-  var r=await sb.from('スタッフ出欠').select('id').eq('staffId',staffId).eq('date',today2).limit(1);
-  if(!r.data||r.data.length===0)throw new Error('出勤記録がありません');
-  _mustAffected(await sb.from('スタッフ出欠').update({endTime:now}).eq('id',r.data[0].id).select());
-  return{success:true,time:now};
-}
+async function staffClockIn(staffId,pin){return staffClock(staffId,'in',pin);}
+async function staffClockOut(staffId,pin){return staffClock(staffId,'out',pin);}
 
 // --- 利用者 clockIn/clockOut ---
 async function clockIn(userId,signatureDataUrl){
   var today2=_today();var now=_now();
-  var r=await sb.from('出欠').select('*').eq('userId',userId).eq('date',today2).limit(1);
+  var r=await sb.from('出欠').select('*').eq('userId',userId).eq('date',today2);
+  if(r.error)throw r.error;
+  if(r.data&&r.data.length>1)throw new Error('本日の出欠記録が重複しています。職員に確認してください');
   var existing=(r.data&&r.data.length>0)?r.data[0]:null;
+  if(existing&&existing.startTime)throw new Error('すでに出勤打刻されています（'+existing.startTime+'）');
   var r2=await sb.from('利用者').select('*').eq('id',userId).limit(1);
+  if(r2.error)throw r2.error;
   var user=(r2.data&&r2.data.length>0)?r2.data[0]:null;
   if(!user)throw new Error('利用者が見つかりません');
-  var r3=await sb.from('作業種別').select('id').limit(1);
-  var defaultWt=(r3.data&&r3.data.length>0)?r3.data[0].id:'';
+  if(user.enrollDate&&user.enrollDate>today2)throw new Error('利用開始前のため打刻できません');
+  if(user.endDate&&user.endDate<today2)throw new Error('利用終了後のため打刻できません');
   if(existing){
-    _mustAffected(await sb.from('出欠').update({startTime:now,status:'出席',signature:signatureDataUrl||null}).eq('userId',userId).eq('date',today2).select());
+    var keepStatus=['遅刻','早退'].indexOf(existing.status)>=0?existing.status:'出席';
+    var upd=await sb.from('出欠').update({startTime:now,status:keepStatus,signature:signatureDataUrl||null})
+      .eq('id',existing.id).is('startTime',null).select();
+    if(upd.error)throw upd.error;
+    if(!upd.data||upd.data.length===0)throw new Error('すでに打刻されているか、記録が更新されました。画面を更新してください');
   }else{
-    var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(user, today2) : user;
+    var r3=await sb.from('作業種別').select('id').limit(1);
+    if(r3.error)throw r3.error;
+    var defaultWt=(r3.data&&r3.data.length>0)?r3.data[0].id:'';
+    var sc=getUserScheduleForDate(user,today2);
     var rec={id:_genId('a'),userId:userId,date:today2,status:'出席',startTime:now,endTime:null,
       breakMin:String(sc.breakMin!==undefined&&sc.breakMin!==null&&sc.breakMin!==''?sc.breakMin:60),workTypeId:sc.workTypeId||defaultWt,workTypeIdPm:sc.workTypeIdPm||sc.workTypeId||defaultWt,
       bento:sc.bento||'なし',bentoPaymentMethod:sc.bentoPaymentMethod||user.bentoPaymentMethod||'工賃払い',pickup:sc.pickup||'なし',signature:signatureDataUrl||null};
-    var safe={};var cols=Object.keys(rec);
-    for(var i=0;i<cols.length;i++){var v=rec[cols[i]];safe[cols[i]]=v===''?null:v;}
+    var safe={};Object.keys(rec).forEach(function(k){safe[k]=rec[k]===''?null:rec[k];});
     for(var retry=0;retry<10;retry++){
       var ir=await sb.from('出欠').insert([safe]).select();
       if(!ir.error){_mustAffected(ir);break;}
       if(ir.error.message&&ir.error.message.indexOf('Could not find the')>=0){
         var m=ir.error.message.match(/find the '([^']+)'/);if(m){delete safe[m[1]];continue;}
       }
+      if(ir.error.code==='23505')throw new Error('すでに打刻されています。画面を更新してください');
       throw ir.error;
     }
   }
@@ -295,12 +296,16 @@ async function clockIn(userId,signatureDataUrl){
 async function clockOut(userId){
   var today2=_today();var now=_now();
   var r=await sb.from('出欠').select('*').eq('userId',userId).eq('date',today2);
-  if(!r.data||r.data.length===0){
-    // If missing attendance row, create one with clock-out time
-    _mustAffected(await sb.from('出欠').insert([{id:_genId('a'),userId:userId,date:today2,status:'出席',startTime:'10:00',endTime:now}]).select());
-  }else{
-    _mustAffected(await sb.from('出欠').update({endTime:now,status:'出席'}).eq('userId',userId).eq('date',today2).select());
-  }
+  if(r.error)throw r.error;
+  if(!r.data||r.data.length===0)throw new Error('出勤記録がありません。職員に確認してください');
+  if(r.data.length>1)throw new Error('本日の出欠記録が重複しています。職員に確認してください');
+  var existing=r.data[0];
+  if(!existing.startTime)throw new Error('出勤打刻がありません。職員に確認してください');
+  if(existing.endTime)throw new Error('すでに退勤打刻されています（'+existing.endTime+'）');
+  if(now<existing.startTime)throw new Error('退勤時刻が出勤時刻より前です。職員に確認してください');
+  var upd=await sb.from('出欠').update({endTime:now}).eq('id',existing.id).is('endTime',null).not('startTime','is',null).select();
+  if(upd.error)throw upd.error;
+  if(!upd.data||upd.data.length===0)throw new Error('すでに打刻されているか、記録が更新されました。画面を更新してください');
   return{success:true,time:now};
 }
 
@@ -389,20 +394,32 @@ function switchMode(mode){
 }
 
 async function loadData(){
+  var seq=++_loadSeq;
   document.getElementById('main').innerHTML='<div class="loading-center"><div class="spin"></div><span>読み込み中...</span></div>';
   try{
     if(window.PorteAuth)await PorteAuth.ensureAuth(sb);
+    await loadCurrentProfile();
     if(currentMode==='user'){
-      TCData=await getTimecardUsers();
+      var data=await getTimecardUsers();
+      if(seq!==_loadSeq)return;
+      TCData=data;_loadedDate=data.date;
       document.getElementById('hd-date').textContent=TCData.date.replace(/-/g,'/')+'（'+TCData.dow+'）';
       renderUserGrid();
     }else{
-      STData=await getStaffTimecard();
+      var sdata=await getStaffTimecard();
+      if(seq!==_loadSeq)return;
+      STData=sdata;_loadedDate=sdata.date;
       document.getElementById('hd-date').textContent=STData.date.replace(/-/g,'/')+'（'+STData.dow+'）';
       renderStaffGrid();
     }
-  }catch(e){document.getElementById('main').innerHTML='<div class="msg">読み込みエラー: '+e+'</div>';}
+  }catch(e){if(seq===_loadSeq)document.getElementById('main').innerHTML='<div class="msg">読み込みエラー: '+esc(e&&e.message||e)+'<br><br><button class="btn-clock btn-in" style="max-width:320px;margin:0 auto" onclick="loadData()">もう一度読み込む</button></div>';}
 }
+// 日付が変わったら開いている画面・モーダルを当日に切り替える
+setInterval(function(){
+  if(_today()!==_loadedDate&&!_submitting){
+    closeModal();closeSuccess();_loadedDate=_today();loadData();
+  }
+},30000);
 
 // --- 利用者グリッド ---
 function renderUserGrid(){
@@ -419,11 +436,11 @@ function renderUserGrid(){
   var html='<div class="user-grid">';
   users.forEach(function(u){
     var cls='user-card',statusHtml='';
-    if(u.clockedIn&&u.clockedOut){cls+=' done-both';statusHtml='<div class="status out">✅ 退勤済</div><div class="time-info">'+u.startTime+' 〜 '+u.endTime+'</div>';}
-    else if(u.clockedIn){cls+=' done-in';statusHtml='<div class="status in">🟢 出勤中</div><div class="time-info">'+u.startTime+' 〜</div>';}
+    if(u.clockedIn&&u.clockedOut){cls+=' done-both';statusHtml='<div class="status out">✅ 退勤済</div><div class="time-info">'+esc(u.startTime)+' 〜 '+esc(u.endTime)+'</div>';}
+    else if(u.clockedIn){cls+=' done-in';statusHtml='<div class="status in">🟢 出勤中</div><div class="time-info">'+esc(u.startTime)+' 〜</div>';}
     else if(u.isTemp){statusHtml='<div class="status scheduled" style="background:#fff3e0;color:#c07830;font-weight:700">★臨時</div><div class="time-info">'+u.scheduleStart+' 〜 '+u.scheduleEnd+'</div>';}
     else{statusHtml='<div class="status scheduled">予定</div><div class="time-info">'+u.scheduleStart+' 〜 '+u.scheduleEnd+'</div>';}
-    html+='<div class="'+cls+'" onclick="openClock(\''+u.id+'\')"><div class="name">'+u.name+'</div><div class="furigana">'+u.furigana+'</div>'+statusHtml+'</div>';
+    html+='<div class="'+cls+'" onclick="openClock(\''+escJs(u.id)+'\')"><div class="name">'+esc(u.name)+'</div><div class="furigana">'+esc(u.furigana)+'</div>'+statusHtml+(u.recCount>1?'<div class="time-info" style="color:#c62828;font-weight:700">記録重複・職員確認</div>':'')+'</div>';
   });
   html+='</div>';document.getElementById('main').innerHTML=html;
 }
@@ -437,34 +454,39 @@ function renderStaffGrid(){
     var cls='user-card',statusHtml='';
     if(s.clockedIn&&s.clockedOut){
       cls+=' done-both';
-      statusHtml='<div class="status out">✅ 退勤済</div><div class="time-info">'+s.startTime+' 〜 '+s.endTime+'</div>';
-      if(s.shift)statusHtml+='<div class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+'">'+s.shift+'</div>';
+      statusHtml='<div class="status out">✅ 退勤済</div><div class="time-info">'+esc(s.startTime)+' 〜 '+esc(s.endTime)+'</div>';
+      if(s.shift)statusHtml+='<div class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+'">'+esc(s.shift)+'</div>';
     }else if(s.clockedIn){
       cls+=' done-in';
-      statusHtml='<div class="status in">🟢 出勤中</div><div class="time-info">'+s.startTime+' 〜</div>';
-      if(s.shift)statusHtml+='<div class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+'">'+s.shift+'</div>';
+      statusHtml='<div class="status in">🟢 出勤中</div><div class="time-info">'+esc(s.startTime)+' 〜</div>';
+      if(s.shift)statusHtml+='<div class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+'">'+esc(s.shift)+'</div>';
     }else{statusHtml='<div class="status scheduled">未出勤</div>';}
-    html+='<div class="'+cls+'" onclick="openStaffClock(\''+s.id+'\')"><div class="name">'+s.name+'</div><div class="role">'+s.role+'</div>'+statusHtml+'</div>';
+    html+='<div class="'+cls+'" onclick="openStaffClock(\''+escJs(s.id)+'\')"><div class="name">'+esc(s.name)+'</div><div class="role">'+esc(s.role)+'</div>'+statusHtml+(s.recCount>1?'<div class="time-info" style="color:#c62828;font-weight:700">記録重複・管理者確認</div>':'')+'</div>';
   });
   html+='</div>';document.getElementById('main').innerHTML=html;
 }
 
 // --- 利用者打刻モーダル ---
 function openClock(userId){
-  var u=TCData.users.find(function(x){return x.id===userId;});if(!u)return;
+  var u=TCData.users.find(function(x){return String(x.id)===String(userId);});if(!u)return;
+  _modalDate=TCData.date;
   var isOut=u.clockedIn&&!u.clockedOut;var isDone=u.clockedIn&&u.clockedOut;
   var html='<div class="overlay" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()"><div class="modal-header"><h2>【'+u.name+'】</h2><button class="close-btn" onclick="closeModal()">✕</button></div><div class="modal-body">';
   html+='<div class="info-row"><div><div class="label">予定時間</div><div class="value">'+u.scheduleStart+' 〜 '+u.scheduleEnd+'</div></div></div>';
   if(isDone){html+='<div class="info-row"><div><div class="label">出勤</div><div class="value" style="color:#2e7d32">'+u.startTime+'</div></div><div><div class="label">退勤</div><div class="value" style="color:#1565c0">'+u.endTime+'</div></div></div><div class="msg">本日の打刻は完了しています</div>';}
-  else if(isOut){html+='<div class="info-row"><div><div class="label">出勤時間</div><div class="value" style="color:#2e7d32">'+u.startTime+'</div></div></div><div style="text-align:center;padding:20px 0"><div style="font-size:48px;margin-bottom:8px">🌆</div></div><button class="btn-clock btn-out" id="btn-submit" onclick="submitClockOut(\''+userId+'\')">退勤打刻</button>';}
-  else{html+='<div class="sign-area"><div class="sign-label"><span>サインしてください</span><button onclick="clearSign()">やり直す</button></div><canvas id="sign-canvas"></canvas></div><button class="btn-clock btn-in" id="btn-submit" onclick="submitClock(\''+userId+'\')">出勤打刻</button>';}
+  else if(isOut){html+='<div class="info-row"><div><div class="label">出勤時間</div><div class="value" style="color:#2e7d32">'+u.startTime+'</div></div></div><div style="text-align:center;padding:20px 0"><div style="font-size:48px;margin-bottom:8px">🌆</div></div><button class="btn-clock btn-out" id="btn-submit" onclick="submitClockOut(\''+escJs(userId)+'\')">退勤打刻</button>';}
+  else{html+='<div class="sign-area"><div class="sign-label"><span>サインしてください</span><button onclick="clearSign()">やり直す</button></div><canvas id="sign-canvas"></canvas></div><button class="btn-clock btn-in" id="btn-submit" onclick="submitClock(\''+escJs(userId)+'\')">出勤打刻</button>';}
+  if(u.recCount>1)html+='<div class="msg" style="color:#c62828;font-weight:700">本日の記録が重複しています。職員に確認してください</div>';
+  else if(u.isOffStatus&&!isOut&&!isDone)html+='<div class="msg" style="color:#e65100;font-weight:700">本日は「'+esc(u.status)+'」になっています。出勤する場合は職員に声をかけてください</div>';
   html+='</div></div></div>';document.getElementById('modal-area').innerHTML=html;
+  if(u.recCount>1){var b=document.getElementById('btn-submit');if(b)b.disabled=true;}
   if(!isDone&&!isOut)setTimeout(initCanvas,100);
 }
 
 // --- スタッフ打刻モーダル（サインなし）---
 function openStaffClock(staffId){
-  var s=STData.staff.find(function(x){return x.id===staffId;});if(!s)return;
+  var s=STData.staff.find(function(x){return String(x.id)===String(staffId);});if(!s)return;
+  _modalDate=STData.date;
   var isOut=s.clockedIn&&!s.clockedOut;var isDone=s.clockedIn&&s.clockedOut;
   var html='<div class="overlay" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()"><div class="modal-header"><h2>👔 '+s.name+'</h2><button class="close-btn" onclick="closeModal()">✕</button></div><div class="modal-body">';
   if(s.role)html+='<div class="info-row"><div><div class="label">職種</div><div class="value">'+s.role+'</div></div></div>';
@@ -476,12 +498,19 @@ function openStaffClock(staffId){
     html+='<div class="info-row"><div><div class="label">出勤時間</div><div class="value" style="color:#2e7d32">'+s.startTime+'</div></div></div>';
     if(s.shift)html+='<div style="text-align:center;margin:8px 0"><span class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+';font-size:14px;padding:3px 12px">'+s.shift+'</span></div>';
     html+='<div style="text-align:center;padding:16px 0;font-size:48px">🌆</div>';
-    html+='<button class="btn-clock btn-out" id="btn-submit" onclick="submitStaffOut(\''+staffId+'\')">退勤打刻</button>';
+    html+='<button class="btn-clock btn-out" id="btn-submit" onclick="submitStaffOut(\''+escJs(staffId)+'\')">退勤打刻</button>';
   }else{
     html+='<div style="text-align:center;padding:24px 0;font-size:48px">🌅</div>';
-    html+='<button class="btn-clock btn-in" id="btn-submit" onclick="submitStaffIn(\''+staffId+'\')">出勤打刻</button>';
+    html+='<button class="btn-clock btn-in" id="btn-submit" onclick="submitStaffIn(\''+escJs(staffId)+'\')">出勤打刻</button>';
   }
+  if(!isDone&&!isOwnStaff(staffId)){
+    html+='<div class="pin-label">本人確認のため、自分の4桁PINを入れてください</div>';
+    html+='<input class="pin-input" id="staff-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]*" placeholder="••••" onkeydown="if(event.key===\'Enter\'){var b=document.getElementById(\'btn-submit\');if(b)b.click();}">';
+  }
+  if(s.recCount>1)html+='<div class="msg" style="color:#c62828;font-weight:700">本日の記録が重複しています。管理者に確認してください</div>';
   html+='</div></div></div>';document.getElementById('modal-area').innerHTML=html;
+  if(s.recCount>1){var bb=document.getElementById('btn-submit');if(bb)bb.disabled=true;}
+  var pinEl=document.getElementById('staff-pin');if(pinEl)setTimeout(function(){pinEl.focus();},100);
 }
 
 function closeModal(){document.getElementById('modal-area').innerHTML='';}
@@ -492,14 +521,70 @@ signCanvas.addEventListener('pointermove',function(e){if(!isDrawing)return;var r
 signCanvas.addEventListener('pointerup',function(){isDrawing=false;});signCanvas.addEventListener('pointerleave',function(){isDrawing=false;});}
 function clearSign(){if(!signCanvas)return;signCtx.clearRect(0,0,signCanvas.width,signCanvas.height);hasDrawn=false;}
 
-async function submitClock(userId){if(!hasDrawn){alert('サインを書いてください');return;}var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';try{var dataUrl=signCanvas.toDataURL('image/png');var result=await clockIn(userId,dataUrl);closeModal();showSuccess(userId,'in',result.time);TCData=await getTimecardUsers();renderUserGrid();}catch(e){alert('エラー: '+e);btn.disabled=false;btn.textContent='出勤打刻';}}
-async function submitClockOut(userId){var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';try{var result=await clockOut(userId);closeModal();showSuccess(userId,'out',result.time);TCData=await getTimecardUsers();renderUserGrid();}catch(e){alert('エラー: '+e);btn.disabled=false;btn.textContent='退勤打刻';}}
+function _checkModalDate(){
+  if(_modalDate&&_modalDate!==_today()){alert('日付が変わりました。画面を更新します');closeModal();loadData();return false;}
+  return true;
+}
+async function submitClock(userId){
+  if(_submitting||!_checkModalDate())return;
+  if(!hasDrawn){alert('サインを書いてください');return;}
+  var u=TCData.users.find(function(x){return String(x.id)===String(userId);});
+  if(u&&u.isOffStatus&&!confirm('本日は「'+u.status+'」になっています。出勤打刻してよろしいですか？'))return;
+  _submitting=true;
+  var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';
+  try{
+    var dataUrl=signCanvas.toDataURL('image/png');
+    var result=await clockIn(userId,dataUrl);
+    closeModal();showSuccess(userId,'in',result.time);
+    TCData=await getTimecardUsers();renderUserGrid();
+  }catch(e){alert('エラー: '+((e&&e.message)||e));btn.disabled=false;btn.textContent='出勤打刻';}
+  finally{_submitting=false;}
+}
+async function submitClockOut(userId){
+  if(_submitting||!_checkModalDate())return;
+  _submitting=true;
+  var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';
+  try{
+    var result=await clockOut(userId);
+    closeModal();showSuccess(userId,'out',result.time);
+    TCData=await getTimecardUsers();renderUserGrid();
+  }catch(e){alert('エラー: '+((e&&e.message)||e));btn.disabled=false;btn.textContent='退勤打刻';}
+  finally{_submitting=false;}
+}
+function _staffPin(staffId){
+  if(isOwnStaff(staffId))return null;
+  var el=document.getElementById('staff-pin');
+  var pin=el?String(el.value||'').trim():'';
+  if(!/^\d{4}$/.test(pin))throw new Error('自分の4桁PINを入れてください');
+  return pin;
+}
+async function submitStaffIn(staffId){
+  if(_submitting||!_checkModalDate())return;
+  var pin;try{pin=_staffPin(staffId);}catch(e){alert(e.message);return;}
+  _submitting=true;
+  var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';
+  try{
+    var result=await staffClockIn(staffId,pin);
+    closeModal();showSuccessStaff(staffId,'in',result.time,result.shift);
+    STData=await getStaffTimecard();renderStaffGrid();
+  }catch(e){alert('エラー: '+((e&&e.message)||e));btn.disabled=false;btn.textContent='出勤打刻';var pe=document.getElementById('staff-pin');if(pe){pe.value='';pe.focus();}}
+  finally{_submitting=false;}
+}
+async function submitStaffOut(staffId){
+  if(_submitting||!_checkModalDate())return;
+  var pin;try{pin=_staffPin(staffId);}catch(e){alert(e.message);return;}
+  _submitting=true;
+  var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';
+  try{
+    var result=await staffClockOut(staffId,pin);
+    closeModal();showSuccessStaff(staffId,'out',result.time,'');
+    STData=await getStaffTimecard();renderStaffGrid();
+  }catch(e){alert('エラー: '+((e&&e.message)||e));btn.disabled=false;btn.textContent='退勤打刻';var pe=document.getElementById('staff-pin');if(pe){pe.value='';pe.focus();}}
+  finally{_submitting=false;}
+}
 
-async function submitStaffIn(staffId){var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';try{var result=await staffClockIn(staffId);closeModal();showSuccessStaff(staffId,'in',result.time,result.shift);STData=await getStaffTimecard();renderStaffGrid();}catch(e){alert('エラー: '+e);btn.disabled=false;btn.textContent='出勤打刻';}}
-async function submitStaffOut(staffId){var btn=document.getElementById('btn-submit');btn.disabled=true;btn.textContent='送信中...';try{var result=await staffClockOut(staffId);closeModal();showSuccessStaff(staffId,'out',result.time,'');STData=await getStaffTimecard();renderStaffGrid();}catch(e){alert('エラー: '+e);btn.disabled=false;btn.textContent='退勤打刻';}}
-
-function showSuccess(userId,action,time){var u=TCData.users.find(function(x){return x.id===userId;});var name=u?u.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+name+' さん</div><div class="msg-time">'+time+'</div><div class="msg-big">'+label+'</div><div class="msg-sub">画面をタップして戻る</div></div>';setTimeout(closeSuccess,5000);}
-function showSuccessStaff(staffId,action,time,shift){var s=STData.staff.find(function(x){return x.id===staffId;});var name=s?s.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';var extra=shift?'<div style="margin-top:8px"><span style="background:'+_shiftBg(shift)+';color:'+_shiftColor(shift)+';padding:4px 16px;border-radius:12px;font-size:16px;font-weight:700">'+shift+'</span></div>':'';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+name+'</div><div class="msg-time">'+time+'</div><div class="msg-big">'+label+'</div>'+extra+'<div class="msg-sub">画面をタップして戻る</div></div>';setTimeout(closeSuccess,5000);}
+function showSuccess(userId,action,time){var u=TCData.users.find(function(x){return String(x.id)===String(userId);});var name=u?u.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+name+' さん</div><div class="msg-time">'+time+'</div><div class="msg-big">'+label+'</div><div class="msg-sub">画面をタップして戻る</div></div>';clearTimeout(_successTimer);_successTimer=setTimeout(closeSuccess,5000);}
+function showSuccessStaff(staffId,action,time,shift){var s=STData.staff.find(function(x){return String(x.id)===String(staffId);});var name=s?s.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';var extra=shift?'<div style="margin-top:8px"><span style="background:'+_shiftBg(shift)+';color:'+_shiftColor(shift)+';padding:4px 16px;border-radius:12px;font-size:16px;font-weight:700">'+shift+'</span></div>':'';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+name+'</div><div class="msg-time">'+time+'</div><div class="msg-big">'+label+'</div>'+extra+'<div class="msg-sub">画面をタップして戻る</div></div>';clearTimeout(_successTimer);_successTimer=setTimeout(closeSuccess,5000);}
 function closeSuccess(){document.getElementById('success-area').innerHTML='';}
 
 loadData();

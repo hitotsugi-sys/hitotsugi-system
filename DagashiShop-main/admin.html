@@ -1123,6 +1123,7 @@
           onchange="filterDataByMonth()"></select>
         <span class="text-sm text-slate-400 font-medium" id="summary-count"></span>
       </div>
+      <div id="unclosed-banner" class="hidden mb-4 p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm font-bold text-amber-800"></div>
       <div id="summary-cards" class="grid gap-4"></div>
     </section>
 
@@ -1159,11 +1160,11 @@
           <div class="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 gap-3">
             <div class="bg-emerald-50 rounded-xl p-3 border border-emerald-100 flex flex-col items-start">
               <span class="text-[10px] text-emerald-600 font-bold uppercase tracking-wider mb-0.5">現在の積立金（工賃原資）</span>
-              <span id="closing-savings-balance" class="text-lg font-black text-emerald-800 font-mono">¥0</span>
+              <span id="closing-savings-balance" class="text-lg font-black text-emerald-800 font-mono">—</span>
             </div>
             <div class="bg-sky-50 rounded-xl p-3 border border-sky-100 flex flex-col items-start">
               <span class="text-[10px] text-sky-600 font-bold uppercase tracking-wider mb-0.5">現在の小口現金</span>
-              <span id="closing-pettycash-balance" class="text-lg font-black text-sky-800 font-mono">¥0</span>
+              <span id="closing-pettycash-balance" class="text-lg font-black text-sky-800 font-mono">—</span>
             </div>
           </div>
         </div>
@@ -1188,7 +1189,7 @@
                 <option value="savings">積立金</option>
                 <option value="pettycash">小口現金</option>
               </select>
-              <span id="disp-sales" class="font-bold font-mono text-blue-600">¥0</span>
+              <span id="disp-sales" class="font-bold font-mono text-blue-600">—</span>
             </div>
             <div class="py-2 flex justify-between items-center">
               <span class="font-bold text-slate-700">過不足金</span>
@@ -1200,6 +1201,7 @@
                 class="w-full bg-slate-50 border-2 border-slate-200 rounded-xl p-2 text-sm focus:border-blue-300 outline-none transition"
                 rows="2" placeholder="備考を入力"></textarea>
             </div>
+            <div id="closing-status" class="text-xs font-bold text-slate-500"></div>
             <button onclick="executeSave()" id="save-btn"
               class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2.5 rounded-xl font-bold text-sm shadow flex items-center justify-center gap-2 transition-all active:scale-[0.98]">
               <span class="material-icons text-sm">cloud_done</span> 保存して確定
@@ -1295,7 +1297,7 @@
           class="bg-slate-700 hover:bg-slate-600 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
           <span class="material-icons text-sm">print</span> 提出用印刷
         </button>
-        <button onclick="exportCreditCardCSV()"
+        <button data-admin-only onclick="exportCreditCardCSV()"
           class="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-1 transition">
           <span class="material-icons text-sm">file_download</span> CSV
         </button>
@@ -1462,11 +1464,11 @@
               class="border-2 border-slate-200 rounded-lg px-3 py-2 text-sm font-bold outline-none"></select>
           </div>
           <div class="flex flex-col gap-2 mt-4">
-            <button onclick="archiveDownload()"
+            <button data-admin-only onclick="archiveDownload()"
               class="bg-blue-600 hover:bg-blue-500 text-white px-5 py-2 rounded-lg text-sm font-bold transition flex items-center gap-2">
               <span class="material-icons text-sm">download</span> CSVをダウンロード
             </button>
-            <button onclick="archiveDelete()"
+            <button data-admin-only onclick="archiveDelete()"
               class="bg-red-500 hover:bg-red-400 text-white px-5 py-2 rounded-lg text-sm font-bold transition flex items-center gap-2">
               <span class="material-icons text-sm">delete</span> DBから削除（要注意）
             </button>
@@ -1607,7 +1609,7 @@
         </div>
       </div>
       <div class="flex gap-2 mt-5 shrink-0">
-        <button onclick="deletePettyCashRowById()"
+        <button data-admin-only onclick="deletePettyCashRowById()"
           class="bg-red-500 hover:bg-red-400 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition">削除</button>
         <button onclick="closePettyCashEditModal()"
           class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 rounded-lg text-sm font-bold transition">キャンセル</button>
@@ -1788,7 +1790,7 @@
       </div>
 
       <div class="flex items-center gap-2 mt-5 shrink-0">
-        <button id="creditcard-btn-delete" onclick="deleteCreditCardRowById()"
+        <button id="creditcard-btn-delete" data-admin-only onclick="deleteCreditCardRowById()"
           class="bg-red-500 hover:bg-red-600 text-white px-3.5 py-2.5 rounded-lg text-sm font-bold transition hidden">削除</button>
         <button onclick="closeCreditCardModal()"
           class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 rounded-lg text-sm font-bold transition">キャンセル</button>
@@ -1829,7 +1831,7 @@
         </div>
       </div>
       <div class="flex gap-2 mt-5">
-        <button onclick="deleteSavingsRow()"
+        <button data-admin-only onclick="deleteSavingsRow()"
           class="bg-red-500 hover:bg-red-400 text-white px-4 py-2.5 rounded-lg text-sm font-bold transition">削除</button>
         <button onclick="closeSavingsEditModal()"
           class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-700 py-2.5 rounded-lg text-sm font-bold transition">キャンセル</button>
@@ -1930,6 +1932,71 @@
     let g_allDetailRows = []; // 明細の全行データ（検索フィルタ用）
     let g_allData = [];
 
+    // ── 共通（エスケープ・権限・連打防止・判定統一） ──
+    function escHtml(v) {
+      return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function csvCell(v) {
+      let t = String(v == null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; // 数式インジェクション無害化
+      return '"' + t.replace(/"/g, '""') + '"';
+    }
+    function normDateStr(v) {
+      const m = String(v || '').trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      return m ? m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0') : '';
+    }
+    function isVoidStatus(v) { return String(v == null ? '' : v).trim() === '無効'; }
+    function isFreeItem(label, price, subtotal) {
+      const l = String(label || '');
+      return (Number(price) || 0) === 0 && (Number(subtotal) || 0) === 0 &&
+        (l.indexOf('無料') === 0 || l.indexOf('（当たり）') >= 0);
+    }
+    function isDiscountItem(label, price, subtotal) {
+      const l = String(label || '');
+      return (Number(subtotal) || 0) < 0 || l.indexOf('割引') >= 0 || l.indexOf('ポイント') >= 0;
+    }
+    function salesTotalFromRows(rows) {
+      let total = 0;
+      (rows || []).forEach(function (r) {
+        if (isVoidStatus(r[8])) return;
+        if (isFreeItem(r[2], r[3], r[5])) return;
+        total += Number(r[5]) || 0;
+      });
+      return total;
+    }
+    let g_role = null;
+    function refreshRole() {
+      if (window.HitotsugiAuth && HitotsugiAuth.profile) g_role = HitotsugiAuth.profile.role;
+      return g_role;
+    }
+    document.addEventListener('hitotsugi-auth-ready', function (e) {
+      g_role = e.detail && e.detail.role;
+      applyRoleVisibility();
+    });
+    function isAdminUser() { return refreshRole() === 'admin'; }
+    function requireAdminUI(action) {
+      if (isAdminUser()) return true;
+      showNotify('権限がないため' + action + 'はできません（管理者のみ）', 'error');
+      return false;
+    }
+    function requireStaffUI(action) {
+      const r = refreshRole();
+      if (r === 'staff' || r === 'admin') return true;
+      showNotify('権限がないため' + action + 'はできません（職員のみ）', 'error');
+      return false;
+    }
+    function applyRoleVisibility() {
+      // 危険操作の入口は管理者以外には見せない（最終防御はRLS＋adapter側判定）
+      document.querySelectorAll('[data-admin-only]').forEach(function (el) {
+        el.style.display = isAdminUser() ? '' : 'none';
+      });
+    }
+    const g_busy = {};
+    function beginBusy(key) { if (g_busy[key]) return false; g_busy[key] = true; return true; }
+    function endBusy(key) { delete g_busy[key]; }
+
+
     function updateReconciliationDisplay() {
       const typeEl = document.getElementById('reconcile-type');
       const type = typeEl ? typeEl.value : 'sales';
@@ -2028,10 +2095,10 @@
     function _initMonthSelect(id) {
       const sel = document.getElementById(id);
       if (!sel) return;
-      const now = new Date();
-      const curY = now.getFullYear(), curM = now.getMonth() + 1;
-      const start = new Date(2026, 3, 1); // 2026年4月〜
-      const end = new Date(curY, now.getMonth() + 1, 1); // 来月まで
+      const jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+      const curY = jst.getUTCFullYear(), curM = jst.getUTCMonth() + 1;
+      const start = new Date(2024, 0, 1);
+      const end = new Date(curY, curM, 1); // 来月まで
       sel.innerHTML = '';
       for (let d = new Date(end); d >= start; d.setMonth(d.getMonth() - 1)) {
         const y = d.getFullYear(), m = d.getMonth() + 1;
@@ -2056,6 +2123,34 @@
     }
 
     // 日付変更時に売上を再取得
+    let g_salesSeq = 0;
+    let g_salesOk = false;      // 現在表示中の売上額が取得成功したものか
+    let g_salesDate = '';       // g_sales がどの日付のものか
+    let g_summaryLoaded = false;
+    function setClosingStatus(msg) {
+      const el = document.getElementById('closing-status');
+      if (el) el.textContent = msg || '';
+      const btn = document.getElementById('save-btn');
+      if (btn) btn.disabled = !g_salesOk;
+    }
+    function closedRowFor(dateStr) {
+      return (g_allData || []).filter(function (r) {
+        return normDateStr(r['日付']) === dateStr && !r.isCarryover;
+      })[0] || null;
+    }
+    function updateClosingStatus() {
+      if (!g_salesOk) { setClosingStatus('売上を取得できていないため保存できません'); return; }
+      const closed = closedRowFor(g_salesDate);
+      if (closed) {
+        const closedSales = Number(closed['今日の売上合計']) || 0;
+        setClosingStatus(closedSales === g_sales
+          ? '締め済み（売上 ¥' + closedSales.toLocaleString() + '）。保存すると再締め（上書き）になります'
+          : '⚠ 締め済み売上 ¥' + closedSales.toLocaleString() + ' と明細合計 ¥' + g_sales.toLocaleString() +
+            ' が違います。再締めが必要です');
+      } else {
+        setClosingStatus('未締め（明細合計 ¥' + g_sales.toLocaleString() + '）');
+      }
+    }
     function onDateChange() {
       const dateStr = document.getElementById('target-date-input').value;
       if (!dateStr) return;
@@ -2063,89 +2158,144 @@
       loadSalesForDate(dateStr);
     }
 
-    // 指定日付の売上をorder_itemsから取得
+    // 指定日付の売上をorder_itemsから取得（失敗・古い応答では保存不可）
     function loadSalesForDate(dateStr) {
+      const seq = ++g_salesSeq;
+      g_salesOk = false; g_salesDate = dateStr;
       document.getElementById('disp-sales').innerText = '計算中...';
-      GAS.getDetailByDate(dateStr).then(function (rows) {
-        var total = 0;
-        (rows || []).forEach(function (r) {
-          if (r[8] === '無効') return;  // status
-          if ((r[2] || '').indexOf('無料') >= 0) return;  // label
-          total += Number(r[5]) || 0;  // subtotal
-        });
-        g_sales = total;
+      setClosingStatus('売上を取得中...');
+      return GAS.getDetailByDate(dateStr).then(function (rows) {
+        if (seq !== g_salesSeq) return null; // 古い日付の応答は捨てる
+        g_sales = salesTotalFromRows(rows);
+        g_salesOk = true;
         updateReconciliationDisplay();
+        updateClosingStatus();
+        return g_sales;
       }).catch(function (e) {
-        g_sales = 0;
+        if (seq !== g_salesSeq) return null;
+        g_salesOk = false;
         document.getElementById('disp-sales').innerText = '取得エラー';
         showNotify('売上取得エラー: ' + (e.message || e), 'error');
-        updateReconciliationDisplay();
+        setClosingStatus('売上を取得できていないため保存できません');
+        return null;
+      });
+    }
+
+    function renderUnclosedBanner(detailDates) {
+      const el = document.getElementById('unclosed-banner');
+      if (!el) return;
+      const closed = {};
+      (g_allData || []).forEach(function (r) { if (!r.isCarryover) closed[normDateStr(r['日付'])] = true; });
+      const today = todayJST();
+      const unclosed = (detailDates || []).filter(function (d) { return d <= today && !closed[d]; }).sort();
+      if (!unclosed.length) { el.classList.add('hidden'); el.textContent = ''; return; }
+      el.classList.remove('hidden');
+      el.textContent = '⚠ 未締めの日があります（' + unclosed.length + '日）: ' +
+        unclosed.slice(-10).join('、') + (unclosed.length > 10 ? ' ほか' : '') +
+        '。未締め分は売上分析・Porteの売上に入りません';
+    }
+    function loadUnclosedDates() {
+      if (!window.HitotsugiAuth) return;
+      // 修正SQL_12 のRPCがあればそれを使う（全明細取得を避ける）
+      const client = HitotsugiAuth.getClient && HitotsugiAuth.getClient();
+      if (client && client.rpc) {
+        client.rpc('unclosed_sales_dates').then(function (res) {
+          if (!res.error && Array.isArray(res.data)) {
+            renderUnclosedBanner(res.data.map(function (r) {
+              return normDateStr(typeof r === 'string' ? r : (r.sales_date || r.date));
+            }).filter(Boolean));
+            return;
+          }
+          loadUnclosedDatesFallback();
+        }).catch(loadUnclosedDatesFallback);
+        return;
+      }
+      loadUnclosedDatesFallback();
+    }
+    function loadUnclosedDatesFallback() {
+      if (!HitotsugiAuth.fetchAllRestPages) return;
+      HitotsugiAuth.sessionHeaders().then(function (headers) {
+        return HitotsugiAuth.fetchAllRestPages(
+          SUPABASE_URL + '/rest/v1/order_items?select=ts,status&order=id.asc', headers, '明細日付');
+      }).then(function (rows) {
+        const dates = {};
+        (rows || []).forEach(function (r) {
+          if (isVoidStatus(r.status)) return;
+          const d = normDateStr(r.ts);
+          if (d) dates[d] = true;
+        });
+        renderUnclosedBanner(Object.keys(dates));
+      }).catch(function () {
+        const el = document.getElementById('unclosed-banner');
+        if (el) {
+          el.classList.remove('hidden');
+          el.textContent = '⚠ 未締め日の確認に失敗しました。締め忘れがないか確認してください';
+        }
       });
     }
 
     function loadData() {
       document.getElementById('loading').style.display = 'flex';
-
+      g_summaryLoaded = false;
       GAS.getSummaryData().then(function (data) {
-        g_allData = data;
+        g_allData = data || [];
+        g_summaryLoaded = true;
         filterDataByMonth();
-
-        // 前回の締めデータから固定準備金・場所を引き継ぎ
-        if (data && data.length > 0) {
-          const t = data[0];
-          g_fixed = Number(t['固定準備金']) || parseInt(document.getElementById('in-fixed').value) || 33300;
+        loadUnclosedDates();
+        const firstReal = g_allData.filter(function (r) { return !r.isCarryover; })[0];
+        if (firstReal) {
+          g_fixed = Number(firstReal['固定準備金']) || parseInt(document.getElementById('in-fixed').value) || 33300;
           g_lastUserFixed = g_fixed;
-          if (t['販売場所']) document.getElementById('in-location').value = t['販売場所'];
+          if (firstReal['販売場所']) {
+            const loc = document.getElementById('in-location');
+            if ([...loc.options].some(function (o) { return o.value === firstReal['販売場所']; })) {
+              loc.value = firstReal['販売場所'];
+            }
+          }
           document.getElementById('in-fixed').value = g_fixed;
         }
-
-        // order_itemsの最新レコードの日付を取得して設定
         const dateInput = document.getElementById('target-date-input');
         return GAS.getLatestOrderDate().then(function (latestOrderDate) {
-          const latestDate = data.length > 0 ? data[0]['日付'] : todayJST();
-          const targetDate = latestOrderDate || latestDate;
-          if (!dateInput.value) dateInput.value = targetDate;
+          const latestDate = firstReal ? normDateStr(firstReal['日付']) : todayJST();
+          if (!dateInput.value) dateInput.value = latestOrderDate || latestDate || todayJST();
           g_currentDate = dateInput.value;
-          return GAS.getDetailByDate(g_currentDate);
+          return loadSalesForDate(g_currentDate);
         });
-      }).then(function (rows) {
-        var total = 0;
-        (rows || []).forEach(function (r) {
-          if (r[8] === '無効') return;
-          if ((r[2] || '').indexOf('無料') >= 0) return;
-          total += Number(r[5]) || 0;
-        });
-        g_sales = total;
-
-        // 積立金残高と小口現金残高を読み込み
+      }).then(function () {
         GAS.getSavingsData().then(function (sRows) {
           const lastRow = sRows && sRows.length > 0 ? sRows[sRows.length - 1] : null;
-          const bal = lastRow ? lastRow.balance : 0;
-          g_savingsBalance = bal;
+          g_savingsBalance = lastRow ? lastRow.balance : 0;
           const el = document.getElementById('closing-savings-balance');
-          if (el) el.innerText = '¥' + bal.toLocaleString();
+          if (el) el.innerText = '¥' + g_savingsBalance.toLocaleString();
           updateReconciliationDisplay();
         }).catch(function (err) {
-          console.error('Savings balance load error:', err);
+          const el = document.getElementById('closing-savings-balance');
+          if (el) el.innerText = '取得エラー';
+          showNotify('積立金残高の取得エラー: ' + (err.message || err), 'error');
         });
-
         GAS.getPettyCashData().then(function (pcRows) {
           const lastRow = pcRows && pcRows.length > 0 ? pcRows[pcRows.length - 1] : null;
-          const bal = lastRow ? lastRow.balance : 0;
-          g_pettyCashBalance = bal;
+          g_pettyCashBalance = lastRow ? lastRow.balance : 0;
           const el = document.getElementById('closing-pettycash-balance');
-          if (el) el.innerText = '¥' + bal.toLocaleString();
+          if (el) el.innerText = '¥' + g_pettyCashBalance.toLocaleString();
           updateReconciliationDisplay();
         }).catch(function (err) {
-          console.error('Petty cash balance load error:', err);
+          const el = document.getElementById('closing-pettycash-balance');
+          if (el) el.innerText = '取得エラー';
+          showNotify('小口現金残高の取得エラー: ' + (err.message || err), 'error');
         });
-
-        updateReconciliationDisplay();
         document.getElementById('loading').style.display = 'none';
-      }).catch(function () { document.getElementById('loading').style.display = 'none'; });
+      }).catch(function (e) {
+        document.getElementById('loading').style.display = 'none';
+        g_salesOk = false;
+        setClosingStatus('読み込みに失敗したため保存できません');
+        showNotify('読み込みエラー: ' + ((e && e.message) || e), 'error');
+        const c = document.getElementById('summary-cards');
+        if (c && !g_summaryLoaded) c.innerHTML = '<p class="text-center text-red-500 mt-10">データの取得に失敗しました。更新を押してください</p>';
+      });
     }
 
-    function filterDataByMonth() {
+        function filterDataByMonth() {
       const sel = document.getElementById('month-selector').value;
       renderSummary(g_allData.filter(item => item["日付"] && item["日付"].startsWith(sel)));
     }
@@ -2165,6 +2315,8 @@
 
     function renderSummary(data) {
       const container = document.getElementById('summary-cards');
+      const countEl = document.getElementById('summary-count');
+      if (countEl) countEl.textContent = data && data.length ? data.length + '件' : '';
       if (!data || data.length === 0) {
         container.innerHTML = `<p class="text-center text-gray-500 mt-10">データがありません</p>`;
         return;
@@ -2172,19 +2324,20 @@
       container.innerHTML = data.map(item => {
         const diff = item["過不足"] || 0;
         const diffColor = diff < 0 ? 'text-red-600' : (diff > 0 ? 'text-green-600' : 'text-gray-600');
+        const isCarry = !!item.isCarryover;
         return `
           <div class="card p-4 border-l-4 ${diff < 0 ? 'border-red-500' : 'border-blue-500'}">
             <div class="flex justify-between items-start mb-2 text-left">
               <div>
-                <h3 class="font-bold text-lg text-gray-800">${formatDateWithDow(item["日付"])}</h3>
-                <p class="text-xs text-gray-500 font-mono">📍 ${item["販売場所"] || '---'}</p>
+                <h3 class="font-bold text-lg text-gray-800">${escHtml(formatDateWithDow(item["日付"]))}${isCarry ? ' <span class="text-xs text-sky-600">前年繰越（売上ではありません）</span>' : ''}</h3>
+                <p class="text-xs text-gray-500 font-mono">📍 ${escHtml(item["販売場所"] || '---')}</p>
               </div>
-              <span class="text-[10px] bg-gray-100 px-2 py-1 rounded text-gray-400">更新: ${item["最終更新時刻"] || '---'}</span>
+              <span class="text-[10px] bg-gray-100 px-2 py-1 rounded text-gray-400">更新: ${escHtml(item["最終更新時刻"] || '---')}</span>
             </div>
             <div class="grid grid-cols-2 gap-4 mt-3 text-left">
               <div class="bg-blue-50 p-2 rounded">
-                <p class="text-[10px] text-blue-600 font-bold uppercase">売上合計</p>
-                <p class="text-lg font-bold text-blue-800">¥${Number(item["今日の売上合計"]).toLocaleString()}</p>
+                <p class="text-[10px] text-blue-600 font-bold uppercase">${isCarry ? '繰越残高' : '売上合計'}</p>
+                <p class="text-lg font-bold text-blue-800">¥${Number(isCarry ? item["繰越残高"] : item["今日の売上合計"]).toLocaleString()}</p>
               </div>
               <div class="${diff < 0 ? 'bg-red-50' : 'bg-green-50'} p-2 rounded">
                 <p class="text-[10px] font-bold uppercase">過不足</p>
@@ -2197,9 +2350,9 @@
                 <p>準備金: ¥${Number(item["固定準備金"]).toLocaleString()}</p>
                 <p>レジ内現金残高: ¥${Number(item["レジ内現金残高"]).toLocaleString()}</p>
                 <p>レジにあるべき現金: ¥${Number(item["レジにあるべき現金"]).toLocaleString()}</p>
-                <p>銀行入金額: ¥${Number(item["銀行入金額"]).toLocaleString()}</p>
+                <p>銀行入金額: ${item["銀行入金額"] == null ? '—（未記録）' : '¥' + Number(item["銀行入金額"]).toLocaleString()}</p>
               </div>
-              ${item["備考"] ? `<p class="mt-2 p-2 bg-yellow-50 text-xs rounded border border-yellow-100 italic">📝 ${item["備考"]}</p>` : ''}
+              ${item["備考"] ? `<p class="mt-2 p-2 bg-yellow-50 text-xs rounded border border-yellow-100 italic">📝 ${escHtml(item["備考"])}</p>` : ''}
             </details>
           </div>`;
       }).join('');
@@ -2310,25 +2463,65 @@
       calculate();
     }
 
-    function executeSave() {
+    async function executeSave() {
+      if (!requireStaffUI('日計の締め保存')) return;
+      const typeEl = document.getElementById('reconcile-type');
+      if (typeEl && typeEl.value !== 'sales') {
+        showNotify('照合対象が「本日の売上合計」ではありません。売上合計に戻してから保存してください', 'error');
+        return;
+      }
+      const dateStr = document.getElementById('target-date-input').value;
+      if (!dateStr) { showNotify('締め日付を選択してください', 'error'); return; }
+      if (!beginBusy('executeSave')) return;
       const btn = document.getElementById('save-btn');
       btn.disabled = true;
-      const actual = parseInt(document.getElementById('total-actual').innerText.replace(/[¥,]/g, ''));
-      GAS.saveClosingData({
-        date: g_currentDate,
-        salesTotal: g_sales,
-        actualCash: actual,
-        fixedCash: parseInt(document.getElementById('in-fixed').value) || 33300,
-        location: document.getElementById('in-location').value,
-        memo: document.getElementById('in-memo').value
-      }).then(function (msg) {
+      try {
+        // 締め直前に必ず再取得（画面を開いた後の追加会計・無効化を反映）
+        g_currentDate = dateStr;
+        const fresh = await loadSalesForDate(dateStr);
+        if (fresh === null || !g_salesOk || g_salesDate !== dateStr) {
+          showNotify('売上を再取得できなかったため保存しませんでした', 'error');
+          return;
+        }
+        if (g_sales < 0) {
+          showNotify('売上合計がマイナスのため締められません。明細を確認してください', 'error');
+          return;
+        }
+        const actual = parseInt(document.getElementById('total-actual').innerText.replace(/[¥,]/g, ''), 10);
+        const fixed = parseInt(document.getElementById('in-fixed').value, 10);
+        if (isNaN(actual) || actual < 0 || isNaN(fixed) || fixed < 0) {
+          showNotify('金額の入力を確認してください', 'error');
+          return;
+        }
+        const closed = closedRowFor(dateStr);
+        let allowOverwrite = false;
+        if (closed) {
+          const closedSales = Number(closed['今日の売上合計']) || 0;
+          if (!confirm('この日は既に締め済みです。\n締め済み売上: ¥' + closedSales.toLocaleString() +
+            '\n今回の明細合計: ¥' + g_sales.toLocaleString() +
+            '\n\n再締め（上書き）しますか？')) return;
+          allowOverwrite = true;
+        } else if (!confirm(dateStr + ' を締めます。\n売上合計: ¥' + g_sales.toLocaleString() +
+          '\nレジ内現金: ¥' + actual.toLocaleString() + '\nよろしいですか？')) {
+          return;
+        }
+        const msg = await GAS.saveClosingData({
+          date: dateStr,
+          salesTotal: g_sales,
+          actualCash: actual,
+          fixedCash: fixed,
+          location: document.getElementById('in-location').value,
+          memo: document.getElementById('in-memo').value,
+          allowOverwrite: allowOverwrite
+        });
         showNotify(msg, 'success');
-        btn.disabled = false;
         loadData();
-      }).catch(function (e) {
-        showNotify('エラー: ' + e, 'error');
-        btn.disabled = false;
-      });
+      } catch (e) {
+        showNotify('エラー: ' + ((e && e.message) || e), 'error');
+      } finally {
+        endBusy('executeSave');
+        btn.disabled = !g_salesOk;
+      }
     }
 
     // ── 明細管理 ─────────────────────────────────
@@ -2346,9 +2539,11 @@
       }
     }
 
+    let g_detailSeq = 0;
     function loadDetailData() {
       const dateInput = document.getElementById('detail-date-input').value;
       if (!dateInput) return;
+      const seq = ++g_detailSeq;
 
       // yyyy-mm-dd → yyyy/MM/dd に変換してシートの形式に合わせる
       const parts = dateInput.split('-');
@@ -2358,9 +2553,13 @@
       document.getElementById('detail-summary-bar').style.display = 'none';
 
       GAS.getDetailByDate(searchDate).then(function (rows) {
+        if (seq !== g_detailSeq) return;
         renderDetailTable(rows, searchDate);
       }).catch(function (e) {
-        document.getElementById('detail-status').textContent = 'エラー: ' + e;
+        if (seq !== g_detailSeq) return;
+        document.getElementById('detail-status').textContent = 'エラー: ' + ((e && e.message) || e);
+        document.getElementById('detail-tbody').innerHTML =
+          '<tr><td colspan="11" class="text-center text-red-500 py-12">取得に失敗しました。古い明細は表示していません</td></tr>';
       });
     }
 
@@ -2388,31 +2587,27 @@
 
     function renderDetailRows(rows, date) {
       const tbody = document.getElementById('detail-tbody');
-
+      const searching = !!document.getElementById('detail-search').value;
       if (!rows || rows.length === 0) {
         const q = document.getElementById('detail-search').value;
         const msg = q ? '「' + q + '」に一致するデータはありません' : (date ? date + ' のデータはありません' : 'データはありません');
-        tbody.innerHTML = `<tr><td colspan="11" class="text-center text-slate-400 py-12">${msg}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="11" class="text-center text-slate-400 py-12">${escHtml(msg)}</td></tr>`;
         document.getElementById('detail-status').textContent = '0件';
         document.getElementById('detail-summary-bar').style.display = 'none';
         return;
       }
-
-      // 集計（有効行のみ）
       const orderIds = new Set();
       let totalSales = 0, totalDisc = 0, freeCount = 0;
-
       rows.forEach(r => {
-        if (String(r[8]) === '無効') return;
-        orderIds.add(r[0]);
+        if (isVoidStatus(r[8])) return;
         const label = String(r[2] || '');
-        const qty = Number(r[4]) || 1;
+        const qty = Number(r[4]) || 0;
         const subtotal = Number(r[5]) || 0;
-        if (label.includes('割引') || label.includes('ポイント') || subtotal < 0) totalDisc += Math.abs(subtotal);
-        else if (label.includes('無料') || label.includes('当')) freeCount += qty;
+        if (isDiscountItem(label, r[3], subtotal)) { totalDisc += Math.abs(subtotal); return; }
+        orderIds.add(r[0]);
+        if (isFreeItem(label, r[3], subtotal)) freeCount += qty;
         else totalSales += subtotal;
       });
-
       document.getElementById('d-count').textContent = orderIds.size + '件';
       document.getElementById('d-total').textContent = '¥' + totalSales.toLocaleString();
       document.getElementById('d-discount').textContent = '¥' + totalDisc.toLocaleString();
@@ -2420,64 +2615,74 @@
       document.getElementById('d-free').textContent = freeCount + '件';
       document.getElementById('d-rows').textContent = rows.length + '行';
       document.getElementById('detail-summary-bar').style.display = 'flex';
-      document.getElementById('detail-status').textContent = rows.length + '件';
+      document.getElementById('detail-status').textContent =
+        rows.length + '件' + (searching ? '（検索結果の集計です。その日の売上合計ではありません）' : '');
 
       tbody.innerHTML = rows.map(r => {
         const label = String(r[2] || '');
         const status = String(r[8] || '');
-        const rowNum = r[9]; // 行番号
-        const subtotal = Number(r[5]);
-        const isVoid = status === '無効';
-        const isDisc = label.includes('割引') || label.includes('ポイント') || subtotal < 0;
-        const isFree = label.includes('無料') || label.includes('当');
-
+        const rowNum = r[9];
+        const subtotal = Number(r[5]) || 0;
+        const isVoid = isVoidStatus(status);
+        const isDisc = isDiscountItem(label, r[3], subtotal);
+        const isFree = isFreeItem(label, r[3], subtotal);
         let rowClass = isVoid ? 'void-row' : (isDisc ? 'disc-row' : (isFree ? 'free-row' : ''));
-        let badge = isVoid
-          ? `<span class="badge badge-void">無効</span>`
+        let badge = isVoid ? `<span class="badge badge-void">無効</span>`
           : isDisc ? `<span class="badge badge-disc">割引</span>`
             : isFree ? `<span class="badge badge-free">無料</span>`
               : `<span class="badge badge-normal">通常</span>`;
-
-        const price = Number(r[3]);
-        const qty = Number(r[4]) || 1;
-        const deposit = Number(r[6]);
-        const change = Number(r[7]);
-
-        // 操作ボタン（無効行には「有効に戻す」を表示）
-        const ops = isVoid
-          ? `<button class="btn-edit" onclick='openEditModal(${JSON.stringify(r)})'>✏️ 編集</button>`
-          : `<button class="btn-edit" onclick='openEditModal(${JSON.stringify(r)})'>✏️ 編集</button>
-             <button class="btn-void" onclick="voidRow(${rowNum})">🚫 無効</button>`;
-
+        const price = Number(r[3]) || 0;
+        const qty = Number(r[4]) || 0;
+        const deposit = Number(r[6]) || 0;
+        const change = Number(r[7]) || 0;
+        const ops = isAdminUser()
+          ? `<button class="btn-edit" data-edit-id="${escHtml(rowNum)}">✏️ 編集</button>` +
+            (isVoid ? '' : `<button class="btn-void" data-void-id="${escHtml(rowNum)}">🚫 無効</button>`)
+          : '<span class="text-xs text-slate-400">管理者のみ</span>';
         return `<tr class="${rowClass}">
-          <td class="font-mono text-xs text-slate-400">${String(r[0]).replace('ID:', '')}</td>
-          <td>${r[1] ? r[1].replace('T', ' ').replace(/\+00:00$/, '').substring(0, 16) : ''}</td>
+          <td class="font-mono text-xs text-slate-400">${escHtml(String(r[0] || '').replace('ID:', ''))}</td>
+          <td>${escHtml(r[1] ? String(r[1]).replace('T', ' ').replace(/\+00:00$/, '').substring(0, 16) : '')}</td>
           <td>${badge}</td>
-          <td class="font-semibold">${label}</td>
+          <td class="font-semibold">${escHtml(label)}</td>
           <td class="text-right font-mono">${price.toLocaleString()}円</td>
           <td class="text-center">${qty}</td>
           <td class="text-right font-mono font-bold ${isDisc ? 'text-amber-600' : 'text-blue-600'}">${subtotal.toLocaleString()}円</td>
           <td class="text-right font-mono text-slate-500">${deposit ? deposit.toLocaleString() + '円' : '-'}</td>
-          <td class="text-right font-mono text-slate-500">${change !== undefined && change !== '' ? change.toLocaleString() + '円' : '-'}</td>
-          <td><span class="text-xs ${isVoid ? 'text-slate-400' : 'text-slate-600'}">${status}</span></td>
+          <td class="text-right font-mono text-slate-500">${change ? change.toLocaleString() + '円' : '-'}</td>
+          <td><span class="text-xs ${isVoid ? 'text-slate-400' : 'text-slate-600'}">${escHtml(status)}</span></td>
           <td>${ops}</td>
         </tr>`;
       }).join('');
+      tbody.querySelectorAll('[data-edit-id]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const row = g_allDetailRows.filter(function (r) { return String(r[9]) === btn.getAttribute('data-edit-id'); })[0];
+          if (row) openEditModal(row);
+        });
+      });
+      tbody.querySelectorAll('[data-void-id]').forEach(function (btn) {
+        btn.addEventListener('click', function () { voidRow(btn.getAttribute('data-void-id')); });
+      });
     }
 
     // ── 無効化 ────────────────────────────────────
     function voidRow(rowNumber) {
-      if (!confirm('この行を「無効」にしますか？')) return;
+      if (!requireAdminUI('明細の無効化')) return;
+      const row = g_allDetailRows.filter(function (r) { return String(r[9]) === String(rowNumber); })[0];
+      const desc = row ? '「' + row[2] + '」 ¥' + (Number(row[5]) || 0).toLocaleString() : 'この行';
+      if (!confirm(desc + ' を「無効」にしますか？\n締め済みの日は再締めが必要になります。')) return;
+      if (!beginBusy('voidRow')) return;
       GAS.invalidateDetailRow(rowNumber).then(function (msg) {
         showNotify(msg, 'success');
-        loadDetailData();
+        loadDetailData(); loadData();
       }).catch(function (e) {
-        showNotify('エラー: ' + e, 'error');
-      });
+        showNotify('エラー: ' + ((e && e.message) || e), 'error');
+      }).finally(function () { endBusy('voidRow'); });
     }
 
     // ── 編集モーダル ──────────────────────────────
+    let g_editOriginalDate = '';
     function openEditModal(r) {
+      if (!requireAdminUI('明細の編集')) return;
       document.getElementById('edit-row-number').value = r[9];
       document.getElementById('edit-order-id').value = r[0] || '';
       document.getElementById('edit-timestamp').value = r[1] || '';
@@ -2487,35 +2692,50 @@
       document.getElementById('edit-subtotal').value = r[5] || 0;
       document.getElementById('edit-deposit').value = r[6] || 0;
       document.getElementById('edit-change').value = r[7] || 0;
-      document.getElementById('edit-status').value = r[8] || '有効';
+      document.getElementById('edit-status').value = isVoidStatus(r[8]) ? '無効' : '有効';
+      g_editOriginalDate = normDateStr(r[1]);
       document.getElementById('edit-modal-overlay').classList.add('show');
     }
     function closeEditModal() {
       document.getElementById('edit-modal-overlay').classList.remove('show');
     }
     function saveEdit() {
-      const rowNumber = parseInt(document.getElementById('edit-row-number').value);
+      if (!requireAdminUI('明細の編集')) return;
+      const rowNumber = parseInt(document.getElementById('edit-row-number').value, 10);
       const values = [
-        document.getElementById('edit-order-id').value,
-        document.getElementById('edit-timestamp').value,
-        document.getElementById('edit-label').value,
-        parseFloat(document.getElementById('edit-price').value) || 0,
-        parseInt(document.getElementById('edit-qty').value) || 1,
-        parseFloat(document.getElementById('edit-subtotal').value) || 0,
-        parseFloat(document.getElementById('edit-deposit').value) || 0,
-        parseFloat(document.getElementById('edit-change').value) || 0,
+        document.getElementById('edit-order-id').value.trim(),
+        document.getElementById('edit-timestamp').value.trim(),
+        document.getElementById('edit-label').value.trim(),
+        Number(document.getElementById('edit-price').value),
+        Number(document.getElementById('edit-qty').value),
+        Number(document.getElementById('edit-subtotal').value),
+        Number(document.getElementById('edit-deposit').value) || 0,
+        Number(document.getElementById('edit-change').value) || 0,
         document.getElementById('edit-status').value,
       ];
+      if (!values[0] || !values[2]) { showNotify('注文IDと商品名を入力してください', 'error'); return; }
+      if (![values[3], values[4], values[5]].every(Number.isInteger) || values[4] < 1) {
+        showNotify('単価・個数・小計は整数（個数は1以上）で入力してください', 'error'); return;
+      }
+      if (values[3] * values[4] !== values[5]) {
+        showNotify('単価×個数（¥' + (values[3] * values[4]).toLocaleString() + '）と小計が一致しません', 'error'); return;
+      }
+      if (values[6] < 0 || values[7] < 0) { showNotify('預り金・おつりにマイナスは入力できません', 'error'); return; }
+      const newDate = normDateStr(values[1]);
+      if (!newDate) { showNotify('日時が正しくありません', 'error'); return; }
+      if (g_editOriginalDate && newDate !== g_editOriginalDate &&
+          !confirm('明細の日付を ' + g_editOriginalDate + ' から ' + newDate + ' へ移しますか？\n両日とも再締めが必要になります。')) return;
+      if (!beginBusy('saveEdit')) return;
       GAS.updateDetailRow(rowNumber, values).then(function (msg) {
         showNotify(msg, 'success');
         closeEditModal();
-        loadDetailData();
+        loadDetailData(); loadData();
       }).catch(function (e) {
-        showNotify('エラー: ' + e, 'error');
-      });
+        showNotify('エラー: ' + ((e && e.message) || e), 'error');
+      }).finally(function () { endBusy('saveEdit'); });
     }
 
-    // ── 積立金管理 ───────────────────────────────
+        // ── 積立金管理 ───────────────────────────────
     // ── 積立金管理 ───────────────────────────────
     function initSavingsMonthSelector() {
       _initMonthSelect('savings-month-selector');
@@ -2529,7 +2749,9 @@
         g_allSavingsData = rows || [];
         filterSavingsByMonth();
       }).catch(function (e) {
-        document.getElementById('savings-status').textContent = 'エラー: ' + e;
+        document.getElementById('savings-status').textContent = 'エラー: ' + ((e && e.message) || e);
+        document.getElementById('savings-tbody').innerHTML =
+          '<tr><td colspan="6" class="text-center text-red-500 py-12">取得に失敗しました。古い表は表示していません</td></tr>';
       });
     }
 
@@ -2570,7 +2792,7 @@
         return;
       }
 
-      document.getElementById('savings-status').textContent = rows.length + '件';
+      document.getElementById('savings-status').textContent = rows.filter(r => r.type !== 'carryover').length + '件';
 
       let html = '';
 
@@ -2583,8 +2805,8 @@
         const clickable = r.id ? `onclick="openSavingsEditModal(${r.id})" style="cursor:pointer;" title="クリックで編集・削除"` : '';
         return `<tr class="${rowClass}" ${clickable}>
           <td class="font-mono text-sm">${formatDateWithDow(r.date)}</td>
-          <td class="text-slate-600">${r.partner || ''}</td>
-          <td class="text-slate-600">${r.content || ''}</td>
+          <td class="text-slate-600">${escHtml(r.partner || '')}</td>
+          <td class="text-slate-600">${escHtml(r.content || '')}</td>
           <td class="text-right font-mono font-bold text-blue-600">${r.deposit > 0 ? '¥' + r.deposit.toLocaleString() : ''}</td>
           <td class="text-right font-mono font-bold ${r.withdrawal > 0 ? 'text-red-500' : ''}">${r.withdrawal > 0 ? '¥' + r.withdrawal.toLocaleString() : ''}</td>
           <td class="text-right font-mono font-black text-emerald-600 text-base">¥${r.balance.toLocaleString()}</td>
@@ -2611,8 +2833,7 @@
     function openSavingsAddModal(mode) {
       g_savingsAddMode = mode === 'deposit' ? 'deposit' : 'withdrawal';
       const isDeposit = g_savingsAddMode === 'deposit';
-      const now = new Date();
-      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const dateStr = todayJST();
       document.getElementById('savings-add-title').textContent = isDeposit ? '💰 入金（積立）を追加' : '💸 出金（使用）を追加';
       document.getElementById('savings-amount-label').textContent = isDeposit ? '入金額（円）' : '出金額（円）';
       document.getElementById('savings-partner').placeholder = isDeposit ? '例：イベント・事業所など（任意）' : '例：○○商店';
@@ -2634,7 +2855,10 @@
       // その月の最終行（最新日付）の残高を取得
       const rows = document.querySelectorAll('#savings-tbody tr:not(.carryover-row)');
       let lastBalance = '¥0';
-      if (rows.length > 0) {
+      const carryRow = document.querySelector('#savings-tbody tr.carryover-row');
+      if (rows.length === 0 && carryRow && carryRow.cells[5]) {
+        lastBalance = carryRow.cells[5].textContent.trim();
+      } else if (rows.length > 0) {
         // 降順表示なので最初の行が最新日付
         const firstRow = rows[0];
         const balanceCell = firstRow.cells[5];
@@ -2648,6 +2872,7 @@
 
       // 別ウィンドウで印刷（元の全画面は維持される）
       var pw = window.open('', '_blank', 'width=900,height=700');
+      if (!pw) { showNotify('印刷画面を開けませんでした。ポップアップを許可してください', 'error'); return; }
       pw.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
         <title>積立金管理表 印刷</title>
         <style>
@@ -2670,8 +2895,8 @@
         </style>
       </head><body>
         <h2>💰 積立金管理表</h2>
-        <p class="meta">対象月：${monthLabel}</p>
-        <p class="balance">現在の残高（工賃原資）：${balance}</p>
+        <p class="meta">対象月：${escHtml(monthLabel)}</p>
+        <p class="balance">選択月の最終残高（工賃原資）：${escHtml(balance)}</p>
         ${tableHTML}
         <div class="no-print" style="margin-top:20px;text-align:center;">
           <button onclick="window.print()" style="padding:10px 30px;font-size:1rem;font-weight:700;
@@ -2688,6 +2913,7 @@
     }
 
     function saveSavingsRow() {
+      if (!requireStaffUI('積立金の追加')) return;
       const dateInput = document.getElementById('savings-date-input').value;
       const partner = document.getElementById('savings-partner').value.trim();
       const content = document.getElementById('savings-content').value.trim();
@@ -2697,18 +2923,18 @@
       if (!dateInput) { showNotify('日付を選択してください', 'error'); return; }
       if (amount <= 0) { showNotify(isDeposit ? '入金額を入力してください' : '出金額を入力してください', 'error'); return; }
 
-      const parts = dateInput.split('-');
-      const dateStr = `${parts[0]}/${parts[1]}/${parts[2]}`;
+      const dateStr = normDateStr(dateInput); // YYYY-MM-DD に統一
       // 入金は withdrawal にマイナス値として保存（既存テーブル構造と残高計算に完全互換）
       const withdrawalVal = isDeposit ? -amount : amount;
 
+      if (!beginBusy('saveSavingsRow')) return;
       GAS.addSavingsRow({ date: dateStr, partner: partner, content: content, withdrawal: withdrawalVal }).then(function (msg) {
         showNotify(msg, 'success');
         closeSavingsAddModal();
-        loadSavingsData();
+        loadSavingsData(); loadData();
       }).catch(function (e) {
-        showNotify('エラー: ' + e, 'error');
-      });
+        showNotify('エラー: ' + ((e && e.message) || e), 'error');
+      }).finally(function () { endBusy('saveSavingsRow'); });
     }
     // ── 小口現金タブ ──────────────────────────────
     function initPettyCashMonthSelector() {
@@ -2723,7 +2949,9 @@
         g_allPettyCashData = rows || [];
         filterPettyCashByMonth();
       }).catch(function (e) {
-        document.getElementById('pettycash-status').textContent = 'エラー: ' + e;
+        document.getElementById('pettycash-status').textContent = 'エラー: ' + ((e && e.message) || e);
+        document.getElementById('pettycash-tbody').innerHTML =
+          '<tr><td colspan="8" class="text-center text-red-500 py-12">取得に失敗しました。古い表は表示していません</td></tr>';
       });
     }
 
@@ -2770,8 +2998,8 @@
         return `<tr class="${isDeposit ? 'deposit-row' : 'withdrawal-row'}" onclick="openPettyCashEditModal(${r.id})" style="cursor:pointer;" title="クリックで編集・削除">
           <td class="font-mono text-sm">${formatDateWithDow(r.date)}</td>
           <td>${isDeposit ? '<span class="text-blue-600 font-bold">入金</span>' : '<span class="text-red-500 font-bold">出金</span>'}</td>
-          <td class="text-slate-600">${r.reason || ''}</td>
-          <td class="text-slate-500 text-sm">${r.memo || ''}</td>
+          <td class="text-slate-600">${escHtml(r.reason || '')}</td>
+          <td class="text-slate-500 text-sm">${escHtml(r.memo || '')}</td>
           <td class="text-right font-mono font-bold text-blue-600">${isDeposit ? '¥' + amount.toLocaleString() : ''}</td>
           <td class="text-right font-mono font-bold ${!isDeposit ? 'text-red-500' : ''}">${!isDeposit ? '¥' + amount.toLocaleString() : ''}</td>
           <td class="text-right font-mono font-black text-emerald-600 text-base">¥${r.balance.toLocaleString()}</td>
@@ -2793,8 +3021,7 @@
 
     function openPettyCashModal(type) {
       g_pettyCashType = type;
-      const now = new Date();
-      const dateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const dateStr = todayJST();
       document.getElementById('pettycash-modal-title').textContent = (type === '入金' ? '入金を追加' : '出金を追加');
       document.getElementById('pettycash-date').value = dateStr;
       document.getElementById('pettycash-amount').value = '';
@@ -2814,6 +3041,7 @@
     }
 
     function savePettyCashRow() {
+      if (!requireStaffUI('小口現金の追加')) return;
       const dateInput = document.getElementById('pettycash-date').value;
       const amount = parseInt(document.getElementById('pettycash-amount').value) || 0;
       const category = g_pettyCashType === '出金' ? document.getElementById('pettycash-category').value : '';
@@ -2827,13 +3055,14 @@
       if (amount <= 0) { showNotify('金額を入力してください', 'error'); return; }
       if (g_pettyCashType === '出金' && !category) { showNotify('内訳を選択してください', 'error'); return; }
 
-      GAS.addPettyCashRow({ date: dateInput, type: g_pettyCashType, amount: amount, reason: category, memo: memoStr }).then(function () {
+      if (!beginBusy('savePettyCashRow')) return;
+      GAS.addPettyCashRow({ date: normDateStr(dateInput), type: g_pettyCashType, amount: amount, reason: category, memo: memoStr }).then(function () {
         showNotify('保存しました', 'success');
         closePettyCashModal();
-        loadPettyCashData();
+        loadPettyCashData(); loadData();
       }).catch(function (e) {
-        showNotify('エラー: ' + e, 'error');
-      });
+        showNotify('エラー: ' + ((e && e.message) || e), 'error');
+      }).finally(function () { endBusy('savePettyCashRow'); });
     }
 
     function openPettyCashEditModal(id) {
@@ -2843,7 +3072,7 @@
       document.getElementById('pettycash-edit-id').value = id;
       document.getElementById('pettycash-edit-type').value = row.type;
       document.getElementById('pettycash-edit-title').textContent = (isDeposit ? '✏️ 入金を編集' : '✏️ 出金を編集');
-      document.getElementById('pettycash-edit-date').value = row.date;
+      document.getElementById('pettycash-edit-date').value = normDateStr(row.date);
       document.getElementById('pettycash-edit-amount').value = row.amount;
       document.getElementById('pettycash-edit-memo').value = row.memo || '';
       // 内訳（出金のみ）
@@ -2862,6 +3091,7 @@
     }
 
     function savePettyCashEdit() {
+      if (!requireStaffUI('小口現金の編集')) return;
       const id = document.getElementById('pettycash-edit-id').value;
       const type = document.getElementById('pettycash-edit-type').value;
       const date = document.getElementById('pettycash-edit-date').value;
@@ -2870,6 +3100,7 @@
       const memo = document.getElementById('pettycash-edit-memo').value.trim();
       if (!date) { showNotify('日付を入力してください', 'error'); return; }
       if (amount <= 0) { showNotify('金額を入力してください', 'error'); return; }
+      if (!beginBusy('savePettyCashEdit')) return;
       // PATCH（Authorizationはログインセッションのトークン）
       HitotsugiAuth.sessionHeaders({
         'Content-Type': 'application/json',
@@ -2877,18 +3108,20 @@
       }).then(headers => fetch(`${SUPABASE_URL}/rest/v1/petty_cash?id=eq.${id}`, {
         method: 'PATCH',
         headers,
-        body: JSON.stringify({ date, type, amount, reason, memo })
+        body: JSON.stringify({ date: normDateStr(date), type, amount, reason, memo })
       })).then(async res => {
         if (!res.ok) throw new Error('更新失敗');
         const rows = await res.json().catch(() => []);
         if (!Array.isArray(rows) || rows.length === 0) throw new Error('権限がないため保存できませんでした');
         showNotify('更新しました', 'success');
         closePettyCashEditModal();
-        loadPettyCashData();
-      }).catch(e => showNotify('エラー: ' + e, 'error'));
+        loadPettyCashData(); loadData();
+      }).catch(e => showNotify('エラー: ' + ((e && e.message) || e), 'error'))
+        .finally(() => endBusy('savePettyCashEdit'));
     }
 
     function deletePettyCashRowById() {
+      if (!requireAdminUI('小口現金の削除')) return;
       if (!confirm('この記録を削除しますか？')) return;
       const id = document.getElementById('pettycash-edit-id').value;
       GAS.deletePettyCashRow(id).then(() => {
@@ -2909,6 +3142,7 @@
     }
 
     function deletePettyCashRow(id) {
+      if (!requireAdminUI('小口現金の削除')) return;
       if (!confirm('この記録を削除しますか？')) return;
       GAS.deletePettyCashRow(id).then(function () {
         showNotify('削除しました', 'success');
@@ -2962,7 +3196,7 @@
 
         rowsHtml += `<tr>
           <td>${md}</td>
-          <td>${r.memo || (isDeposit ? '受入' : r.reason || '')}</td>
+          <td>${escHtml(r.memo || (isDeposit ? '受入' : r.reason || ''))}</td>
           <td class="num">${isDeposit ? amount.toLocaleString() : ''}</td>
           <td class="num">${!isDeposit ? amount.toLocaleString() : ''}</td>
           ${CATS.map(c => `<td class="num">${(!isDeposit && r.reason === c) ? amount.toLocaleString() : ''}</td>`).join('')}
@@ -2982,6 +3216,7 @@
       const finalBalance = monthRows.length ? monthRows[monthRows.length - 1].balance : carryover;
 
       var pw = window.open('', '_blank', 'width=1100,height=750');
+      if (!pw) { showNotify('印刷画面を開けませんでした。ポップアップを許可してください', 'error'); return; }
       pw.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
         <title>小口現金出納帳 印刷</title>
         <style>
@@ -3045,7 +3280,7 @@
       document.getElementById('savings-edit-type').value = isDeposit ? 'deposit' : 'withdrawal';
       document.getElementById('savings-edit-title').textContent = isDeposit ? '✏️ 入金データを編集' : '✏️ 出金データを編集';
       document.getElementById('savings-edit-amount-label').textContent = isDeposit ? '入金額（円）' : '出金額（円）';
-      document.getElementById('savings-edit-date').value = row.date;
+      document.getElementById('savings-edit-date').value = normDateStr(row.date);
       document.getElementById('savings-edit-partner').value = row.partner || '';
       document.getElementById('savings-edit-content').value = row.content || '';
       document.getElementById('savings-edit-withdrawal').value = isDeposit ? (row.deposit || '') : (row.withdrawal || '');
@@ -3059,6 +3294,7 @@
     }
 
     function saveSavingsEdit() {
+      if (!requireStaffUI('積立金の編集')) return;
       const id = document.getElementById('savings-edit-id').value;
       const type = document.getElementById('savings-edit-type').value;
       const isDeposit = type === 'deposit';
@@ -3069,14 +3305,17 @@
       if (!date) { showNotify('日付を入力してください', 'error'); return; }
       if (amount <= 0) { showNotify(isDeposit ? '入金額を入力してください' : '出金額を入力してください', 'error'); return; }
       const withdrawal = isDeposit ? -amount : amount;
-      GAS.updateSavingsRow({ id, date, partner, content, withdrawal }).then(() => {
+      if (!beginBusy('saveSavingsEdit')) return;
+      GAS.updateSavingsRow({ id, date: normDateStr(date), partner, content, withdrawal }).then(() => {
         showNotify('更新しました', 'success');
         closeSavingsEditModal();
-        loadSavingsData();
-      }).catch(e => showNotify('エラー: ' + e, 'error'));
+        loadSavingsData(); loadData();
+      }).catch(e => showNotify('エラー: ' + ((e && e.message) || e), 'error'))
+        .finally(() => endBusy('saveSavingsEdit'));
     }
 
     function deleteSavingsRow() {
+      if (!requireAdminUI('積立金の削除')) return;
       const isDeposit = document.getElementById('savings-edit-type').value === 'deposit';
       if (!confirm(isDeposit ? 'この入金データを削除しますか？' : 'この出金データを削除しますか？')) return;
       const id = document.getElementById('savings-edit-id').value;
@@ -3088,128 +3327,131 @@
     }
 
     // ── アーカイブ ──────────────────────────────────
+    const g_archiveCsvDone = {}; // この画面で完全CSVを取得済みの年（削除の前提）
+    function archiveYearCond(table, year) {
+      // ISO形式と旧スラッシュ形式の両方を対象にする
+      if (table === 'order_items') {
+        return 'or=' + encodeURIComponent(
+          `(and(ts.gte.${year}-01-01T00:00:00,ts.lte.${year}-12-31T23:59:59),` +
+          `and(ts.gte.${year}/01/01,ts.lte.${year}/12/31 23:59:59))`);
+      }
+      const base = 'or=' + encodeURIComponent(
+        `(and(date.gte.${year}-01-01,date.lte.${year}-12-31),` +
+        `and(date.gte.${year}/01/01,date.lte.${year}/12/31))`);
+      // ガソリンカード記録は小口現金アーカイブで消さない
+      return table === 'petty_cash' ? base + '&type=neq.' + encodeURIComponent('クレジットカード') : base;
+    }
     function initArchiveYear() {
       const sel = document.getElementById('archive-year');
-      const now = new Date();
+      const curY = parseInt(todayJST().slice(0, 4), 10);
       sel.innerHTML = '';
-      for (let y = now.getFullYear(); y >= 2024; y--) {
+      for (let y = curY; y >= 2024; y--) {
         const opt = document.createElement('option');
-        opt.value = y; opt.textContent = y + '年';
+        opt.value = y;
+        opt.textContent = y + '年' + (y >= curY ? '（当年は削除不可・CSVのみ）' : '');
         sel.appendChild(opt);
       }
+      if (curY - 1 >= 2024) sel.value = String(curY - 1);
     }
 
     async function fetchTableAsCSV(t) {
-      const from = t.fromVal || `${t.year}-01-01`;
-      const to = t.toVal || `${t.year}-12-31`;
       const PAGE = 1000;
-      let allRows = [];
-      let offset = 0;
+      let allRows = [], offset = 0;
       const headers = await HitotsugiAuth.sessionHeaders({ 'Prefer': 'count=none' });
-
-      // 1000件ずつ全件取得
       while (true) {
-        const cond = t.orCond
-          ? 'or=' + encodeURIComponent(t.orCond)
-          : `${t.dateCol}=gte.${encodeURIComponent(from)}&${t.dateCol}=lte.${encodeURIComponent(to)}`;
+        const cond = archiveYearCond(t.table, t.year);
+        // petty_cash の完全CSVにはカード記録も含める（削除対象とは分ける）
+        const csvCond = t.table === 'petty_cash'
+          ? 'or=' + encodeURIComponent(`(and(date.gte.${t.year}-01-01,date.lte.${t.year}-12-31),and(date.gte.${t.year}/01/01,date.lte.${t.year}/12/31))`)
+          : cond;
         const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/${t.table}?${cond}&select=${t.columns}&order=${t.dateCol}.asc,id.asc&limit=${PAGE}&offset=${offset}`,
+          `${SUPABASE_URL}/rest/v1/${t.table}?${csvCond}&select=*&order=id.asc&limit=${PAGE}&offset=${offset}`,
           { headers }
         );
         if (!res.ok) throw new Error(t.table + ' 取得失敗');
-        const rows = await res.json();
+        const rows = await res.json().catch(() => null);
         if (!Array.isArray(rows)) throw new Error(t.table + ' 取得失敗');
         allRows = allRows.concat(rows);
         if (rows.length < PAGE) break;
         offset += PAGE;
+        if (offset > 200000) throw new Error(t.table + ' 件数が多すぎるため中止しました');
       }
-
-      if (!allRows.length) return null;
-      const cols = t.columns.split(',');
-      const csvHeader = t.header.map(h => `"${h}"`).join(',');
-      const csvRows = allRows.map(r => cols.map(c => {
-        const v = r[c.trim()] ?? '';
-        return `"${String(v).replace(/"/g, '""')}"`;
-      }).join(','));
-      return '\uFEFF' + csvHeader + '\n' + csvRows.join('\n');
+      // 全列CSV（復元用。列は実データのキーの和集合、idを先頭に）
+      const colSet = {};
+      allRows.forEach(r => Object.keys(r).forEach(k => { colSet[k] = true; }));
+      const cols = Object.keys(colSet).sort((a, b) =>
+        (a === 'id' ? -1 : b === 'id' ? 1 : a < b ? -1 : 1));
+      const lines = [cols.map(csvCell).join(',')];
+      allRows.forEach(r => lines.push(cols.map(c => csvCell(r[c] == null ? '' : r[c])).join(',')));
+      return { csv: '\uFEFF' + lines.join('\n'), count: allRows.length };
     }
 
     function downloadBlob(content, filename) {
       const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = filename; a.click();
-      URL.revokeObjectURL(url);
+      a.href = url; a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 
     async function archiveDownload() {
+      if (!requireAdminUI('アーカイブCSV出力')) return;
+      if (!beginBusy('archive')) return;
       const year = document.getElementById('archive-year').value;
       const status = document.getElementById('archive-status');
       status.textContent = '取得中...';
-
       try {
         const tables = [
-          {
-            table: 'daily_summary', dateCol: 'date', year,
-            columns: 'date,sales_total,diff',
-            header: ['日付', '売上合計', '過不足'],
-            filename: `日計表_${year}.csv`
-          },
-          {
-            table: 'savings', dateCol: 'date', year,
-            columns: 'date,partner,content,withdrawal',
-            header: ['日付', '取引先', '内容', '出金額'],
-            filename: `積立金_${year}.csv`
-          },
-          {
-            table: 'order_items', dateCol: 'ts', year,
-            columns: 'ts,order_code,label,price,qty,subtotal,deposit,change,status',
-            header: ['日時', '注文ID', '商品名', '単価', '個数', '小計', '預り金', 'おつり', '状態'],
-            filename: `明細管理_${year}.csv`,
-            fromVal: `${year}-01-01T00:00:00`,
-            toVal: `${year}-12-31T23:59:59`,
-            // ISO形式と旧形式（YYYY/MM/DD ...）の両方を対象にする
-            orCond: `(and(ts.gte.${year}-01-01T00:00:00,ts.lte.${year}-12-31T23:59:59),and(ts.gte.${year}/01/01,ts.lte.${year}/12/31 23:59:59))`
-          },
-          {
-            table: 'petty_cash', dateCol: 'date', year,
-            columns: 'date,type,amount,reason,memo',
-            header: ['日付', '種別', '金額', '内訳', '内容'],
-            filename: `小口現金_${year}.csv`
-          }
+          { table: 'daily_summary', year, filename: `日計表_${year}.csv` },
+          { table: 'savings', year, filename: `積立金_${year}.csv` },
+          { table: 'order_items', year, filename: `明細管理_${year}.csv` },
+          { table: 'petty_cash', year, filename: `小口現金_${year}.csv` }
         ];
-
-        let count = 0;
+        const counts = {};
         for (const t of tables) {
           status.textContent = `${t.table} を取得中...`;
-          const csv = await fetchTableAsCSV(t);
-          if (csv) {
-            downloadBlob(csv, t.filename);
-            count++;
-            await new Promise(r => setTimeout(r, 300));
-          }
+          const result = await fetchTableAsCSV(t);
+          counts[t.table] = result.count;
+          downloadBlob(result.csv, t.filename);
+          await new Promise(r => setTimeout(r, 300));
         }
-        status.textContent = `✅ ${count}ファイルをダウンロードしました（${year}年）`;
-        showNotify(`${count}ファイルをダウンロードしました`, 'success');
+        g_archiveCsvDone[year] = counts;
+        status.textContent = `✅ 4ファイル（全列CSV）をダウンロードしました（${year}年）。この年の削除が可能になりました`;
+        showNotify('アーカイブCSVをダウンロードしました', 'success');
       } catch (e) {
-        status.textContent = '❌ エラー: ' + e.message;
+        delete g_archiveCsvDone[year];
+        status.textContent = '❌ エラー: ' + e.message + '（CSVが揃っていないため削除はできません）';
         showNotify('エラー: ' + e.message, 'error');
-      }
+      } finally { endBusy('archive'); }
     }
 
     async function archiveDelete() {
+      if (!requireAdminUI('アーカイブ削除')) return;
       const year = document.getElementById('archive-year').value;
-      if (!confirm(`【確認1/3】\n\n${year}年のデータをDBから削除します。\n\n必ずCSVをダウンロード済みであることを確認してください。`)) return;
-      if (!confirm(`【確認2/3】\n\n小口現金・積立金は残高を繰越行として自動挿入します。\n日計表・明細管理は完全に削除されます。\n\n本当によろしいですか？`)) return;
+      const curY = parseInt(todayJST().slice(0, 4), 10);
+      if (parseInt(year, 10) >= curY) {
+        showNotify('当年・将来年は削除できません（CSV取得のみ可能です）', 'error');
+        return;
+      }
+      if (!g_archiveCsvDone[year]) {
+        showNotify('削除前に、この画面で' + year + '年の完全CSV（4ファイル）をダウンロードしてください', 'error');
+        return;
+      }
+      if (!confirm(`【確認1/3】\n\n${year}年のデータをDBから削除します。\n\n完全CSV（4ファイル）を保存済みであることを確認してください。`)) return;
+      if (!confirm(`【確認2/3】\n\n小口現金・積立金は残高を繰越行として自動挿入します。\n日計表・明細管理は完全に削除されます。\nガソリンカード記録は削除されません。\n\n本当によろしいですか？`)) return;
       if (!confirm(`【確認3/3・最終確認】\n\n${year}年のデータを完全削除します。\nこの操作は絶対に取り消せません。\n\n実行しますか？`)) return;
+      if (!beginBusy('archive')) return;
 
       const status = document.getElementById('archive-status');
-      const from = `${year}-01-01`;
       const to = `${year}-12-31`;
-      const nextYear = String(parseInt(year) + 1);
+      const nextYear = String(parseInt(year, 10) + 1);
       const carryDate = `${nextYear}-01-01`;
-      let baseHeaders = null; // try内でセッショントークン付きヘッダーを入れる
-      const insertedCarry = []; // 削除失敗時に繰越行だけ取り消すため
+      let baseHeaders = null;
+      const insertedCarry = [];
+      const progress = {}; // table -> {expected, deleted} 部分失敗の明示用
 
       async function fetchRows(path, label) {
         const PAGE = 1000;
@@ -3224,10 +3466,10 @@
           all = all.concat(rows);
           if (rows.length < PAGE) break;
           offset += PAGE;
+          if (offset > 200000) throw new Error(label + 'の件数が多すぎるため中止しました');
         }
         return all;
       }
-
       async function countRows(table, cond, label) {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${cond}&select=id&limit=1`,
           { headers: Object.assign({}, baseHeaders, { 'Prefer': 'count=exact', 'Range-Unit': 'items', 'Range': '0-0' }) });
@@ -3237,8 +3479,11 @@
         if (isNaN(total)) throw new Error(label + 'の件数確認に失敗しました（削除は実行していません）');
         return total;
       }
-
       async function insertCarry(table, body, label) {
+        if (typeof sbResolveStoreId === 'function') {
+          const storeId = await sbResolveStoreId();
+          if (storeId && !body.store_id) body.store_id = storeId;
+        }
         const res = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, {
           method: 'POST',
           headers: Object.assign({}, baseHeaders, {
@@ -3254,7 +3499,6 @@
         insertedCarry.push({ table: table, id: rows[0].id });
         return rows[0];
       }
-
       async function rollbackCarry() {
         let ok = true;
         for (const c of insertedCarry) {
@@ -3270,50 +3514,60 @@
         }
         return ok;
       }
+      function progressText() {
+        const parts = Object.keys(progress).map(function (k) {
+          return k + ' ' + progress[k].deleted + '/' + progress[k].expected + '件削除済み';
+        });
+        return parts.length ? '（' + parts.join('、') + '）' : '';
+      }
 
       try {
-        // Authorizationはログインセッションのトークン（取得できなければ削除へ進まない）
         baseHeaders = await HitotsugiAuth.sessionHeaders();
-        // ── 残高計算（取得失敗・形式不正なら削除へ進まない） ──
+        // 最古年から順に消す（古い年が残っている間は削除不可）
+        status.textContent = '最古年を確認中...';
+        for (let y = 2024; y < parseInt(year, 10); y++) {
+          for (const table of ['daily_summary', 'savings', 'order_items', 'petty_cash']) {
+            const n = await countRows(table, archiveYearCond(table, String(y)), table);
+            if (n > 0) {
+              throw new Error(y + '年のデータが残っています。最古年（' + y + '年）から順にアーカイブしてください（削除は実行していません）');
+            }
+          }
+        }
+        // 残高計算（スラッシュ形式の日付も含めるため全件取得して日付を正規化して絞る）
         status.textContent = '小口現金の残高を計算中...';
-        const pcRows = await fetchRows(`petty_cash?date=lte.${to}&select=type,amount&order=date.asc,id.asc`, '小口現金');
+        const pcRows = (await fetchRows('petty_cash?select=date,type,amount&order=id.asc', '小口現金'))
+          .filter(r => normDateStr(r.date) && normDateStr(r.date) <= to);
         let pcBalance = 0;
         pcRows.forEach(r => {
           if (r.type === '入金') pcBalance += Number(r.amount) || 0;
           else if (r.type === '出金') pcBalance -= Number(r.amount) || 0;
         });
-
         status.textContent = '積立金の残高を計算中...';
-        const dailyRows = await fetchRows(`daily_summary?date=lte.${to}&select=sales_total,diff&order=date.asc,id.asc`, '日計表');
-        const savingsRows = await fetchRows(`savings?date=lte.${to}&select=withdrawal&order=date.asc,id.asc`, '積立金');
+        const dailyRows = (await fetchRows('daily_summary?select=date,sales_total,diff&order=id.asc', '日計表'))
+          .filter(r => normDateStr(r.date) && normDateStr(r.date) <= to);
+        const savingsRows = (await fetchRows('savings?select=date,withdrawal&order=id.asc', '積立金'))
+          .filter(r => normDateStr(r.date) && normDateStr(r.date) <= to);
         let svBalance = 0;
         dailyRows.forEach(r => { svBalance += (Number(r.sales_total) || 0) + (Number(r.diff) || 0); });
         savingsRows.forEach(r => { svBalance -= Number(r.withdrawal) || 0; });
-
         if (pcBalance < 0 || svBalance < 0) {
           throw new Error('繰越残高がマイナスのため、削除を中止しました（小口現金 ¥' + pcBalance.toLocaleString() +
             '／積立金 ¥' + svBalance.toLocaleString() + '）。残高を確認してください');
         }
-
-        // ── 削除対象の件数を先に確認（0件なら繰越も作らない） ──
         const targets = [
-          { table: 'daily_summary', label: '日計表', cond: `date=gte.${from}&date=lte.${to}` },
-          { table: 'savings', label: '積立金', cond: `date=gte.${from}&date=lte.${to}` },
-          { table: 'order_items', label: '明細管理',
-            cond: 'or=' + encodeURIComponent(`(and(ts.gte.${year}-01-01T00:00:00,ts.lte.${year}-12-31T23:59:59),and(ts.gte.${year}/01/01,ts.lte.${year}/12/31 23:59:59))`) },
-          { table: 'petty_cash', label: '小口現金', cond: `date=gte.${from}&date=lte.${to}` }
+          { table: 'daily_summary', label: '日計表' },
+          { table: 'savings', label: '積立金' },
+          { table: 'order_items', label: '明細管理' },
+          { table: 'petty_cash', label: '小口現金' }
         ];
         for (const t of targets) {
+          t.cond = archiveYearCond(t.table, year);
           t.expected = await countRows(t.table, t.cond, t.label);
+          progress[t.label] = { expected: t.expected, deleted: 0 };
         }
         if (targets.every(t => t.expected === 0)) {
           throw new Error(year + '年の対象データがありません（削除も繰越行の登録も実行していません）');
         }
-
-        // ── 繰越行の重複判定（小口現金・積立金とも、登録前に両方確認） ──
-        // 繰越行は memo「前年繰越（YYYY年末残高）」で識別する。途中失敗後の再実行で
-        // 同じ繰越行が既にあれば二重登録しない。金額不一致・複数行・残高0なのに
-        // 繰越行がある場合は、削除へ進まず止める（部分削除済みの可能性を含む）。
         const carryMemo = `前年繰越（${year}年末残高）`;
         async function planCarry(table, amountCol, balance, label) {
           const existing = await fetchRows(
@@ -3328,12 +3582,10 @@
             throw new Error(label + 'の繰越行が既にありますが金額が一致しません（削除は実行していません）。' +
               '再実行せず、管理者に確認してください');
           }
-          return 'exists'; // 同じ繰越行が既にある場合は二重登録しない
+          return 'exists';
         }
         const pcPlan = await planCarry('petty_cash', 'amount', pcBalance, '小口現金');
         const svPlan = await planCarry('daily_summary', 'sales_total', svBalance, '積立金');
-
-        // ── 繰越行の登録（成否を確認してから削除へ進む） ──
         try {
           if (pcPlan === 'insert') {
             status.textContent = '小口現金の繰越行を登録中...';
@@ -3348,15 +3600,11 @@
             }, '積立金');
           }
         } catch (insErr) {
-          // 片方だけ登録済みのまま残さない（取り消せなくても次回は重複判定で防ぐ）
           const rolledBack = insertedCarry.length === 0 ? true : await rollbackCarry();
           throw new Error(insErr.message +
             (rolledBack ? '（登録済みの繰越行は取り消しました）'
                         : '（繰越行が残っている可能性があります。再実行時は重複判定で二重登録を防ぎます）'));
         }
-
-        // ── 各テーブルの対象年データを削除（削除件数を確認） ──
-        // 対象IDを全件ページング取得し、500件ずつ削除する（件数上限に依存しない）
         try {
           for (const t of targets) {
             status.textContent = `${t.table} を削除中...`;
@@ -3365,7 +3613,6 @@
               throw new Error(t.label + 'の対象件数が変わっています（' +
                 idRows.length + '/' + t.expected + '件）。削除を中止しました');
             }
-            let deletedTotal = 0;
             for (let ci = 0; ci < idRows.length; ci += 500) {
               const chunkIds = idRows.slice(ci, ci + 500).map(r => r.id);
               const res = await fetch(
@@ -3380,35 +3627,39 @@
                 throw new Error(t.label + 'の削除件数が一致しません（' +
                   (isNaN(deleted) ? '不明' : deleted) + '/' + chunkIds.length + '件）。権限がない可能性があります');
               }
-              deletedTotal += deleted;
-            }
-            if (deletedTotal !== t.expected) {
-              throw new Error(t.label + 'の削除件数が一致しません（' +
-                deletedTotal + '/' + t.expected + '件）。権限がない可能性があります');
+              progress[t.label].deleted += deleted;
             }
           }
         } catch (delErr) {
-          // 途中まで削除済みの可能性があるため、再実行を止め、繰越行の取り消しを試みる
+          const anyDeleted = Object.keys(progress).some(k => progress[k].deleted > 0);
+          if (anyDeleted) {
+            // 一部削除済みでは繰越行を取り消すと残高が壊れるため残す
+            throw new Error(delErr.message + '。途中まで削除されています' + progressText() +
+              '。繰越行は残高維持のため残しています。再実行せず、管理者に確認してください');
+          }
           const rolledBack = insertedCarry.length === 0 ? true : await rollbackCarry();
-          throw new Error(delErr.message + '。途中で止めました。再実行せず、管理者に確認してください' +
+          throw new Error(delErr.message + '。削除は実行されていません' + progressText() +
             (rolledBack ? '（繰越行は取り消しました）' : '（繰越行が残っている可能性があります）'));
         }
-
-        status.innerHTML = `✅ ${year}年のデータを削除しました<br>`
+        delete g_archiveCsvDone[year];
+        status.innerHTML = `✅ ${escHtml(year)}年のデータを削除しました<br>`
           + `・小口現金 繰越残高：¥${pcBalance.toLocaleString()}<br>`
           + `・積立金 繰越残高：¥${svBalance.toLocaleString()}<br>`
-          + `（${carryDate}付けで繰越行を確認・挿入しました）`;
+          + `（${carryDate}付けで繰越行を確認・挿入しました。ガソリンカード記録は削除していません）`;
         showNotify(`${year}年のデータを削除し繰越行を挿入しました`, 'success');
-
+        loadData();
       } catch (e) {
         status.textContent = '❌ エラー: ' + e.message;
         showNotify('エラー: ' + e.message, 'error');
-      }
+      } finally { endBusy('archive'); }
     }
 
     // ── 設定タブ ──────────────────────────────────
+    let g_configLoaded = false;
     function loadConfigData() {
+      g_configLoaded = false;
       GAS.getSettings().then(function (data) {
+        g_configLoaded = true;
         if (!data) data = {};
         if (data.regiDefaults) {
           var d = data.regiDefaults;
@@ -3420,7 +3671,9 @@
           }
         }
         calcCfgFixed();
-      }).catch(function () { });
+      }).catch(function (e) {
+        showNotify('設定の取得に失敗しました。既定値のまま保存しないでください: ' + ((e && e.message) || e), 'error');
+      });
     }
 
     function calcCfgFixed() {
@@ -3442,6 +3695,9 @@
     }
 
     function cfgSaveRegiDefaults() {
+      if (!requireStaffUI('設定の保存')) return;
+      if (!g_configLoaded) { showNotify('設定を読み込めていないため保存できません', 'error'); return; }
+      if (!beginBusy('cfgSave')) return;
       const defaults = {
         fixedCash: parseInt(document.getElementById('cfg-fixed-cash').value) || 33300,
         totalCash: parseInt(document.getElementById('cfg-total-cash').value) || 50000
@@ -3449,7 +3705,7 @@
       [10000, 5000, 1000, 500, 100, 50, 10, 5, 1].forEach(v => {
         defaults['d' + v] = parseInt(document.getElementById('cfg-d-' + v).value) || 0;
       });
-      GAS.saveRegiDefaults(JSON.stringify(defaults)).then(function () { showNotify('レジ締め初期値を保存しました', 'success'); }).catch(function (e) { showNotify('エラー: ' + e, 'error'); });
+      GAS.saveRegiDefaults(JSON.stringify(defaults)).then(function () { showNotify('レジ締め初期値を保存しました', 'success'); }).catch(function (e) { showNotify('エラー: ' + ((e && e.message) || e), 'error'); }).finally(function () { endBusy('cfgSave'); });
     }
 
     // 各金種の入力値を0にクリアする
@@ -3611,7 +3867,7 @@
       try {
         var params = new URLSearchParams(location.search);
         var requestedTab = params.get('tab') || location.hash.replace('#', '');
-        if (requestedTab && ['summary', 'regi', 'detail', 'savings', 'pettycash', 'config'].indexOf(requestedTab) >= 0) {
+        if (requestedTab && ['summary', 'regi', 'detail', 'savings', 'pettycash', 'creditcard', 'config'].indexOf(requestedTab) >= 0) {
           switchTab(requestedTab);
         }
       } catch (e) { }
@@ -3639,6 +3895,8 @@
         })
         .catch(e => {
           document.getElementById('creditcard-status').textContent = 'エラー: ' + e.message;
+          document.getElementById('creditcard-tbody').innerHTML =
+            '<tr><td colspan="9" class="text-center text-red-500 py-12">取得に失敗しました。古い表は表示していません</td></tr>';
         });
     }
 
@@ -3721,11 +3979,11 @@
           + '<td class="text-center font-mono text-xs text-slate-400">' + (sorted.length - idx) + '</td>'
           + '<td class="font-mono text-sm font-bold text-slate-700">' + formatDateWithDow(r.date) + '</td>'
           + '<td class="text-center">' + statusBadge + '</td>'
-          + '<td class="text-xs font-bold text-slate-600">' + (vehicle !== '-' ? '<span class="bg-slate-100 px-1.5 py-0.5 rounded">' + vehicle + '</span>' : '-') + '</td>'
-          + '<td class="font-medium text-slate-800">' + supplier + '</td>'
-          + '<td class="text-right font-mono font-bold text-amber-700">' + fuel + '</td>'
-          + '<td class="text-slate-600 text-xs font-medium">' + (r.reason || '旅費交通費') + '</td>'
-          + '<td class="text-slate-500 text-xs">' + memo + '</td>'
+          + '<td class="text-xs font-bold text-slate-600">' + (vehicle !== '-' ? '<span class="bg-slate-100 px-1.5 py-0.5 rounded">' + escHtml(vehicle) + '</span>' : '-') + '</td>'
+          + '<td class="font-medium text-slate-800">' + escHtml(supplier) + '</td>'
+          + '<td class="text-right font-mono font-bold text-amber-700">' + escHtml(fuel) + '</td>'
+          + '<td class="text-slate-600 text-xs font-medium">' + escHtml(r.reason || '旅費交通費') + '</td>'
+          + '<td class="text-slate-500 text-xs">' + escHtml(memo) + '</td>'
           + '<td class="text-right font-mono font-black text-slate-900 text-base">¥' + amount.toLocaleString() + '</td>'
           + '</tr>';
       }).join('');
@@ -3735,8 +3993,7 @@
       document.getElementById('creditcard-modal-title').innerHTML = '<span class="material-icons text-blue-600">receipt</span><span>レシートを記録</span>';
       document.getElementById('creditcard-edit-id').value = '';
 
-      const now = new Date();
-      const dateStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+      const dateStr = todayJST();
       document.getElementById('creditcard-date').value = dateStr;
       document.getElementById('creditcard-status-select').value = '🧾 保管済';
       document.getElementById('creditcard-amount').value = '';
@@ -3759,7 +4016,7 @@
 
       document.getElementById('creditcard-modal-title').innerHTML = '<span class="material-icons text-blue-600">edit</span><span>レシート記録を編集</span>';
       document.getElementById('creditcard-edit-id').value = item.id;
-      document.getElementById('creditcard-date').value = item.date;
+      document.getElementById('creditcard-date').value = normDateStr(item.date);
       document.getElementById('creditcard-amount').value = item.amount;
       document.getElementById('creditcard-category').value = item.reason || '旅費交通費';
       document.getElementById('creditcard-supplier').value = item.supplier || '';
@@ -3793,6 +4050,7 @@
 
     let g_isCardSaving = false;
     function saveCreditCardRow() {
+      if (!requireStaffUI('レシート記録の保存')) return;
       if (g_isCardSaving) return;
 
       const editId = document.getElementById('creditcard-edit-id').value;
@@ -3811,7 +4069,7 @@
       const memoString = buildCardMemoString(memo, status, vehicle, fuelQty);
 
       const payload = {
-        date: date,
+        date: normDateStr(date),
         type: 'クレジットカード',
         amount: amount,
         reason: category,
@@ -3848,6 +4106,7 @@
     }
 
     function deleteCreditCardRowById() {
+      if (!requireAdminUI('レシート記録の削除')) return;
       const editId = document.getElementById('creditcard-edit-id').value;
       if (!editId) return;
       if (!confirm('このレシート記録を削除しますか？')) return;
@@ -3887,13 +4146,13 @@
 
         return '<tr>'
           + '<td style="text-align:center;">' + (i + 1) + '</td>'
-          + '<td style="text-align:center;font-weight:bold;">' + r.date + '</td>'
-          + '<td style="text-align:center;">' + parsed.status + '</td>'
-          + '<td style="text-align:center;">' + (parsed.vehicle || '-') + '</td>'
-          + '<td>' + (r.supplier || '-') + '</td>'
+          + '<td style="text-align:center;font-weight:bold;">' + escHtml(normDateStr(r.date)) + '</td>'
+          + '<td style="text-align:center;">' + escHtml(parsed.status) + '</td>'
+          + '<td style="text-align:center;">' + escHtml(parsed.vehicle || '-') + '</td>'
+          + '<td>' + escHtml(r.supplier || '-') + '</td>'
           + '<td style="text-align:right;">' + (parsed.fuelQty ? parsed.fuelQty + ' L' : '-') + '</td>'
-          + '<td>' + (r.reason || '旅費交通費') + '</td>'
-          + '<td>' + (parsed.cleanMemo || '-') + '</td>'
+          + '<td>' + escHtml(r.reason || '旅費交通費') + '</td>'
+          + '<td>' + escHtml(parsed.cleanMemo || '-') + '</td>'
           + '<td style="text-align:right;font-weight:bold;">¥' + amount.toLocaleString() + '</td>'
           + '<td style="text-align:center;">☐</td>'
           + '</tr>';
@@ -3980,6 +4239,7 @@
     }
 
     function exportCreditCardCSV() {
+      if (!requireAdminUI('CSV出力')) return;
       const ym = document.getElementById('creditcard-month-selector').value;
       const monthRows = g_allCreditCardData.filter(r => r.date && r.date.startsWith(ym));
       if (monthRows.length === 0) {
@@ -4006,14 +4266,16 @@
         ]);
       });
 
-      const csvContent = rows.map(cols => cols.map(c => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\r\n');
+      const csvContent = rows.map(cols => cols.map(csvCell).join(',')).join('\r\n');
       const blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = 'ガソリンカード利用明細_' + ym + '.csv';
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 
   </script>

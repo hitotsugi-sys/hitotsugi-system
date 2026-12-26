@@ -624,7 +624,30 @@
     }, { passive: false });
 
     dlog('メインスクリプト開始');
-    var sb = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON);
+    var sb = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || null;
+    if (!sb) { showToast('ログイン情報が取得できません。再度ログインしてください', 'warn'); }
+    function escHtml(v) {
+      return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    // 客側表示の行ID（店舗・端末ごとに ?display=2 のように分ける。既定は1）
+    var displayId = (function() {
+      var q = new URLSearchParams(location.search).get('display');
+      var id = parseInt(q || localStorage.getItem('scanner_display_id') || '1', 10);
+      if (!id || id < 1) id = 1;
+      try { localStorage.setItem('scanner_display_id', String(id)); } catch (e) {}
+      return id;
+    })();
+    var pendingCheckoutId = null;
+    function checkoutId() {
+      if (!pendingCheckoutId) {
+        pendingCheckoutId = (typeof sbNewClientOrderId === 'function')
+          ? sbNewClientOrderId()
+          : 'c' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+      }
+      return pendingCheckoutId;
+    }
+    function invalidateCheckoutId() { pendingCheckoutId = null; }
     var mode = 'regi'; // 'regi' | 'register'
     var deviceId = localStorage.getItem('scanner_device_id');
     if (!deviceId) {
@@ -674,6 +697,7 @@
 
     // ── 商品一覧（バーコードマップ・登録モード検索の両方で使用） ──
     function loadProducts() {
+      if (!sb) return;
       // 件数上限対策: 商品が1000件を超えても欠けないよう全件ページング取得
       HitotsugiAuth.fetchAllPages(function () {
         return sb.from('products').select('id,name,name_kana,barcode,price,sell_price').eq('status', 'active')
@@ -715,9 +739,9 @@
       });
       if (!filtered.length) { list.innerHTML = '<div class="plist-item">商品が見つかりません</div>'; return; }
       list.innerHTML = filtered.map(function (p) {
-        return '<div class="plist-item" data-pid="' + p.id + '">'
-          + '<div><div class="pn">' + p.name + '</div>'
-          + (p.barcode ? '<div class="pb">登録済み: ' + p.barcode + '</div>' : '<div class="pb">未登録</div>')
+        return '<div class="plist-item" data-pid="' + escHtml(p.id) + '">'
+          + '<div><div class="pn">' + escHtml(p.name) + '</div>'
+          + (p.barcode ? '<div class="pb">登録済み: ' + escHtml(p.barcode) + '</div>' : '<div class="pb">未登録</div>')
           + '</div><div>›</div></div>';
       }).join('');
       Array.prototype.forEach.call(list.querySelectorAll('.plist-item'), function (el, idx) {
@@ -729,8 +753,19 @@
       });
     }
 
-    function registerBarcode(productId, productName) {
+function registerBarcode(productId, productName) {
+      if (!sb) { showToast('ログイン情報が取得できません', 'warn'); return; }
       if (!pendingBarcode) { showToast('先にバーコードを読み取ってください', 'warn'); return; }
+      var target = allProducts.find(function (p) { return p.id === productId; });
+      var dup = allProducts.find(function (p) { return p.id !== productId && p.barcode === pendingBarcode; });
+      if (dup) {
+        showToast('このバーコードは「' + dup.name + '」に登録済みです。重複登録はできません', 'warn');
+        return;
+      }
+      var msg = target && target.barcode
+        ? '「' + productName + '」のバーコードを ' + target.barcode + ' から ' + pendingBarcode + ' に上書きしますか？'
+        : '「' + productName + '」にバーコード ' + pendingBarcode + ' を登録しますか？';
+      if (!confirm(msg)) return;
       sb.from('products').update({ barcode: pendingBarcode }).eq('id', productId).select().then(function (res) {
         if (res.error) { showToast('登録エラー: ' + res.error.message, 'warn'); return; }
         if (!res.data || res.data.length === 0) {
@@ -743,8 +778,10 @@
       });
     }
 
-    // ── タブレット表示の更新（display_state） ──
+        // ── タブレット表示の更新（display_state） ──
+var _displayChain = Promise.resolve();
     function pushDisplayState(thanks) {
+      if (!sb) return;
       var cart = sentCart.filter(function (it) { return it.isDivider || (it.qty > 0); })
         .map(function (it) {
           if (it.isDivider) {
@@ -752,27 +789,37 @@
           }
           return { name: it.name, price: it.price, qty: it.qty };
         });
-      var total = getCartTotal();
+      var total = Math.max(0, getCartTotal());
       var points = getUsedPoints();
       var cash = Math.max(0, total - points);
       var received = parseInt(document.getElementById('received-input').value) || 0;
       var change = received - cash;
-      sb.from('display_state').update({
-        cart: cart,
-        received: received,
-        change: change,
-        points: points,
-        cash_amount: cash,
-        thanks: !!thanks,
-        updated_at: new Date().toISOString()
-      }).eq('id', 1).select().then(function (res) {
-        if (res.error) showToast('表示更新エラー: ' + res.error.message, 'warn');
-        else if (!res.data || res.data.length === 0) showToast('表示更新エラー: 客側表示の初期データがありません', 'warn');
+      var payload = {
+        cart: cart, received: received, change: change, points: points,
+        cash_amount: cash, thanks: !!thanks, updated_at: new Date().toISOString()
+      };
+      // 送信順を直列化し、古いカート表示が新しい表示を上書きしない
+      _displayChain = _displayChain.then(function() {
+        var storePromise = (typeof sbResolveStoreId === 'function')
+          ? sbResolveStoreId() : Promise.resolve(null);
+        return storePromise.then(function(storeId) {
+          var body = Object.assign({}, payload);
+          if (storeId) body.store_id = storeId;
+          return sb.from('display_state').update(body).eq('id', displayId).select();
+        }).then(function (res) {
+          if (res.error) showToast('表示更新エラー: ' + res.error.message, 'warn');
+          else if (!res.data || res.data.length === 0) {
+            showToast('表示更新エラー: 客側表示（id=' + displayId + '）の初期データがありません', 'warn');
+          }
+        }).catch(function(e) {
+          showToast('表示更新エラー: ' + ((e && e.message) || e), 'warn');
+        });
       });
     }
 
-    // ── 区切り（小計）挿入 ──
+        // ── 区切り（小計）挿入 ──
     function addPersonDivider() {
+      invalidateCheckoutId();
       sentCart.unshift({
         isDivider: true,
         id: 'div-' + Date.now()
@@ -784,6 +831,7 @@
 
     // ── 読み込んだ商品リスト（sentCart） ──
     function addToSentCart(barcode, name, price, qty) {
+      invalidateCheckoutId();
       var existing = sentCart.find(function (it) { return !it.isDivider && it.barcode === barcode; });
       if (existing) {
         existing.qty = Math.max(0, existing.qty + qty);
@@ -823,6 +871,7 @@
 
     document.getElementById('selected-dec').addEventListener('click', function () {
       if (!selectedItem || selectedItem.isDivider) return;
+      invalidateCheckoutId();
       if (selectedItem.qty > 0) selectedItem.qty -= 1;
       renderSelectedPanel();
       renderSentList();
@@ -831,6 +880,7 @@
     });
     document.getElementById('selected-inc').addEventListener('click', function () {
       if (!selectedItem || selectedItem.isDivider) return;
+      invalidateCheckoutId();
       selectedItem.qty += 1;
       renderSelectedPanel();
       renderSentList();
@@ -873,14 +923,14 @@
       list.innerHTML = sentCart.map(function (it, idx) {
         if (it.isDivider) {
           return '<div class="sent-divider" data-idx="' + idx + '">'
-            + '<div class="sname">👤 ' + it.groupName + ' 小計 (' + it.count + '点)</div>'
+            + '<div class="sname">👤 ' + escHtml(it.groupName) + ' 小計 (' + it.count + '点)</div>'
             + '<div class="ssub">¥' + (it.subtotal || 0).toLocaleString() + '</div>'
             + '<button class="sdel" data-idx="' + idx + '" data-act="del">×</button>'
             + '</div>';
         }
         var sel = (selectedItem === it) ? ' selected' : '';
         return '<div class="sent-item' + sel + '" data-idx="' + idx + '" data-act="select">'
-          + '<div class="sname">' + it.name + '</div>'
+          + '<div class="sname">' + escHtml(it.name) + '</div>'
           + '<div class="sqty-display">' + it.qty + '</div>'
           + '<div class="sprice">¥' + (it.price * it.qty).toLocaleString() + '</div>'
           + '<button class="sdel" data-idx="' + idx + '" data-act="del">×</button>'
@@ -909,6 +959,7 @@
             selectedItem = null;
             renderSelectedPanel();
           }
+          invalidateCheckoutId();
           sentCart.splice(idx, 1);
           renderSentList();
           updateCheckoutAmounts();
@@ -919,6 +970,7 @@
     renderSentList();
 
     function clearAllItems() {
+      invalidateCheckoutId();
       sentCart = [];
       selectedItem = null;
       document.getElementById('received-input').value = '';
@@ -935,11 +987,12 @@
       return sentCart.reduce(function (s, it) { return s + (it.isDivider ? 0 : (it.price || 0) * (it.qty || 0)); }, 0);
     }
 
-    function getUsedPoints() {
-      return Math.max(0, parseInt(document.getElementById('point-input').value) || 0);
+function getUsedPoints() {
+      var raw = Math.max(0, parseInt(document.getElementById('point-input').value) || 0);
+      return Math.min(raw, Math.max(0, getCartTotal()));
     }
 
-    function getCashAmount() {
+        function getCashAmount() {
       return Math.max(0, getCartTotal() - getUsedPoints());
     }
 
@@ -949,7 +1002,7 @@
       var cash = Math.max(0, total - points);
       var received = parseInt(document.getElementById('received-input').value) || 0;
       var change = received - cash;
-      document.getElementById('checkout-total').textContent = '¥' + total.toLocaleString();
+      document.getElementById('checkout-total').textContent = '¥' + Math.max(0, total).toLocaleString();
       document.getElementById('cash-amount').textContent = '¥' + cash.toLocaleString();
       document.getElementById('checkout-change').textContent = '¥' + Math.max(0, change).toLocaleString();
     }
@@ -1003,7 +1056,15 @@
 
       // receivedは現金のみ、売上合計はポイント含む商品合計
       _checkoutSending = true;
-      GAS.saveOrderFromRegi({ orders: orders, received: received, change: change }).then(function () {
+      var doneBtn = document.getElementById('checkout-done-btn');
+      if (doneBtn) doneBtn.disabled = true;
+      var jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+      GAS.saveOrderFromRegi({
+        client_order_id: checkoutId(),
+        timestamp: jst.toISOString().replace('Z', '+09:00'),
+        orders: orders, received: received, change: change
+      }).then(function () {
+        invalidateCheckoutId();
         _checkoutSending = false;
         sb.from('display_state').update({
           cart: sentCart.filter(function (it) { return !it.isDivider && it.qty > 0; }).map(function (it) { return { name: it.name, price: it.price, qty: it.qty }; }),
@@ -1013,7 +1074,8 @@
           cash_amount: cash,
           thanks: true,
           updated_at: new Date().toISOString()
-        }).eq('id', 1).then(function () {
+        }).eq('id', displayId).then(function () {
+          if (doneBtn) doneBtn.disabled = false;
           showToast('✅ 会計確定（保存しました）', 'ok');
           sentCart = [];
           selectedItem = null;
@@ -1026,12 +1088,14 @@
             sb.from('display_state').update({
               cart: [], received: 0, change: 0, points: 0, cash_amount: 0, thanks: false,
               updated_at: new Date().toISOString()
-            }).eq('id', 1).then(function () { });
+            }).eq('id', displayId).then(function () { });
           }, 3000);
         });
       }).catch(function (e) {
+        // 失敗時は同じ会計IDのまま再送できる（応答喪失でも二重計上しない）
         _checkoutSending = false;
-        showToast('保存エラー: ' + (e.message || e), 'warn');
+        if (doneBtn) doneBtn.disabled = false;
+        showToast('保存エラー: ' + (e.message || e) + '（もう一度確定すると同じ会計として再送します）', 'warn');
       });
     }
 
@@ -1056,8 +1120,20 @@
         if (discMatch) {
           // 割引券（DISC0010 = 10円引き）
           var amt = parseInt(discMatch[1], 10);
-          addToSentCart(decodedText, '🎟 ' + amt + '円割引', -amt, 1);
-          showAddPopup('🎟 ' + amt + '円割引を追加しました');
+          var gross = sentCart.reduce(function(sum, it) {
+            return sum + (!it.isDivider && it.price > 0 ? it.price * it.qty : 0);
+          }, 0);
+          var usedDisc = sentCart.reduce(function(sum, it) {
+            return sum + (!it.isDivider && it.price < 0 ? -it.price * it.qty : 0);
+          }, 0);
+          var allowed = Math.min(amt, Math.max(0, gross - usedDisc));
+          if (allowed <= 0) {
+            showAddPopup('⚠ 割引は商品合計までしか使えません');
+            showToast('割引は商品合計までしか使えません', 'warn');
+          } else {
+            addToSentCart(decodedText + '_' + allowed, '🎟 ' + allowed + '円割引', -allowed, 1);
+            showAddPopup('🎟 ' + allowed + '円割引を追加しました');
+          }
         } else if (decodedText === 'ATARI') {
           // 当たり券：直前にスキャンした商品を無料にする
           if (selectedItem && selectedItem.price > 0 && selectedItem.qty > 0) {

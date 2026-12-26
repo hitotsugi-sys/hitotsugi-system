@@ -15,8 +15,5 @@ window.HITOTSUGI_AUTH_CONFIG = {
   // 未ログイン・権限不足のときに戻すTOP。相対パスは各ページ側で上書きできる。
   loginPage: 'index.html',
 
-  // 共通タブレットで職員セッションを放置しないための目安。
-  // 実装時に現場運用に合わせて調整する。
-  staffIdleLimitMs: 30 * 60 * 1000,
-  registerMaxSessionMs: 16 * 60 * 60 * 1000
+  // セッション期限はauth-guard.js内の固定値（レジ用16時間／職員・保持なし無操作30分・絶対16時間／保持あり無操作72時間・絶対7日）。
 };

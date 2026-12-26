@@ -1462,10 +1462,36 @@
     'use strict';
     var ME = null;
     var USERS = [], WORK_TYPES = [], TEMPLATES = [], SETTINGS = {};
-    var CURRENT_STATUS = '出席';
+    var CURRENT_STATUS = '';
     var SAVED_DATES = {};
     var ATTENDANCE_CACHE = {};
     var TEMP_CACHE = {};
+    var FETCH_OK = {};
+    var FORM_CONTEXT = null; // {userId, date, snapshot}
+    var _selectSeq = 0;
+    function collectFormSnapshot() {
+      if (!el('f-start')) return '';
+      var ids = ['f-start','f-end','f-break','f-transport','f-bento','f-meal-rate','f-condition','f-work-am','f-work-pm','f-content','f-att-notes'];
+      var parts = [CURRENT_STATUS || ''];
+      ids.forEach(function(id){ var e = el(id); parts.push(e ? String(e.value) : ''); });
+      parts.push(el('f-offsite') && el('f-offsite').checked ? '1' : '0');
+      parts.push(el('f-absence-addition') && el('f-absence-addition').checked ? '1' : '0');
+      return parts.join('\u0001');
+    }
+    function isFormDirty() {
+      if (!FORM_CONTEXT) return false;
+      return collectFormSnapshot() !== FORM_CONTEXT.snapshot;
+    }
+    function closeFormContext() {
+      FORM_CONTEXT = null;
+      CURRENT_STATUS = '';
+      if (el('sel-user')) el('sel-user').value = '';
+      hide('form-area');
+      hide('pg-done');
+      show('pg-empty');
+      document.body.classList.remove('mobile-view-form');
+      document.body.classList.add('mobile-view-list');
+    }
 
     // ─── ユーティリティ ─────────────────────
     function pad(n) { return String(n).padStart(2, '0'); }
@@ -1476,13 +1502,14 @@
     function fmtDateJP(s) {
       if (!s) return '';
       var p = s.split('-');
-      var dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(s).getDay()];
+      var _d = parseDateLocal(s);
+      var dow = _d ? ['日', '月', '火', '水', '木', '金', '土'][_d.getDay()] : '';
       return p[0] + '年' + parseInt(p[1]) + '月' + parseInt(p[2]) + '日（' + dow + '）';
     }
     function formatJpDateWithDow(val) {
       if (!val) return '----年--月--日(-)';
+      if (!isValidDateStr(val)) return esc(val);
       var parts = String(val).split('-');
-      if (parts.length !== 3) return val;
       var y = parseInt(parts[0], 10);
       var m = parseInt(parts[1], 10);
       var d = parseInt(parts[2], 10);
@@ -1536,7 +1563,34 @@
       });
     }
     initJapaneseDateInputs();
-    function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+    function escJs(s) { return esc(String(s == null ? '' : s).split('\\').join('\\\\').split("'").join("\\'")); }
+    function isValidDateStr(v) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v || ''))) return false;
+      var p = String(v).split('-');
+      var d = new Date(+p[0], +p[1] - 1, +p[2]);
+      return d.getFullYear() === +p[0] && d.getMonth() === +p[1] - 1 && d.getDate() === +p[2];
+    }
+    function parseDateLocal(v) {
+      var p = String(v || '').slice(0, 10).replace(/\//g, '-').split('-');
+      if (p.length !== 3) return null;
+      var d = new Date(+p[0], +p[1] - 1, +p[2]);
+      return isNaN(d.getTime()) ? null : d;
+    }
+    var AUTH_PROFILE = null;
+    async function verifyAuthProfile(expectedStaffId) {
+      var prof = null;
+      try { prof = await HitotsugiAuth.getCurrentProfile(); } catch (e) { prof = null; }
+      if (!prof || (prof.role !== 'staff' && prof.role !== 'admin')) {
+        throw new Error('ログイン状態を確認できません。再度ログインしてください');
+      }
+      var pid = String(prof.staffId || prof.legacyStaffId || '');
+      if (expectedStaffId && pid !== String(expectedStaffId)) {
+        throw new Error('ログイン中の職員と表示中の職員が一致しません。再度ログインしてください');
+      }
+      AUTH_PROFILE = prof;
+      return prof;
+    }
     function el(id) { return document.getElementById(id); }
     function show(id) { var e = el(id); if (e) e.style.display = 'block'; }
     function hide(id) { var e = el(id); if (e) e.style.display = 'none'; }
@@ -1624,7 +1678,8 @@
     function calcWorkTime() {
       var sInput = el('f-start'), eInput = el('f-end'), bInput = el('f-break');
       if (!sInput || !eInput) return 0;
-      var s = sInput.value, e = eInput.value, b = parseInt(bInput ? bInput.value : '60') || 0;
+      var s = sInput.value, e = eInput.value, b = parseInt(bInput ? bInput.value : '60', 10);
+      if (isNaN(b) || b < 0) b = 0;
       if (!s || !e) return 0;
       var sp = s.split(':'), ep = e.split(':');
       var mins = parseInt(ep[0]) * 60 + parseInt(ep[1]) - parseInt(sp[0]) * 60 - parseInt(sp[1]) - b;
@@ -1700,7 +1755,7 @@
       grid.innerHTML = activeStaff.map(function (s) {
         var initial = esc(s.name ? s.name.charAt(0) : '?');
         var role = esc(s.role || 'スタッフ');
-        return '<div class="tb-staff-card" onclick="selectTbStaff(\'' + s.id + '\')">' +
+        return '<div class="tb-staff-card" onclick="selectTbStaff(\'' + escJs(s.id) + '\')">' +
           '<div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">' + initial + '</div>' +
           '<div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.name) + '</div>' +
           '<div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">' + role + '</div>' +
@@ -1785,9 +1840,10 @@
       var enteredPin = _tbPinInput;
       var errEl = el('tb-pin-err');
       var _authOk = false;
-      try { await HitotsugiAuth.signInStaff(s.id, enteredPin, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); _authOk = true; } catch (e) { _authOk = false; }
+      try { await HitotsugiAuth.signInStaff(s.id, enteredPin, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); await verifyAuthProfile(s.id); _authOk = true; } catch (e) { _authOk = false; }
       if (_authOk) {
         if (!isStaffActive(s)) {
+          try { await HitotsugiAuth.signOut(); } catch (e2) {}
           if (errEl) {
             errEl.style.display = 'block';
             errEl.textContent = '現在利用期間外のスタッフです（入職日前または退職後）';
@@ -1817,10 +1873,11 @@
       btn.disabled = true; btn.textContent = '確認中...';
       try {
         await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+        await verifyAuthProfile(id);
         var staffList = await gas('getStaffNames');
         var found = (staffList || []).find(function (x) { return String(x.id) === id; });
-        if (!found) { err.textContent = 'スタッフが見つかりません'; return; }
-        if (!isStaffActive(found)) { err.textContent = 'このアカウントは現在利用期間外です（入職日前または退職後）'; return; }
+        if (!found) { try { await HitotsugiAuth.signOut(); } catch (e2) {} err.textContent = 'スタッフが見つかりません'; return; }
+        if (!isStaffActive(found)) { try { await HitotsugiAuth.signOut(); } catch (e2) {} err.textContent = 'このアカウントは現在利用期間外です（入職日前または退職後）'; return; }
         ME = found;
         savePorteSession(ME);
         await boot();
@@ -1861,10 +1918,13 @@
     loadTbStaffCards();
 
     // 共通セッション復元（勤怠・タブレット・研修共通）
+    // ローカル保存だけでは復元せず、Authセッションの本人と一致する場合のみ
     (async function () {
       try {
         var sess = loadPorteSession();
-        if (sess && (sess.id || sess.name)) {
+        if (sess && sess.id) {
+          await verifyAuthProfile(sess.id);
+          if (!isStaffActive(sess)) { clearPorteSession(); return; }
           ME = sess;
           savePorteSession(ME);
           await boot();
@@ -1873,7 +1933,10 @@
     })();
 
     // ─── 起動 ────────────────────────────
+    var _booting = false, _booted = false;
     async function boot() {
+      if (_booting || _booted) return;
+      _booting = true;
       el('pg-login').style.display = 'none';
       hide('pg-main'); show('pg-loading');
       try {
@@ -1887,6 +1950,11 @@
         WORK_TYPES = results[1] || [];
         TEMPLATES = results[2] || [];
         SETTINGS = results[3] || {};
+        try {
+          var _staff = await gas('getStaffNames');
+          if (_staff && _staff.length) TB_STAFF_LIST = _staff;
+        } catch (e) {}
+        _booted = true;
 
         // UI構築
         document.body.classList.remove('mobile-view-form');
@@ -1903,9 +1971,23 @@
         await fetchAttendanceForDate(el('sel-date').value);
         await renderUserList();
         el('sel-date').onchange = async function () {
-          delete ATTENDANCE_CACHE[this.value];
-          delete TEMP_CACHE[this.value];
-          await fetchAttendanceForDate(this.value);
+          var newDate = this.value;
+          if (!isValidDateStr(newDate) || newDate > today()) {
+            alert('日付が正しくありません');
+            this.value = FORM_CONTEXT ? FORM_CONTEXT.date : today();
+            return;
+          }
+          if (FORM_CONTEXT && newDate !== FORM_CONTEXT.date) {
+            if (isFormDirty() && !confirm('入力中の内容があります。保存せずに日付を変更しますか？')) {
+              this.value = FORM_CONTEXT.date;
+              return;
+            }
+            closeFormContext();
+          }
+          delete ATTENDANCE_CACHE[newDate];
+          delete TEMP_CACHE[newDate];
+          delete FETCH_OK[newDate];
+          await fetchAttendanceForDate(newDate);
           await renderUserList();
         };
         el('search-box').oninput = function () { renderUserList(); };
@@ -1923,6 +2005,8 @@
         hide('pg-loading');
         el('pg-login').style.display = 'flex';
         alert('読み込みエラー: ' + (e.message || String(e)));
+      } finally {
+        _booting = false;
       }
     }
 
@@ -1931,17 +2015,24 @@
     function checkTabletDateRollover() {
       var cur = today();
       if (window._lastTabletDate !== cur) {
+        var prev = window._lastTabletDate;
         window._lastTabletDate = cur;
         var sel = el('sel-date');
         if (sel) {
           sel.max = cur;
-          if (sel.value < cur) {
+          // 当日表示を追っていた場合だけ進める。過去日を表示・編集中なら勝手に変えない
+          if (sel.value === prev && !FORM_CONTEXT) {
             sel.value = cur;
             delete ATTENDANCE_CACHE[cur];
             delete TEMP_CACHE[cur];
-            fetchAttendanceForDate(cur).then(renderUserList);
+            delete FETCH_OK[cur];
+            fetchAttendanceForDate(cur).then(renderUserList).catch(function(){});
+          } else if (FORM_CONTEXT && FORM_CONTEXT.date === prev && !window._rolloverWarned) {
+            window._rolloverWarned = true;
+            alert('日付が変わりました。入力中の記録は表示中の日付（' + FORM_CONTEXT.date + '）で保存されます。');
           }
         }
+        if (_curTabletView === 'haccp') renderHaccpTodayList();
       }
     }
     document.addEventListener('visibilitychange', function () {
@@ -1950,52 +2041,14 @@
     window.addEventListener('focus', checkTabletDateRollover);
     setInterval(checkTabletDateRollover, 30000);
 
-    // ─── HACCPゲスト・現場ダイレクト起動 ───
-    async function bootHaccpGuest() {
-      el('pg-login').style.display = 'none';
-      hide('pg-main'); show('pg-loading');
-      try {
-        var results = await Promise.all([
-          gas('getUsers'),
-          gas('getStaff'),
-          gas('getSettings')
-        ]);
-        USERS = results[0] || [];
-        TB_STAFF_LIST = results[1] || [];
-        SETTINGS = results[2] || {};
-
-        ME = { id: 'guest', name: '珈琲HACCP現場', role: '作業記録' };
-
-        var hd = el('hd-staff');
-        if (hd) hd.textContent = '☕ 珈琲HACCP';
-        var sel = el('sel-date');
-        if (sel) { sel.value = today(); sel.max = today(); }
-
-        show('pg-main');
-        hide('pg-loading');
-        switchTabletView('haccp');
-      } catch (e) {
-        hide('pg-loading');
-        el('pg-login').style.display = 'flex';
-        alert('HACCP読み込みエラー: ' + (e.message || String(e)));
-      }
-    }
-
-    // セッション復元 または HACCP直通起動
-    (async function () {
+    // HACCP直通URLは専用画面へ
+    (function () {
       try {
         var _qp = new URLSearchParams(window.location.search);
         if (_qp.get('view') === 'haccp' || _qp.get('tab') === 'haccp') {
           window.location.replace('haccp.html');
-          return;
         }
-
-        var s = sessionStorage.getItem('tb_me');
-        if (s) {
-          ME = JSON.parse(s);
-          await boot();
-        }
-      } catch (e) { try { sessionStorage.removeItem('tb_me'); } catch (e2) { } }
+      } catch (e) {}
     })();
 
     // ─── UI構築 ──────────────────────────
@@ -2046,10 +2099,13 @@
           });
         }
         TEMP_CACHE[date] = tempMap;
+        FETCH_OK[date] = true;
       } catch (e) {
         console.error('fetchAttendanceForDate error:', e);
-        ATTENDANCE_CACHE[date] = {};
-        TEMP_CACHE[date] = {};
+        FETCH_OK[date] = false;
+        delete ATTENDANCE_CACHE[date];
+        delete TEMP_CACHE[date];
+        throw e;
       }
     }
 
@@ -2061,7 +2117,7 @@
 
       var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(user, date) : user;
       var sd = (sc.scheduleDays || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
-      var dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(date).getDay()];
+      var _pd = parseDateLocal(date); var dow = _pd ? ['日', '月', '火', '水', '木', '金', '土'][_pd.getDay()] : '';
       var isRegularScheduled = sd.indexOf(dow) >= 0;
 
       var attMap = ATTENDANCE_CACHE[date] || {};
@@ -2078,7 +2134,7 @@
       var attMap = ATTENDANCE_CACHE[date] || {};
       var uKey = String(user.id || '').trim();
       var att = attMap[uKey];
-      if (att && (att.status === '調整休' || att.status === '欠席' || att.status === '体調不良' || att.status === '通院')) {
+      if (att && ['調整休','欠席','体調不良','通院','お休み','公休','無断欠席'].indexOf(att.status) >= 0) {
         return false;
       }
       // 臨時利用登録があるか
@@ -2091,7 +2147,7 @@
       var sc = (typeof getUserScheduleForDate === 'function') ? getUserScheduleForDate(user, date) : user;
       var sd = (sc.scheduleDays || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
       if (sd.length === 0) return false;
-      var dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(date).getDay()];
+      var _pd = parseDateLocal(date); var dow = _pd ? ['日', '月', '火', '水', '木', '金', '土'][_pd.getDay()] : '';
       return sd.indexOf(dow) >= 0;
     }
 
@@ -2102,8 +2158,13 @@
       var date = el('sel-date').value;
       var curId = el('sel-user').value;
 
-      if (date && (!ATTENDANCE_CACHE[date] || Object.keys(ATTENDANCE_CACHE[date]).length === 0)) {
-        await fetchAttendanceForDate(date);
+      if (date && !FETCH_OK[date]) {
+        try {
+          await fetchAttendanceForDate(date);
+        } catch (e) {
+          el('user-list').innerHTML = '<p style="padding:16px;color:#c62828;font-size:12px;font-weight:700">出欠データを取得できませんでした。通信状態を確認して日付を選び直してください。</p>';
+          return;
+        }
       }
       var attMap = ATTENDANCE_CACHE[date] || {};
 
@@ -2121,14 +2182,14 @@
       // 2. 欠席・お休みの利用者（実際に欠席等の記録がある人のみ）
       var absents = list.filter(function (u) {
         var att = attMap[String(u.id || '').trim()];
-        return att && ['欠席', '体調不良', '通院'].indexOf(att.status) >= 0;
+        return att && ['欠席', '体調不良', '通院', 'お休み', '公休', '無断欠席'].indexOf(att.status) >= 0;
       });
 
       // 3. その他（本日予定なし）
       var unscheduled = list.filter(function (u) {
         if (isScheduledToday(u, date)) return false;
         var att = attMap[String(u.id || '').trim()];
-        if (att && ['欠席', '体調不良', '通院', '調整休'].indexOf(att.status) >= 0) return false;
+        if (att && ['欠席', '体調不良', '通院', '調整休', 'お休み', '公休', '無断欠席'].indexOf(att.status) >= 0) return false;
         return true;
       });
 
@@ -2145,7 +2206,7 @@
           badges.push('<span class="u-badge" style="background:#fff3e0;color:#e65100;border:1px solid #ffe0b2;font-weight:700">⚡ 臨時</span>');
         }
 
-        if (att && ['欠席', '体調不良', '通院'].indexOf(att.status) >= 0) {
+        if (att && ['欠席', '体調不良', '通院', 'お休み', '公休', '無断欠席'].indexOf(att.status) >= 0) {
           badges.push('<span class="u-badge" style="color:#c62828;font-weight:700">❌ ' + esc(att.status) + '</span>');
         } else if (att && att.status === '調整休') {
           badges.push('<span class="u-badge saved" style="background:#757575;color:#fff">☕ 調整休</span>');
@@ -2153,7 +2214,7 @@
           badges.push('<span class="u-badge saved">✅ 入力済</span>');
         }
         return '<div class="user-item' + (isActive ? ' active' : '') +
-          '" data-uid="' + u.id + '" onclick="selectUser(this.getAttribute(\'data-uid\'))">'
+          '" data-uid="' + esc(u.id) + '" onclick="selectUser(this.getAttribute(\'data-uid\'))">'
           + '<span class="u-name">' + esc(u.name) + '</span>'
           + badges.join(' ')
           + '</div>';
@@ -2189,6 +2250,9 @@
     }
 
     function showMobileUserList() {
+      if (isFormDirty() && !confirm('入力中の内容があります。保存せずに戻りますか？')) return;
+      FORM_CONTEXT = null;
+      CURRENT_STATUS = '';
       document.body.classList.remove('mobile-view-form');
       document.body.classList.add('mobile-view-list');
       hide('form-area');
@@ -2200,10 +2264,15 @@
     }
 
     async function selectUser(userId) {
+      var date = el('sel-date').value;
+      if (!isValidDateStr(date)) { alert('日付を選択してください'); return; }
+      if (date > today()) { alert('未来日の記録は入力できません'); return; }
+      if (FORM_CONTEXT && (String(FORM_CONTEXT.userId) !== String(userId) || FORM_CONTEXT.date !== date) && isFormDirty()) {
+        if (!confirm('入力中の内容があります。保存せずに別の利用者へ移りますか？')) return;
+      }
+      var seq = ++_selectSeq;
       el('sel-user').value = userId;
       renderUserList();
-      var date = el('sel-date').value;
-      if (!date) { alert('日付を選択してください'); return; }
       var user = USERS.find(function (u) { return String(u.id) === String(userId); });
       if (!user) return;
 
@@ -2219,6 +2288,8 @@
       try {
         var attList = await gas('getAttendanceByDate', date);
         var repList = await gas('getDailyByDate', date);
+        if (seq !== _selectSeq) return; // 連続選択時は最後の選択だけ表示する
+        if (el('sel-date').value !== date || String(el('sel-user').value) !== String(userId)) return;
         var att = (attList && Array.isArray(attList)) ? attList.find(function (a) { return String(a.userId) === String(userId); }) : null;
         var rep = (repList && Array.isArray(repList)) ? repList.find(function (d) { return String(d.userId) === String(userId); }) : null;
 
@@ -2235,8 +2306,8 @@
         buildWorkTypeSelect();
         buildTemplateSelect();
 
-        // 値をセット
-        CURRENT_STATUS = att ? att.status || '出席' : '出席';
+        // 値をセット（記録が無い場合は状態を未選択にし、実績のように見せない）
+        CURRENT_STATUS = att ? (att.status || '') : '';
         document.querySelectorAll('.status-opt').forEach(function (b) {
           b.classList.remove('on');
           if (b.getAttribute('data-val') === CURRENT_STATUS) b.classList.add('on');
@@ -2257,7 +2328,7 @@
           else if (bs === '1食' || bs === '1' || bs === '1個' || bs === 'あり' || bs === 'true') bentoVal = '1食';
         }
         if (el('f-bento')) el('f-bento').value = bentoVal;
-        var mealRateVal = (att && att.mealRate) ? att.mealRate : (bentoVal !== 'なし' ? '10割' : '-');
+        var mealRateVal = (att && att.mealRate) ? att.mealRate : '-';
         if (el('f-meal-rate')) el('f-meal-rate').value = mealRateVal;
 
         // 送迎
@@ -2293,16 +2364,25 @@
 
         if (el('f-content')) el('f-content').value = rep ? cleanNotesText(rep.content || '') : '';
         if (el('f-content-author')) el('f-content-author').innerHTML = renderAuthorBadgeHTML(window._tbCurContentMeta);
-        if (el('f-condition')) el('f-condition').value = rep ? (rep.condition || rep.mood || '普通') : '普通';
+        if (el('f-condition')) el('f-condition').value = rep ? (rep.condition || rep.mood || '') : '';
         if (el('f-offsite')) el('f-offsite').checked = !!(att && att.offsiteSupport);
         if (el('f-absence-addition')) el('f-absence-addition').checked = !!(att && att.absenceAddition);
         updateTabletOptionVisibility();
 
         var labelEl = el('user-date-label');
-        if (labelEl) labelEl.textContent = esc(user.name) + ' — ' + fmtDateJP(date);
+        if (labelEl) labelEl.textContent = (user.name || '') + ' — ' + fmtDateJP(date);
+        // 工賃調整メタデータは保存時に消さないよう保持する
+        window._tbCurAdj = att ? {
+          actualHours: att.actualHours,
+          dailyBonus: att.dailyBonus,
+          transportationAllowance: att.transportationAllowance
+        } : {};
         updateWorkTimeBadge();
+        FORM_CONTEXT = { userId: String(userId), date: date, snapshot: collectFormSnapshot() };
       } catch (e) {
-        el('form-area').innerHTML = '<p style="color:#c62828;padding:20px">読み込みエラー: ' + esc(e.message || String(e)) + '</p>';
+        if (seq !== _selectSeq) return;
+        FORM_CONTEXT = null;
+        el('form-area').innerHTML = '<p style="color:#c62828;padding:20px">読み込みエラー: ' + esc(e.message || String(e)) + '<br>取得できていないため保存はできません。</p>';
       }
     }
 
@@ -2315,7 +2395,7 @@
         + '<div id="user-date-label" style="font-size:16px;font-weight:700;color:var(--pri);margin-bottom:16px"></div>'
         + '<div class="card"><div class="card-title" style="justify-content:space-between"><span>📝 日報・作業記録</span><span class="work-time-badge" id="work-time-badge">実働: 0.0時間</span></div>'
         + '<div class="field"><label>状態</label><div class="status-opts">'
-        + '<button class="status-opt on" data-val="出席" onclick="setStatus(this)">出席</button>'
+        + '<button class="status-opt" data-val="出席" onclick="setStatus(this)">出席</button>'
         + '<button class="status-opt absent" data-val="欠席" onclick="setStatus(this)">欠席</button>'
         + '<button class="status-opt other" data-val="体調不良" onclick="setStatus(this)">体調不良</button>'
         + '<button class="status-opt other" data-val="早退" onclick="setStatus(this)">早退</button>'
@@ -2340,7 +2420,7 @@
         + '<option value="0割">0割 (未食・欠食)</option>'
         + '<option value="-">- (弁当なし)</option>'
         + '</select></div>'
-        + '<div class="field"><label>体調</label><select id="f-condition"><option value="普通">普通</option><option value="良好">良好</option><option value="不良">不良</option><option value="要観察">要観察</option></select></div>'
+        + '<div class="field"><label>体調</label><select id="f-condition"><option value="">-- 未入力 --</option><option value="普通">普通</option><option value="良好">良好</option><option value="不良">不良</option><option value="要観察">要観察</option></select></div>'
         + '</div>'
         + '<div class="grid3">'
         + '<div class="field"><label>作業(AM)</label><select id="f-work-am">' + wtOpts + '</select></div>'
@@ -2398,7 +2478,7 @@
         b.classList.remove('on');
       });
       btn.classList.add('on');
-      if (['欠席', '体調不良', '通院'].indexOf(CURRENT_STATUS) >= 0) {
+      if (['欠席', '体調不良', '通院', 'お休み', '公休', '無断欠席'].indexOf(CURRENT_STATUS) >= 0) {
         if (el('f-meal-rate')) el('f-meal-rate').value = '-';
       } else if (['出席', '遅刻', '早退'].indexOf(CURRENT_STATUS) >= 0) {
         onBentoChangeTablet();
@@ -2407,7 +2487,7 @@
     }
 
     function updateTabletOptionVisibility() {
-      var isAbsent = ['欠席', '体調不良', '通院'].indexOf(CURRENT_STATUS) >= 0;
+      var isAbsent = ['欠席', '体調不良', '通院', 'お休み', '公休', '無断欠席'].indexOf(CURRENT_STATUS) >= 0;
       var absWrap = el('f-absence-addition-wrap');
       if (absWrap) absWrap.style.display = isAbsent ? 'inline-flex' : 'none';
       if (isAbsent && el('f-offsite')) el('f-offsite').checked = false;
@@ -2440,86 +2520,116 @@
     }
 
     // ─── 保存 ────────────────────────────
+    var _savingForm = false;
     async function saveForm() {
-      var userId = el('sel-user').value;
-      var date = el('sel-date').value;
-      if (!userId || !date) return;
-      var btn = el('btn-save'); btn.disabled = true; btn.textContent = '保存中...';
+      if (_savingForm) return;
+      if (!FORM_CONTEXT) { alert('利用者を選び直してください'); return; }
+      var userId = FORM_CONTEXT.userId;
+      var date = FORM_CONTEXT.date;
+      if (String(el('sel-user').value) !== String(userId) || el('sel-date').value !== date) {
+        alert('表示中の利用者・日付が変わっています。選び直してください');
+        return;
+      }
+      if (!isValidDateStr(date) || date > today()) { alert('日付が正しくありません'); return; }
+      if (!CURRENT_STATUS) { alert('状態（出席・欠席など）を選んでください'); return; }
+      var startVal = el('f-start').value || '';
+      var endVal = el('f-end').value || '';
+      var breakVal = parseInt(el('f-break') ? el('f-break').value : '60', 10);
+      if (isNaN(breakVal) || breakVal < 0 || breakVal > 720) { alert('休憩時間が正しくありません'); return; }
+      var isAbsent = ['欠席','体調不良','通院','お休み','公休','無断欠席','調整休'].indexOf(CURRENT_STATUS) >= 0;
+      if (startVal && endVal && endVal <= startVal) { alert('退勤時間は出勤時間より後にしてください'); return; }
+      if (startVal && endVal) {
+        var durMin = (parseInt(endVal.split(':')[0]) * 60 + parseInt(endVal.split(':')[1]))
+          - (parseInt(startVal.split(':')[0]) * 60 + parseInt(startVal.split(':')[1]));
+        if (breakVal >= durMin) { alert('休憩時間が勤務時間以上になっています'); return; }
+      }
+      if (!isAbsent && !startVal && !confirm('出勤時間が未入力です。このまま保存しますか？')) return;
+      if (!isAbsent && !el('f-work-am').value && !confirm('作業（AM）が未選択です。このまま保存しますか？')) return;
 
+      _savingForm = true;
+      var btn = el('btn-save'); btn.disabled = true; btn.textContent = '保存中...';
+      var attSaved = false;
       try {
         var transport = el('f-transport').value;
         var selAm = el('f-work-am').value;
         var selPm = el('f-work-pm').value;
-        var amTypeId = selAm ? (selAm === 'none' ? 'none' : selAm) : null;
-        var pmTypeId = selPm ? (selPm === 'none' ? 'none' : selPm) : null;
-
+        var amTypeId = selAm ? selAm : null;
+        var pmTypeId = selPm ? selPm : null;
         var userObj = USERS.find(function (u) { return String(u.id) === String(userId); });
-
         var curStaffName = (ME && ME.name) ? ME.name : '';
         var rawNotes = el('f-att-notes') ? el('f-att-notes').value : '';
         var finalNotes = buildAuthorText(rawNotes, window._tbCurNotesMeta, curStaffName);
         var rawContent = el('f-content') ? el('f-content').value : '';
         var finalContent = buildAuthorText(rawContent, window._tbCurContentMeta, curStaffName);
 
-        // 出欠データ
         var attData = {
           userId: userId,
           date: date,
           status: CURRENT_STATUS,
-          startTime: el('f-start').value || null,
-          endTime: el('f-end').value || null,
-          breakMin: (el('f-break') && el('f-break').value !== '') ? parseInt(el('f-break').value) : 60,
+          startTime: isAbsent ? null : (startVal || null),
+          endTime: isAbsent ? null : (endVal || null),
+          breakMin: breakVal,
           workTypeId: amTypeId,
           workTypeIdPm: pmTypeId,
-          bento: el('f-bento').value,
-          mealRate: (['出席', '遅刻', '早退'].indexOf(CURRENT_STATUS) >= 0 && el('f-bento') && el('f-bento').value !== 'なし') ? (el('f-meal-rate') ? el('f-meal-rate').value : '10割') : '-',
+          bento: isAbsent ? 'なし' : el('f-bento').value,
+          mealRate: (!isAbsent && el('f-bento') && el('f-bento').value !== 'なし') ? (el('f-meal-rate') ? el('f-meal-rate').value : '-') : '-',
           bentoPaymentMethod: userObj ? (userObj.bentoPaymentMethod || '工賃払い') : '工賃払い',
           pickup: transport,
-          offsiteSupport: (['出席', '遅刻', '早退'].indexOf(CURRENT_STATUS) >= 0 && el('f-offsite')) ? !!el('f-offsite').checked : false,
+          offsiteSupport: (!isAbsent && el('f-offsite')) ? !!el('f-offsite').checked : false,
           absenceAddition: (['欠席', '体調不良', '通院'].indexOf(CURRENT_STATUS) >= 0 && el('f-absence-addition')) ? !!el('f-absence-addition').checked : false,
           notes: finalNotes || null
         };
+        // 既存の工賃調整（実働・特別手当・交通費）を消さない
+        var adj = window._tbCurAdj || {};
+        if (adj.actualHours !== undefined && adj.actualHours !== null && adj.actualHours !== '') attData.actualHours = adj.actualHours;
+        if (adj.dailyBonus !== undefined && adj.dailyBonus !== null && Number(adj.dailyBonus) !== 0) attData.dailyBonus = adj.dailyBonus;
+        if (adj.transportationAllowance !== undefined && adj.transportationAllowance !== null && Number(adj.transportationAllowance) !== 0) attData.transportationAllowance = adj.transportationAllowance;
 
-        // 日報データ
         var repData = {
           userId: userId,
           date: date,
           workTypeId: amTypeId,
           workTypeIdPm: pmTypeId,
           content: finalContent || '',
-          condition: el('f-condition').value || '普通',
-          mood: el('f-condition').value || '普通',
+          condition: el('f-condition').value || '',
+          mood: el('f-condition').value || '',
           notes: finalContent || null
         };
 
-        await Promise.all([
-          gas('upsertAttendance', attData),
-          gas('upsertDailyReport', repData)
-        ]);
+        // 並行保存せず順に保存し、途中失敗を明示する
+        await gas('upsertAttendance', attData);
+        attSaved = true;
+        await gas('upsertDailyReport', repData);
 
         window._tbCurNotesMeta = null;
         window._tbCurContentMeta = null;
-
-        // 完了表示
         SAVED_DATES[userId + '_' + date] = true;
         if (!ATTENDANCE_CACHE[date]) ATTENDANCE_CACHE[date] = {};
         ATTENDANCE_CACHE[date][String(userId)] = Object.assign({}, attData, { content: repData.content });
+        FETCH_OK[date] = true;
+        FORM_CONTEXT.snapshot = collectFormSnapshot();
         await renderUserList();
         var user = USERS.find(function (u) { return String(u.id) === String(userId); });
         el('done-msg').textContent = (user ? user.name : '') + ' の日報を保存しました';
+        FORM_CONTEXT = null;
+        CURRENT_STATUS = '';
         hide('form-area');
         show('pg-done');
         window.scrollTo(0, 0);
       } catch (e) {
-        alert('保存エラー: ' + (e.message || String(e)));
+        if (attSaved) {
+          alert('出欠は保存できましたが、日報の保存に失敗しました。\nもう一度「保存」を押してください（出欠は同じ内容で上書きされます）。\n' + (e.message || String(e)));
+        } else {
+          alert('保存エラー: ' + (e.message || String(e)));
+        }
       } finally {
+        _savingForm = false;
         btn.disabled = false; btn.textContent = '💾 出欠・日報を保存';
       }
     }
 
     // ─── 次の利用者 ──────────────────────
     el('btn-next').onclick = function () {
-      CURRENT_STATUS = '出席';
       showMobileUserList();
     };
     document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
@@ -2540,51 +2650,63 @@
     // ══════════════════════════════════════════════════════════════════
 
     // Supabase JSONストレージ ヘルパー
-    async function getHaccpJson(key, defVal) {
-      try {
-        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
-        if (!sb && window.supabase && window.supabase.createClient) {
-          sb = (window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-        }
-        var r = await sb.from('設定').select('value').eq('key', key).limit(1);
-        if (r.data && r.data.length > 0 && r.data[0].value) {
-          return JSON.parse(r.data[0].value);
-        }
-      } catch (e) {
-        console.warn('getHaccpJson (' + key + '):', e);
+    // 取得失敗時は空扱いにせず例外にする（空のまま保存して既存記録を消さないため）。
+    // 保存は読み込み時点の値と一致する場合だけ更新し、他端末の変更を上書きしない。
+    var _haccpJsonVersion = {}; // key -> raw value string (null = 行なし)
+    function _haccpSb() {
+      var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
+      if (!sb && window.supabase && window.supabase.createClient) {
+        sb = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
       }
+      if (!sb) throw new Error('接続を確認してください');
+      return sb;
+    }
+    async function getHaccpJson(key, defVal) {
+      var sb = _haccpSb();
+      var r = await sb.from('設定').select('value').eq('key', key).limit(1);
+      if (r.error) throw r.error;
+      if (r.data && r.data.length > 0) {
+        _haccpJsonVersion[key] = r.data[0].value;
+        if (r.data[0].value) {
+          var parsed = JSON.parse(r.data[0].value);
+          if (!Array.isArray(parsed)) throw new Error('保存データの形式が正しくありません（' + key + '）');
+          return parsed;
+        }
+        return defVal;
+      }
+      _haccpJsonVersion[key] = null;
       return defVal;
     }
-
     async function saveHaccpJson(key, data) {
-      try {
-        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
-        if (!sb && window.supabase && window.supabase.createClient) {
-          sb = (window.HitotsugiAuth&&HitotsugiAuth.getClient())||window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-        }
-        var valStr = JSON.stringify(data);
-        var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
-        if (chk.error) throw chk.error;
-        if (chk.data && chk.data.length > 0) {
-          var ur = await sb.from('設定').update({ value: valStr }).eq('key', key).select();
-          if (ur.error) throw ur.error;
-          if (!ur.data || ur.data.length === 0) throw new Error('権限がないため保存できませんでした');
-        } else {
-          var ir = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
-          if (ir.error) throw ir.error;
-          if (!ir.data || ir.data.length === 0) throw new Error('権限がないため保存できませんでした');
-        }
-        return true;
-      } catch (e) {
-        console.error('saveHaccpJson (' + key + '):', e);
-        throw e;
+      var sb = _haccpSb();
+      var valStr = JSON.stringify(data);
+      var known = _haccpJsonVersion[key];
+      if (known === undefined) {
+        // 読み込まずに保存しようとした場合は先に現在値を読む
+        await getHaccpJson(key, []);
+        known = _haccpJsonVersion[key];
       }
+      var res;
+      if (known === null) {
+        res = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
+        if (res.error && res.error.code === '23505') {
+          throw new Error('他の端末で先に保存されています。画面を更新してからやり直してください');
+        }
+      } else {
+        res = await sb.from('設定').update({ value: valStr }).eq('key', key).eq('value', known).select();
+      }
+      if (res.error) throw res.error;
+      if (!res.data || res.data.length === 0) {
+        throw new Error('他の端末で変更されているか、権限がありません。画面を更新してからやり直してください');
+      }
+      _haccpJsonVersion[key] = valStr;
+      return true;
     }
 
     // ─── ビュー切り替え ─────────────────────────────────────
     var _curTabletView = 'daily';
     function switchTabletView(view) {
-      if (view === 'daily' && (!ME || ME.id === 'guest')) {
+      if (view === 'daily' && !ME) {
         hide('pg-main');
         el('pg-login').style.display = 'flex';
         return;
@@ -2637,11 +2759,19 @@
       if (bL) bL.classList.remove('active');
 
       if (batchId) {
-        var list = await getHaccpJson('haccp_roast_batches', []);
+        var list;
+        try {
+          list = await getHaccpJson('haccp_roast_batches', []);
+        } catch (e) {
+          alert('ロット台帳を取得できませんでした: ' + (e.message || String(e)));
+          return;
+        }
         var found = list.find(function (b) { return b.id === batchId; });
+        if (!found) { alert('対象のロットが見つかりません。画面を更新してください'); return; }
         await initRoastWizard(found);
       } else if (!_roastWizardState) {
-        await initRoastWizard();
+        try { await initRoastWizard(); }
+        catch (e) { alert('ロット台帳を取得できませんでした: ' + (e.message || String(e))); return; }
       }
       renderHaccpRoastForm();
     }
@@ -2690,13 +2820,13 @@
       step: 0,
       workerId: '',
       workerName: '',
-      healthCheck: '良',
-      handWash: '良',
-      tableClean: '良',
-      pestForeign: '良',
-      areaSeparation: '良',
-      fireSafety: '良',
-      afterClean: '良',
+      healthCheck: '',
+      handWash: '',
+      tableClean: '',
+      pestForeign: '',
+      areaSeparation: '',
+      fireSafety: '',
+      afterClean: '',
       notes: '',
       staffName: ''
     };
@@ -2706,13 +2836,13 @@
         step: 0,
         workerId: '',
         workerName: '',
-        healthCheck: '良',
-        handWash: '良',
-        tableClean: '良',
-        pestForeign: '良',
-        areaSeparation: '良',
-        fireSafety: '良',
-        afterClean: '良',
+        healthCheck: '',
+        handWash: '',
+        tableClean: '',
+        pestForeign: '',
+        areaSeparation: '',
+        fireSafety: '',
+        afterClean: '',
         notes: '',
         staffName: (ME && ME.name) ? ME.name : ''
       };
@@ -2725,6 +2855,12 @@
       renderHaccpCard();
     }
 
+    function selectHaccpWorkerById(uid, roleType) {
+      var list = roleType === 'スタッフ' ? (TB_STAFF_LIST || []) : (USERS || []);
+      var found = list.find(function (x) { return String(x.id) === String(uid); });
+      if (!found) { alert('対象者が見つかりません。画面を更新してください'); return; }
+      selectHaccpWorker(uid, found.name || '', roleType);
+    }
     function selectHaccpWorker(uid, name, roleType) {
       _haccpState.workerId = uid;
       _haccpState.workerName = name;
@@ -2823,7 +2959,12 @@
         h += '<div class="haccp-q-title">きょう作業する人はだれですか？</div>';
         h += '<div class="haccp-q-desc">作業する人（利用者様 または スタッフ）の名前をタップしてください。</div>';
 
-        var activeUsers = (USERS || []).filter(function (u) { return String(u.status) !== '利用終了'; });
+        var activeUsers = (USERS || []).filter(function (u) {
+          if (u.userStatus === '利用終了' && !u.endDate) return false;
+          if (u.enrollDate && u.enrollDate > today()) return false;
+          if (u.endDate && u.endDate < today()) return false;
+          return true;
+        });
         var activeStaff = (TB_STAFF_LIST || []).filter(function (s) { return isStaffActive(s); });
 
         h += '<div style="display:flex;justify-content:center;gap:8px;margin:10px 0 14px;flex-wrap:wrap">';
@@ -2840,7 +2981,7 @@
           }
           h += '<div class="haccp-user-grid">';
           activeUsers.forEach(function (u) {
-            h += '<button type="button" class="haccp-user-btn" onclick="selectHaccpWorker(\'' + esc(u.id) + '\',\'' + esc(u.name) + '\',\'利用者\')">' + esc(u.name) + '</button>';
+            h += '<button type="button" class="haccp-user-btn" onclick="selectHaccpWorkerById(\'' + escJs(u.id) + '\',\'利用者\')">' + esc(u.name) + '</button>';
           });
           h += '</div>';
         }
@@ -2851,12 +2992,15 @@
           }
           h += '<div class="haccp-user-grid">';
           activeStaff.forEach(function (s) {
-            h += '<button type="button" class="haccp-user-btn haccp-staff-btn" onclick="selectHaccpWorker(\'' + esc(s.id) + '\',\'' + esc(s.name) + '\',\'スタッフ\')">' + esc(s.name) + '</button>';
+            h += '<button type="button" class="haccp-user-btn haccp-staff-btn" onclick="selectHaccpWorkerById(\'' + escJs(s.id) + '\',\'スタッフ\')">' + esc(s.name) + '</button>';
           });
           h += '</div>';
         }
 
         h += '</div>';
+        if (activeUsers.length === 0 && activeStaff.length === 0) {
+          h += '<div style="color:#c62828;font-weight:700;margin-top:10px">対象者を取得できませんでした。画面を更新してください。</div>';
+        }
         h += '<div style="margin-top:14px;font-size:12px;color:var(--sub)">※生豆ハンドピック・焙煎・計量・粉砕・包装など、コーヒー作業を担当する方を選びます</div>';
         box.innerHTML = h;
         return;
@@ -2945,8 +3089,9 @@
         h += '  <div style="margin-top:8px">';
         h += '    <label style="display:block;font-size:11px;font-weight:700;color:var(--sub);margin-bottom:3px">確認職員名:</label>';
         h += '    <select id="haccp-wizard-staff" style="width:100%;padding:8px 10px;border:1.5px solid var(--bdr);border-radius:8px;font-size:14px;background:#fff;font-weight:700" onchange="_haccpState.staffName=this.value">';
+        h += '      <option value="">-- 確認職員を選択 --</option>';
         activeStaff.forEach(function (s) {
-          var sel = (s.name === curStaff || (!curStaff && s.name.indexOf('友田') >= 0)) ? ' selected' : '';
+          var sel = (s.name === curStaff) ? ' selected' : '';
           h += '<option value="' + esc(s.name) + '"' + sel + '>' + esc(s.name) + '</option>';
         });
         h += '    </select>';
@@ -2976,6 +3121,11 @@
         var staffEl = el('haccp-wizard-staff');
         if (notesEl) _haccpState.notes = notesEl.value;
         if (staffEl) _haccpState.staffName = staffEl.value;
+        var unanswered = ['healthCheck','handWash','tableClean','pestForeign','areaSeparation','fireSafety']
+          .filter(function(k){ return _haccpState[k] !== '良' && _haccpState[k] !== '不良'; });
+        if (!_haccpState.workerId || !_haccpState.workerName) throw new Error('作業者を選んでください');
+        if (unanswered.length) throw new Error('未回答の項目があります。戻って回答してください');
+        if (!_haccpState.staffName) throw new Error('確認職員を選んでください');
 
         var record = {
           id: 'hh_' + Date.now() + Math.random().toString(36).substr(2, 4),
@@ -2988,13 +3138,18 @@
           pestForeign: _haccpState.pestForeign,
           areaSeparation: _haccpState.areaSeparation,
           fireSafety: _haccpState.fireSafety,
-          afterClean: _haccpState.afterClean || '良',
+          afterClean: _haccpState.afterClean || '',
           notes: _haccpState.notes || '',
-          staffName: _haccpState.staffName || (ME && ME.name) || '友田 篤賜',
+          staffName: _haccpState.staffName,
           createdAt: new Date().toISOString()
         };
 
         var list = await getHaccpJson(key, []);
+        var dup = list.find(function(x){ return x.date === todayStr && String(x.workerId) === String(record.workerId); });
+        if (dup && !confirm('同じ作業者の本日の衛生記録がすでにあります。追加で保存しますか？')) {
+          if (btn) { btn.disabled = false; btn.textContent = '💾 衛生記録を保存する'; }
+          return;
+        }
         list.unshift(record);
         await saveHaccpJson(key, list);
 
@@ -3030,35 +3185,33 @@
         var prefix = yy + mm + dd;
 
         var batches = await getHaccpJson('haccp_roast_batches', []);
-        var todays = batches.filter(function (b) { return b.lotId && String(b.lotId).startsWith(prefix); });
-        var nextSeq = todays.length + 1;
-        var nextLot = prefix + '-' + String(nextSeq).padStart(2, '0');
+        var nextLot = nextRoastLotId(batches, prefix);
 
         _roastWizardState = {
           step: 0,
           id: 'hr_' + Date.now() + Math.random().toString(36).substr(2, 4),
           lotId: nextLot,
-          beanOrigin: 'エチオピア イルガチェフェ',
+          beanOrigin: '',
           workerName: (_haccpState && _haccpState.workerName) ? _haccpState.workerName : ((ME && ME.name && ME.id !== 'guest') ? ME.name : ''),
           // ① 生豆受入
           recvDate: todayStr,
-          supplierLot: 'ワタル',
-          recvKg: '5.0',
-          pkgStatus: '良',
-          defectCheck: '良',
+          supplierLot: '',
+          recvKg: '',
+          pkgStatus: '',
+          defectCheck: '',
           // ② 焙煎製造
           roastDate: todayStr,
-          inputG: '120',
-          outputG: '100',
-          yieldPct: '83.3%',
-          coolingCheck: '良',
-          roastDefect: '無',
+          inputG: '',
+          outputG: '',
+          yieldPct: '',
+          coolingCheck: '',
+          roastDefect: '',
           // ③ 包装出荷
           packDate: todayStr,
-          packType: '豆',
-          packCount: '10',
-          sealCheck: '良',
-          labelCheck: '良',
+          packType: '',
+          packCount: '',
+          sealCheck: '',
+          labelCheck: '',
           shipDate: '',
           shipNotes: ''
         };
@@ -3139,6 +3292,16 @@
       }
     }
 
+    function nextRoastLotId(batches, prefix) {
+      var maxSeq = 0;
+      (batches || []).forEach(function (b) {
+        if (b.lotId && String(b.lotId).startsWith(prefix + '-')) {
+          var n = parseInt(String(b.lotId).slice(prefix.length + 1), 10);
+          if (!isNaN(n) && n > maxSeq) maxSeq = n;
+        }
+      });
+      return prefix + '-' + String(maxSeq + 1).padStart(2, '0');
+    }
     async function reassignRoastLotId() {
       var t = new Date();
       var yy = String(t.getFullYear()).slice(2);
@@ -3146,10 +3309,10 @@
       var dd = String(t.getDate()).padStart(2, '0');
       var prefix = yy + mm + dd;
 
-      var batches = await getHaccpJson('haccp_roast_batches', []);
-      var todays = batches.filter(function (b) { return b.lotId && String(b.lotId).startsWith(prefix); });
-      var nextSeq = todays.length + 1;
-      var nextLot = prefix + '-' + String(nextSeq).padStart(2, '0');
+      var batches;
+      try { batches = await getHaccpJson('haccp_roast_batches', []); }
+      catch (e) { alert('ロット台帳を取得できませんでした: ' + (e.message || String(e))); return; }
+      var nextLot = nextRoastLotId(batches, prefix);
       if (_roastWizardState) {
         _roastWizardState.lotId = nextLot;
         renderHaccpRoastForm();
@@ -3157,16 +3320,19 @@
     }
 
     async function loadExistingRoastLot(id) {
-      if (!id) {
-        await initRoastWizard();
-        renderHaccpRoastForm();
-        return;
-      }
-      var list = await getHaccpJson('haccp_roast_batches', []);
-      var found = list.find(function (b) { return b.id === id; });
-      if (found) {
+      try {
+        if (!id) {
+          await initRoastWizard();
+          renderHaccpRoastForm();
+          return;
+        }
+        var list = await getHaccpJson('haccp_roast_batches', []);
+        var found = list.find(function (b) { return b.id === id; });
+        if (!found) { alert('対象のロットが見つかりません'); return; }
         await initRoastWizard(found);
         renderHaccpRoastForm();
+      } catch (e) {
+        alert('ロット台帳を取得できませんでした: ' + (e.message || String(e)));
       }
     }
 
@@ -3178,6 +3344,43 @@
       var btn = el('btn-save-roast-wizard');
       if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
       try {
+        if (!_roastWizardState) throw new Error('記録がありません');
+        var st = _roastWizardState;
+        if (!String(st.lotId || '').trim()) throw new Error('製造ロットIDを入力してください');
+        if (!String(st.beanOrigin || '').trim()) throw new Error('産地・銘柄を入力してください');
+        if (!String(st.workerName || '').trim()) throw new Error('作業担当者名を入力してください');
+        var stepNow = st.step || 0;
+        if (stepNow >= 1 && st.pkgStatus !== '良' && st.pkgStatus !== '不良') throw new Error('包装・保管状態を選んでください');
+        if (stepNow >= 1 && st.defectCheck !== '良' && st.defectCheck !== '不良') throw new Error('カビ・虫・異物確認を選んでください');
+        if (stepNow >= 2 && st.coolingCheck !== '良' && st.coolingCheck !== '不良') throw new Error('冷却確認を選んでください');
+        if (stepNow >= 2 && st.roastDefect !== '無' && st.roastDefect !== '有') throw new Error('焙煎異常の有無を選んでください');
+        if (stepNow >= 3 && !st.packType) throw new Error('包装形態を選んでください');
+        if (stepNow >= 3 && st.sealCheck !== '良' && st.sealCheck !== '不良') throw new Error('密閉度確認を選んでください');
+        if (stepNow >= 3 && st.labelCheck !== '良' && st.labelCheck !== '不良') throw new Error('ラベル・賞味期限表示を選んでください');
+        [['受入量', st.recvKg], ['生豆投入量', st.inputG], ['焙煎後重量', st.outputG], ['個数・袋数', st.packCount]].forEach(function(pair) {
+          if (pair[1] !== '' && pair[1] !== null && pair[1] !== undefined) {
+            var n = Number(pair[1]);
+            if (isNaN(n) || n < 0) throw new Error(pair[0] + 'は0以上の数値で入力してください');
+          }
+        });
+        if (st.packCount !== '' && st.packCount !== null && st.packCount !== undefined && !Number.isInteger(Number(st.packCount))) {
+          throw new Error('個数・袋数は整数で入力してください');
+        }
+        if (Number(st.inputG) > 0 && Number(st.outputG) > Number(st.inputG)) {
+          if (!confirm('焙煎後重量が生豆投入量より多くなっています。このまま保存しますか？')) {
+            if (btn) { btn.disabled = false; btn.textContent = '💾 ロット台帳を保存する'; }
+            return;
+          }
+        }
+        var datePairs = [['受入日', st.recvDate], ['焙煎日', st.roastDate], ['包装日', st.packDate], ['保管・出荷日', st.shipDate]];
+        var prevDate = '';
+        for (var di = 0; di < datePairs.length; di++) {
+          var dv = datePairs[di][1];
+          if (!dv) continue;
+          if (!isValidDateStr(dv)) throw new Error(datePairs[di][0] + 'が正しくありません');
+          if (prevDate && dv < prevDate) throw new Error(datePairs[di][0] + 'が前の工程の日付より前になっています');
+          prevDate = dv;
+        }
         updateRoastYieldCalc();
         var record = Object.assign({}, _roastWizardState, {
           recvKg: Number(_roastWizardState.recvKg) || 0,
@@ -3189,7 +3392,9 @@
         delete record.step;
 
         var list = await getHaccpJson('haccp_roast_batches', []);
-        var idx = list.findIndex(function (b) { return b.id === record.id || b.lotId === record.lotId; });
+        var dupLot = list.find(function (b) { return b.lotId === record.lotId && b.id !== record.id; });
+        if (dupLot) throw new Error('同じ製造ロットIDの記録がすでにあります。再採番してください');
+        var idx = list.findIndex(function (b) { return b.id === record.id; });
         if (idx >= 0) {
           list[idx] = Object.assign({}, list[idx], record);
         } else {
@@ -3247,7 +3452,9 @@
         h += '  <span style="font-weight:700;color:var(--sub);white-space:nowrap">既存ロットの続き:</span>';
         h += '  <select id="sel-existing-lot" onchange="loadExistingRoastLot(this.value)" style="flex:1;padding:6px;border:1px solid #ccc;border-radius:6px;font-size:13px;background:#fff">';
         h += '    <option value="">＋ 新規ロットを作成する</option>';
-        var allBatches = await getHaccpJson('haccp_roast_batches', []);
+        var allBatches = [];
+        try { allBatches = await getHaccpJson('haccp_roast_batches', []); }
+        catch (e) { h += '<option value="" disabled>既存ロットを取得できませんでした</option>'; }
         allBatches.slice(0, 15).forEach(function (b) {
           var isCur = (_roastWizardState && b.lotId === _roastWizardState.lotId);
           h += '  <option value="' + esc(b.id) + '"' + (isCur ? ' selected' : '') + '>' + esc(b.lotId) + ' : ' + esc(b.beanOrigin) + ' (' + (b.packCount ? b.packCount + '袋' : '未包装') + ')</option>';
@@ -3497,10 +3704,10 @@
         h += '  <div style="margin-bottom:8px">';
         h += '    <div style="font-weight:700;color:var(--pri);font-size:12px;margin-bottom:2px">① 生豆受入記録</div>';
         h += '    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;color:#444">';
-        h += '      <div>受入日: <b>' + (_roastWizardState.recvDate || '-') + '</b></div>';
-        h += '      <div>受入量: <b>' + (_roastWizardState.recvKg ? _roastWizardState.recvKg + ' kg' : '-') + '</b></div>';
-        h += '      <div>仕入先: <b>' + (_roastWizardState.supplierLot || '-') + '</b></div>';
-        h += '      <div>状態・異物: <b>' + _roastWizardState.pkgStatus + ' / ' + _roastWizardState.defectCheck + '</b></div>';
+        h += '      <div>受入日: <b>' + esc(_roastWizardState.recvDate || '-') + '</b></div>';
+        h += '      <div>受入量: <b>' + esc(_roastWizardState.recvKg ? _roastWizardState.recvKg + ' kg' : '-') + '</b></div>';
+        h += '      <div>仕入先: <b>' + esc(_roastWizardState.supplierLot || '-') + '</b></div>';
+        h += '      <div>状態・異物: <b>' + esc(_roastWizardState.pkgStatus || '未回答') + ' / ' + esc(_roastWizardState.defectCheck || '未回答') + '</b></div>';
         h += '    </div>';
         h += '  </div>';
 
@@ -3508,11 +3715,11 @@
         h += '  <div style="margin-bottom:8px;border-top:1px dashed #e0d6cf;padding-top:6px">';
         h += '    <div style="font-weight:700;color:var(--pri);font-size:12px;margin-bottom:2px">② 焙煎製造記録</div>';
         h += '    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;color:#444">';
-        h += '      <div>焙煎日: <b>' + (_roastWizardState.roastDate || '-') + '</b></div>';
-        h += '      <div>歩留り: <b style="color:#c07830;font-size:13px">' + (_roastWizardState.yieldPct || '-') + '</b></div>';
-        h += '      <div>生豆投入: <b>' + (_roastWizardState.inputG ? _roastWizardState.inputG + ' g' : '-') + '</b></div>';
-        h += '      <div>焙煎後: <b>' + (_roastWizardState.outputG ? _roastWizardState.outputG + ' g' : '-') + '</b></div>';
-        h += '      <div>冷却・異常: <b>' + _roastWizardState.coolingCheck + ' / ' + _roastWizardState.roastDefect + '</b></div>';
+        h += '      <div>焙煎日: <b>' + esc(_roastWizardState.roastDate || '-') + '</b></div>';
+        h += '      <div>歩留り: <b style="color:#c07830;font-size:13px">' + esc(_roastWizardState.yieldPct || '-') + '</b></div>';
+        h += '      <div>生豆投入: <b>' + esc(_roastWizardState.inputG ? _roastWizardState.inputG + ' g' : '-') + '</b></div>';
+        h += '      <div>焙煎後: <b>' + esc(_roastWizardState.outputG ? _roastWizardState.outputG + ' g' : '-') + '</b></div>';
+        h += '      <div>冷却・異常: <b>' + esc(_roastWizardState.coolingCheck || '未回答') + ' / ' + esc(_roastWizardState.roastDefect || '未回答') + '</b></div>';
         h += '    </div>';
         h += '  </div>';
 
@@ -3520,10 +3727,10 @@
         h += '  <div style="border-top:1px dashed #e0d6cf;padding-top:6px">';
         h += '    <div style="font-weight:700;color:var(--pri);font-size:12px;margin-bottom:2px">③ 包装・出荷記録</div>';
         h += '    <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;font-size:12px;color:#444">';
-        h += '      <div>包装日: <b>' + (_roastWizardState.packDate || '-') + '</b></div>';
-        h += '      <div>形態・個数: <b>' + _roastWizardState.packType + ' / ' + (_roastWizardState.packCount ? _roastWizardState.packCount + '袋' : '-') + '</b></div>';
-        h += '      <div>密封・ラベル: <b>' + _roastWizardState.sealCheck + ' / ' + _roastWizardState.labelCheck + '</b></div>';
-        h += '      <div>出荷日・先: <b>' + (_roastWizardState.shipDate || '-') + ' ' + (_roastWizardState.shipNotes || '') + '</b></div>';
+        h += '      <div>包装日: <b>' + esc(_roastWizardState.packDate || '-') + '</b></div>';
+        h += '      <div>形態・個数: <b>' + esc(_roastWizardState.packType || '未回答') + ' / ' + esc(_roastWizardState.packCount ? _roastWizardState.packCount + '袋' : '-') + '</b></div>';
+        h += '      <div>密封・ラベル: <b>' + esc(_roastWizardState.sealCheck || '未回答') + ' / ' + esc(_roastWizardState.labelCheck || '未回答') + '</b></div>';
+        h += '      <div>出荷日・先: <b>' + esc(_roastWizardState.shipDate || '-') + ' ' + esc(_roastWizardState.shipNotes || '') + '</b></div>';
         h += '    </div>';
         h += '  </div>';
         h += '</div>';
@@ -3564,10 +3771,15 @@
 
       var todayStr = today();
       var ym = todayStr.slice(0, 7);
-      var dailyList = await getHaccpJson('haccp_hygiene_' + ym, []);
+      var dailyList, roastList;
+      try {
+        dailyList = await getHaccpJson('haccp_hygiene_' + ym, []);
+        roastList = await getHaccpJson('haccp_roast_batches', []);
+      } catch (e) {
+        c.innerHTML = '<div class="card" style="padding:20px;color:#c62828;font-weight:700">記録を取得できませんでした。通信状態を確認して画面を更新してください。<br>' + esc(e.message || String(e)) + '</div>';
+        return;
+      }
       var todays = dailyList.filter(function (x) { return x.date === todayStr; });
-
-      var roastList = await getHaccpJson('haccp_roast_batches', []);
       var todaysRoast = roastList.filter(function (x) { return x.roastDate === todayStr || x.recvDate === todayStr; });
 
       var h = '';
@@ -3588,13 +3800,15 @@
           h += '  <div>';
           h += '    <div style="display:flex;align-items:center;gap:8px">';
           h += '      <span style="font-size:16px;font-weight:800;color:var(--pri)">' + esc(r.workerName) + '</span>';
-          h += '      <span style="font-size:11px;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;font-weight:700">全項目 OK</span>';
+          h += (['healthCheck','handWash','tableClean','pestForeign','areaSeparation','fireSafety'].some(function(k){ return r[k] === '不良'; })
+            ? '      <span style="font-size:11px;background:#ffebee;color:#c62828;padding:2px 8px;border-radius:10px;font-weight:700">要確認あり</span>'
+            : '      <span style="font-size:11px;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;font-weight:700">全項目 OK</span>');
           h += '    </div>';
           h += '    <div style="font-size:12px;color:var(--sub);margin-top:4px">';
           h += '      確認職員: <b>' + esc(r.staffName) + '</b>' + (r.notes ? ' / 備考: ' + esc(r.notes) : '');
           h += '    </div>';
           h += '  </div>';
-          h += '  <button type="button" onclick="deleteHaccpRecord(\'' + r.id + '\',\'' + r.date + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;padding:6px">✕ 削除</button>';
+          h += '  <button type="button" onclick="deleteHaccpRecord(\'' + escJs(r.id) + '\',\'' + escJs(r.date) + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;padding:6px">✕ 削除</button>';
           h += '</div>';
         });
         h += '</div>';
@@ -3620,12 +3834,12 @@
           h += '      <span style="font-size:13px;font-weight:700">' + esc(b.beanOrigin) + '</span>';
           h += '    </div>';
           h += '    <div style="font-size:12px;color:var(--sub);margin-top:4px">';
-          h += '      投入: ' + (b.inputG || 0) + 'g → 焙煎後: ' + (b.outputG || 0) + 'g（歩留: <b>' + (b.yieldPct || '-') + '</b>） / 包装: ' + (b.packType || '-') + ' ' + (b.packCount || 0) + '個';
+          h += '      投入: ' + esc(b.inputG || 0) + 'g → 焙煎後: ' + esc(b.outputG || 0) + 'g（歩留: <b>' + esc(b.yieldPct || '-') + '</b>） / 包装: ' + esc(b.packType || '-') + ' ' + esc(b.packCount || 0) + '個';
           h += '    </div>';
           h += '  </div>';
           h += '  <div style="display:flex;gap:6px;align-items:center">';
-          h += '    <button type="button" onclick="openHaccpRoastModalTablet(\'' + b.id + '\')" style="background:#efebe9;border:1px solid #8d6e63;color:#4e342e;cursor:pointer;font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px">✏️ 編集/続き</button>';
-          h += '    <button type="button" onclick="deleteHaccpRoastBatch(\'' + b.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;padding:6px">✕ 削除</button>';
+          h += '    <button type="button" onclick="openHaccpRoastModalTablet(\'' + escJs(b.id) + '\')" style="background:#efebe9;border:1px solid #8d6e63;color:#4e342e;cursor:pointer;font-size:12px;font-weight:700;padding:5px 10px;border-radius:8px">✏️ 編集/続き</button>';
+          h += '    <button type="button" onclick="deleteHaccpRoastBatch(\'' + escJs(b.id) + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:13px;padding:6px">✕ 削除</button>';
           h += '  </div>';
           h += '</div>';
         });
@@ -3643,8 +3857,9 @@
         var ym = date.slice(0, 7);
         var key = 'haccp_hygiene_' + ym;
         var list = await getHaccpJson(key, []);
-        list = list.filter(function (x) { return x.id !== id; });
-        await saveHaccpJson(key, list);
+        var filtered = list.filter(function (x) { return x.id !== id; });
+        if (filtered.length === list.length) throw new Error('対象の記録が見つかりません');
+        await saveHaccpJson(key, filtered);
         renderHaccpTodayList();
       } catch (e) {
         alert('削除エラー: ' + (e.message || String(e)));
@@ -3656,8 +3871,9 @@
       try {
         var key = 'haccp_roast_batches';
         var list = await getHaccpJson(key, []);
-        list = list.filter(function (x) { return x.id !== id; });
-        await saveHaccpJson(key, list);
+        var filtered = list.filter(function (x) { return x.id !== id; });
+        if (filtered.length === list.length) throw new Error('対象の記録が見つかりません');
+        await saveHaccpJson(key, filtered);
         renderHaccpTodayList();
       } catch (e) {
         alert('削除エラー: ' + (e.message || String(e)));

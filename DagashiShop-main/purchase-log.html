@@ -7060,29 +7060,40 @@ var IS_SAVING_BATCH = false;
       updateFaxPreview();
     }
 
+var _faxTargetCount = 0;
+    function faxTargetItems(sup) {
+      // 発注先で絞る（他店分を混ぜない）。店舗未設定分は含めない
+      var supName = normalizeStoreName(sup && sup.name);
+      return SHOPPING_LIST.filter(function (item) {
+        return supName && normalizeStoreName(item.store) === supName;
+      });
+    }
     function updateFaxPreview() {
       var supId = parseInt(document.getElementById('faxSupplierSelect').value) || 0;
       var sup = ALL_SUPPLIERS.find(function (s) { return s.id === supId; }) || { name: '問屋各位', fax: '', tel: '' };
+      var items = faxTargetItems(sup);
+      _faxTargetCount = items.length;
+      var excluded = SHOPPING_LIST.length - items.length;
 
       var rowsHtml = '';
       var subtotal = 0;
-
-      SHOPPING_LIST.forEach(function (item) {
-        var lineTotal = item.buyPrice || 0;
+      items.forEach(function (item) {
+        var packs = parseInt(item.packs, 10) || 1;
+        var iri = parseInt(item.iri, 10) || 0;
+        var lineTotal = Number(item.buyPrice) || 0; // 税込金額
         subtotal += lineTotal;
         rowsHtml += '<tr>' +
           '<td style="padding:8px; border:1px solid #999;">' + escapeHtml(item.name) + '</td>' +
-          '<td style="padding:8px; border:1px solid #999; text-align:center;">' + item.packs + ' 箱 (' + (item.packs * item.iri) + '個)</td>' +
+          '<td style="padding:8px; border:1px solid #999; text-align:center;">' + packs + ' 箱 (' + (packs * iri) + '個)</td>' +
           '<td style="padding:8px; border:1px solid #999; text-align:right;">¥' + lineTotal.toLocaleString() + '</td>' +
           '</tr>';
       });
-
-      if (SHOPPING_LIST.length === 0) {
-        rowsHtml = '<tr><td colspan="3" style="padding:20px; text-align:center; color:#888;">買い物リストが空です</td></tr>';
+      if (items.length === 0) {
+        rowsHtml = '<tr><td colspan="3" style="padding:20px; text-align:center; color:#888;">' +
+          escapeHtml(sup.name) + ' 向けの買い物リストがありません（店舗が未設定・他店の分は含みません）</td></tr>';
       }
-
-      var tax = Math.round(subtotal * 0.08);
-      var grandTotal = subtotal + tax;
+      // buyPrice は税込のため、消費税を再加算しない
+      var grandTotal = subtotal;
       var todayStr = todayJST();
 
       var faxDocHtml =
@@ -7105,22 +7116,26 @@ var IS_SAVING_BATCH = false;
         '<tr style="background:#f0f0f0;">' +
         '<th style="padding:8px; border:1px solid #999; text-align:left;">商品名</th>' +
         '<th style="padding:8px; border:1px solid #999; text-align:center;">発注数量</th>' +
-        '<th style="padding:8px; border:1px solid #999; text-align:right;">参考金額 (税抜)</th>' +
+        '<th style="padding:8px; border:1px solid #999; text-align:right;">参考金額 (税込)</th>' +
         '</tr>' +
         '</thead>' +
         '<tbody>' + rowsHtml + '</tbody>' +
         '</table>' +
         '<div style="text-align:right; font-size:12px; margin-top:8px;">' +
-        '<div>小計(税抜): ¥' + subtotal.toLocaleString() + '</div>' +
-        '<div>消費税(8% 軽減税率): ¥' + tax.toLocaleString() + '</div>' +
         '<div style="font-size:16px; font-weight:bold; margin-top:4px;">合計金額 (税込): ¥' + grandTotal.toLocaleString() + '</div>' +
+        (excluded > 0 ? '<div style="color:#888;">※他店・店舗未設定の ' + excluded + '件はこの発注書に含みません</div>' : '') +
         '</div>' +
         '</div>';
 
       document.getElementById('printableFaxArea').innerHTML = faxDocHtml;
     }
 
-    function printFaxDoc() {
+        function printFaxDoc() {
+      updateFaxPreview();
+      if (!_faxTargetCount) {
+        showAlertModal('この発注先向けの商品がありません。買い物リストの店舗を確認してください。');
+        return;
+      }
       document.body.classList.add('printing-fax');
       window.print();
       setTimeout(function () {
@@ -7128,7 +7143,13 @@ var IS_SAVING_BATCH = false;
       }, 1000);
     }
 
+    var _faxSending = false;
     async function sendFaxDigital() {
+      if (_faxSending) return;
+      updateFaxPreview();
+      if (!_faxTargetCount) {
+        return showAlertModal('この発注先向けの商品がありません。買い物リストの店舗を確認してください。');
+      }
       var supId = parseInt(document.getElementById('faxSupplierSelect').value) || 0;
       var sup = ALL_SUPPLIERS.find(function (s) { return s.id === supId; });
       if (!sup || !sup.fax) return showAlertModal('選択された問屋にFAX番号が登録されていません。');
@@ -7136,6 +7157,7 @@ var IS_SAVING_BATCH = false;
       if (!(await showConfirmModal(sup.name + ' (' + sup.fax + ') へ秒速FAXを送信しますか？'))) return;
 
       var faxHtml = document.getElementById('printableFaxArea').innerHTML;
+      _faxSending = true;
       GAS.sendFaxEmail({ faxNumber: sup.fax, html: faxHtml })
         .then(function (res) {
           if (res && res.error) throw new Error(res.error);
@@ -7143,7 +7165,7 @@ var IS_SAVING_BATCH = false;
         })
         .catch(function (err) {
           showAlertModal('FAXは送信されていません: ' + (err.message || err) + '\n印刷してFAXしてください。');
-        });
+        }).finally(function () { _faxSending = false; });
     }
 
     // ================= CUSTOM CONFIRM / ALERT MODAL =================
@@ -7234,7 +7256,7 @@ var IS_SAVING_BATCH = false;
 
     function escapeHtml(str) {
       if (!str) return '';
-      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     // ================= PRODUCT IMAGE MANAGEMENT (UPLOAD/PASTE/DROP) =================

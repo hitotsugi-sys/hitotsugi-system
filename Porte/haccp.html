@@ -1621,35 +1621,42 @@
     var DEFAULT_BEAN_ORIGINS = ['ブラジル', 'コロンビア', 'グアテマラ', 'マンデリン'];
     var BEAN_ORIGINS = DEFAULT_BEAN_ORIGINS.slice();
 
+    var _masterLoadFailed = false;
     async function loadBeanOrigins() {
+      // 起動時に標準マスタを書き戻さない（取得失敗・未登録でも表示だけ標準を使う）。
+      // 実際に保存するのは管理画面で編集したときだけ。
       try {
         var saved = await getHaccpJson('haccp_bean_origins', null);
         if (Array.isArray(saved) && saved.length > 0) {
-          // 以前の8種類デフォルトの場合は、ユーザー要望の4種類にクリーン移行
+          // 以前の8種類デフォルトは表示上4種類に寄せる（書き戻しはしない）
           if (saved.length === 8 && saved[1] === 'エチオピア' && saved[5] === 'キリマンジャロ') {
             BEAN_ORIGINS = DEFAULT_BEAN_ORIGINS.slice();
-            await saveHaccpJson('haccp_bean_origins', BEAN_ORIGINS);
           } else {
             BEAN_ORIGINS = saved;
           }
+        } else if (Array.isArray(saved)) {
+          BEAN_ORIGINS = saved; // 空配列も正として扱う（標準を復活させない）
         } else {
           BEAN_ORIGINS = DEFAULT_BEAN_ORIGINS.slice();
-          await saveHaccpJson('haccp_bean_origins', BEAN_ORIGINS);
         }
       } catch (e) {
+        _masterLoadFailed = true;
         BEAN_ORIGINS = DEFAULT_BEAN_ORIGINS.slice();
       }
     }
 
     async function saveBeanOrigins(list) {
+      if (!requireStaffRole('豆の種類設定の変更')) return false;
+      if (_masterLoadFailed) { alert('マスタを取得できていないため保存できません。再読み込みしてください。'); return false; }
       var prev = BEAN_ORIGINS;
       BEAN_ORIGINS = list;
       try {
         await saveHaccpJson('haccp_bean_origins', list);
+        return true;
       } catch (e) {
         BEAN_ORIGINS = prev;
         alert('保存できませんでした: ' + (e.message || e));
-        throw e;
+        return false;
       }
     }
 
@@ -1660,26 +1667,29 @@
     async function loadSuppliers() {
       try {
         var saved = await getHaccpJson('haccp_suppliers', null);
-        if (Array.isArray(saved) && saved.length > 0) {
-          SUPPLIERS = saved;
+        if (Array.isArray(saved)) {
+          SUPPLIERS = saved; // 空配列も正（起動時に標準を書き戻さない）
         } else {
           SUPPLIERS = DEFAULT_SUPPLIERS.slice();
-          await saveHaccpJson('haccp_suppliers', SUPPLIERS);
         }
       } catch (e) {
+        _masterLoadFailed = true;
         SUPPLIERS = DEFAULT_SUPPLIERS.slice();
       }
     }
 
     async function saveSuppliers(list) {
+      if (!requireStaffRole('受入先設定の変更')) return false;
+      if (_masterLoadFailed) { alert('マスタを取得できていないため保存できません。再読み込みしてください。'); return false; }
       var prev = SUPPLIERS;
       SUPPLIERS = list;
       try {
         await saveHaccpJson('haccp_suppliers', list);
+        return true;
       } catch (e) {
         SUPPLIERS = prev;
         alert('保存できませんでした: ' + (e.message || e));
-        throw e;
+        return false;
       }
     }
 
@@ -1693,57 +1703,171 @@
       var d = new Date();
       return d.getFullYear() + '-' + pad(d.getMonth() + 1);
     }
-    function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+    // onclick属性の中でJS文字列として安全に渡す（引用符・改行・</script>対策）
+    function jsq(s) { return JSON.stringify(String(s == null ? '' : s)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function csvCell(v) {
+      var t = String(v == null ? '' : v);
+      if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; // 数式インジェクション対策
+      return '"' + t.replace(/"/g, '""') + '"';
+    }
     function el(id) { return document.getElementById(id); }
 
-    // ─── Supabase JSONストレージ（＋ローカルストレージ併用） ────
-    async function getHaccpJson(key, defaultVal) {
+    // ─── 権限（レジ用では管理タブ・削除・マスタ変更をさせない） ───
+    var _authRole = null; // 'register' | 'staff' | 'admin' | null(未確定)
+    function currentAuthRole() {
+      if (_authRole) return _authRole;
       try {
-        var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
-        if (!sb) {
-          var loc = localStorage.getItem(key);
-          return loc ? JSON.parse(loc) : defaultVal;
-        }
-        var res = await sb.from('設定').select('value').eq('key', key).limit(1);
-        if (res.error || !res.data || res.data.length === 0) {
-          var loc = localStorage.getItem(key);
-          return loc ? JSON.parse(loc) : defaultVal;
-        }
-        var val = res.data[0].value;
-        if (!val) return defaultVal;
-        return (typeof val === 'string') ? JSON.parse(val) : val;
-      } catch (e) {
-        try {
-          var loc = localStorage.getItem(key);
-          if (loc) return JSON.parse(loc);
-        } catch (_e) { }
-        return defaultVal;
-      }
+        var prof = (window.HitotsugiAuth && HitotsugiAuth.profile) ? HitotsugiAuth.profile : null;
+        if (prof && prof.role) { _authRole = prof.role; return _authRole; }
+      } catch (e) { }
+      return null;
+    }
+    function isStaffRole() { var r = currentAuthRole(); return r === 'staff' || r === 'admin'; }
+    function requireStaffRole(what) {
+      if (isStaffRole()) return true;
+      alert((what || 'この操作') + 'は職員ログインが必要です（レジ用ではできません）。');
+      return false;
+    }
+    function applyRoleVisibility() {
+      var btn = el('tab-btn-admin');
+      if (btn && currentAuthRole() === 'register') btn.style.display = 'none';
+    }
+    window.addEventListener('hitotsugi-auth-ready', function (e) {
+      if (e && e.detail && e.detail.role) _authRole = e.detail.role;
+      applyRoleVisibility();
+      if (_authRole === 'register' && _curMainTab === 'admin') switchMainTab('field');
+    });
+
+    // ─── 二重送信防止 ───
+    var _saveInFlight = {};
+    function beginSave(name) {
+      if (_saveInFlight[name]) { alert('保存中です。終わるまでお待ちください。'); return false; }
+      _saveInFlight[name] = true;
+      return true;
+    }
+    function endSave(name) { delete _saveInFlight[name]; }
+    function newRecordId(prefix) {
+      var rand = '';
+      try {
+        var buf = new Uint32Array(2);
+        (window.crypto || {}).getRandomValues && window.crypto.getRandomValues(buf);
+        rand = buf[0].toString(36) + buf[1].toString(36);
+      } catch (e) { }
+      if (!rand) rand = Math.random().toString(36).slice(2, 10);
+      return prefix + Date.now().toString(36) + '_' + rand;
     }
 
-    async function saveHaccpJson(key, data) {
-      // 保存失敗を握りつぶさない。失敗時は例外にして呼び出し側で失敗表示する
-      // （この端末のlocalStorageには残るが、共有保存はできていない）
-      try { localStorage.setItem(key, JSON.stringify(data)); } catch (_e) { }
-      var sb = (typeof _getSupabase === 'function') ? _getSupabase() : supabase;
-      if (!sb) throw new Error('権限がないため保存できませんでした（接続を確認してください）');
-      var valStr = JSON.stringify(data);
-      var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
-      if (chk.error) throw chk.error;
-      if (chk.data && chk.data.length > 0) {
-        var ur = await sb.from('設定').update({ value: valStr }).eq('key', key).select();
-        if (ur.error) throw ur.error;
-        if (!ur.data || ur.data.length === 0) throw new Error('権限がないため保存できませんでした');
-      } else {
-        var ir = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
-        if (ir.error) throw ir.error;
-        if (!ir.data || ir.data.length === 0) throw new Error('権限がないため保存できませんでした');
+    // ─── Supabase JSONストレージ ───────────────────────────
+    // 取得失敗を空・端末内データでごまかさない。失敗時は例外にして
+    // 保存経路を止める（全体JSONの上書きで既存記録を消さないため）。
+    // キーが無い（未登録）場合だけ defaultVal を返す。
+    var _haccpBaseline = {}; // key -> 取得時点のJSON文字列（競合検知用）
+    function haccpSb() {
+      var sb = (typeof _getSupabase === 'function') ? _getSupabase() : (typeof supabase !== 'undefined' ? supabase : null);
+      if (!sb) throw new Error('データベースに接続できませんでした。再読み込みしてください');
+      return sb;
+    }
+    async function fetchHaccpRow(key) {
+      var sb = haccpSb();
+      var res = await sb.from('設定').select('value').eq('key', key).limit(1);
+      if (res.error) throw new Error('データを取得できませんでした: ' + (res.error.message || res.error));
+      if (!res.data || res.data.length === 0) return { exists: false, value: null, raw: null };
+      var val = res.data[0].value;
+      if (val == null || val === '') return { exists: true, value: null, raw: null };
+      var parsed = (typeof val === 'string') ? JSON.parse(val) : val;
+      return { exists: true, value: parsed, raw: JSON.stringify(parsed) };
+    }
+    async function getHaccpJson(key, defaultVal) {
+      var row = await fetchHaccpRow(key);
+      _haccpBaseline[key] = row.exists ? row.raw : null;
+      if (!row.exists || row.value == null) return defaultVal;
+      return row.value;
+    }
+    // 保存直前に最新を再取得し、他端末の変更とマージする。
+    // 記録配列: 自分が追加・変更・削除した分だけ反映し、他人の追加は残す。
+    // 同じ記録を両方が変更していたら競合として止める。
+    // マスタ等の非記録配列: 競合したら止めて再読み込みを促す。
+    function mergeHaccpArrays(baseArr, latestArr, mineArr, key) {
+      function idOf(r) { return (r && typeof r === 'object' && r.id != null) ? String(r.id) : null; }
+      var baseById = {}, latestById = {}, mineById = {};
+      (baseArr || []).forEach(function (r) { var i = idOf(r); if (i) baseById[i] = r; });
+      (latestArr || []).forEach(function (r) { var i = idOf(r); if (i) latestById[i] = r; });
+      (mineArr || []).forEach(function (r) { var i = idOf(r); if (i) mineById[i] = r; });
+      var hasIds = Object.keys(baseById).length + Object.keys(latestById).length + Object.keys(mineById).length > 0;
+      if (!hasIds) {
+        throw new Error('他の端末で先に変更されています。再読み込みしてからやり直してください');
       }
-      return true;
+      var mergedMap = {};
+      (latestArr || []).forEach(function (r) { var i = idOf(r); if (i) mergedMap[i] = r; });
+      // 自分の追加・変更
+      (mineArr || []).forEach(function (r) {
+        var i = idOf(r); if (!i) return;
+        var baseJson = baseById[i] ? JSON.stringify(baseById[i]) : null;
+        var mineJson = JSON.stringify(r);
+        if (baseJson === mineJson) return; // 自分は変えていない
+        var latestJson = latestById[i] ? JSON.stringify(latestById[i]) : null;
+        if (latestJson && baseJson && latestJson !== baseJson && latestJson !== mineJson) {
+          throw new Error('同じ記録が他の端末で先に変更されています。再読み込みして確認してください');
+        }
+        mergedMap[i] = r;
+      });
+      // 自分の削除（取得時にあって今回無いもの）。他人が変更していたら競合
+      Object.keys(baseById).forEach(function (i) {
+        if (mineById[i]) return;
+        var latestJson = latestById[i] ? JSON.stringify(latestById[i]) : null;
+        if (latestJson && latestJson !== JSON.stringify(baseById[i])) {
+          throw new Error('削除しようとした記録が他の端末で変更されています。再読み込みして確認してください');
+        }
+        delete mergedMap[i];
+      });
+      // 並びは今回の配列順を優先し、他人の新規分は先頭側に残す
+      var out = [];
+      (mineArr || []).forEach(function (r) { var i = idOf(r); if (i && mergedMap[i]) { out.push(mergedMap[i]); delete mergedMap[i]; } });
+      Object.keys(mergedMap).forEach(function (i) { out.unshift(mergedMap[i]); });
+      return out;
+    }
+    async function saveHaccpJson(key, data) {
+      var sb = haccpSb();
+      var baseRaw = Object.prototype.hasOwnProperty.call(_haccpBaseline, key) ? _haccpBaseline[key] : undefined;
+      var row = await fetchHaccpRow(key); // 保存直前に再取得（失敗したら保存しない）
+      var toSave = data;
+      if (row.exists && baseRaw !== undefined && row.raw !== baseRaw && row.raw !== JSON.stringify(data)) {
+        var baseVal = baseRaw ? JSON.parse(baseRaw) : null;
+        if (Array.isArray(row.value) && Array.isArray(data)) {
+          toSave = mergeHaccpArrays(Array.isArray(baseVal) ? baseVal : [], row.value, data, key);
+        } else {
+          throw new Error('他の端末で先に変更されています。再読み込みしてからやり直してください');
+        }
+      }
+      var valStr = JSON.stringify(toSave);
+      var res;
+      if (row.exists) {
+        // 取得した値のままであることを条件に更新する（間の変更を上書きしない）
+        var q = sb.from('設定').update({ value: valStr }).eq('key', key);
+        if (row.raw != null) {
+          // value列は文字列保存。元の文字列と一致する場合だけ更新する
+          var rawCheck = await sb.from('設定').select('value').eq('key', key).limit(1);
+          if (rawCheck.error) throw rawCheck.error;
+          var curRawStr = (rawCheck.data && rawCheck.data.length) ? rawCheck.data[0].value : null;
+          if (typeof curRawStr === 'string') q = q.eq('value', curRawStr);
+        }
+        res = await q.select();
+      } else {
+        res = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
+      }
+      if (res.error) throw res.error;
+      if (!res.data || res.data.length === 0) {
+        throw new Error('保存できませんでした（他の端末で先に変更されたか、権限がありません）。再読み込みして確認してください');
+      }
+      _haccpBaseline[key] = valStr;
+      try { localStorage.removeItem(key); } catch (_e) { } // 端末内の古い全体JSONを残さない
+      return toSave;
     }
 
     // ─── メインタブ切り替え（珈琲HACCP / 日報記録） ───────────
     function switchMainTab(tab) {
+      if (tab === 'admin' && !requireStaffRole('日報記録（管理画面）')) tab = 'field';
       _curMainTab = tab;
       var btnField = el('tab-btn-field');
       var btnAdmin = el('tab-btn-admin');
@@ -1766,11 +1890,16 @@
 
     // ─── 本日の衛生管理 完了状態の管理 ─────────────────────
     var _todayHygieneWorkers = new Set();
+    var _hygieneLoadFailed = false;
+    var _loadedDateStr = '';
 
     async function loadTodayHygieneStatus() {
       try {
         var ym = curYmStr();
         var list = await getHaccpJson('haccp_hygiene_' + ym, []);
+        if (!Array.isArray(list)) throw new Error('衛生記録の形式が不正です');
+        _hygieneLoadFailed = false;
+        _loadedDateStr = todayStr();
         var today = todayStr();
         _todayHygieneWorkers = new Set();
         list.forEach(function (r) {
@@ -1780,8 +1909,20 @@
           }
         });
       } catch (e) {
+        _hygieneLoadFailed = true;
+        _todayHygieneWorkers = new Set();
         console.error('loadTodayHygieneStatus error:', e);
       }
+    }
+    // 日付が変わっていたら衛生状態・名簿・管理月を読み直す
+    async function refreshIfDateChanged() {
+      if (_loadedDateStr && _loadedDateStr === todayStr()) return false;
+      _adminMonth = curYmStr();
+      buildAdminMonthSelect();
+      await loadTodayHygieneStatus();
+      await loadUsersAndStaff();
+      if (_worker) updateTaskMenuCardsVisibility(hasWorkerDoneTodayHygiene(_worker));
+      return true;
     }
 
     function hasWorkerDoneTodayHygiene(worker) {
@@ -1805,6 +1946,13 @@
     window.addEventListener('DOMContentLoaded', async function () {
       _adminMonth = curYmStr();
       buildAdminMonthSelect();
+      try {
+        if (window.HitotsugiAuth && HitotsugiAuth.getCurrentProfile) {
+          var prof = await HitotsugiAuth.getCurrentProfile();
+          if (prof && prof.role) _authRole = prof.role;
+        }
+      } catch (e) { }
+      applyRoleVisibility();
 
       await loadBeanOrigins();
       await loadSuppliers();
@@ -1852,49 +2000,60 @@
       return true;
     }
 
+    var _rosterLoadError = '';
     async function loadUsersAndStaff() {
+      // 名簿が取れないときは固定人物一覧を出さない。保存も止める。
+      _rosterLoadError = '';
+      var users = null, staff = null;
       try {
-        if (typeof gas === 'function') {
-          var res = await Promise.all([
-            gas('getUsers').catch(function () { return []; }),
-            gas('getStaffNames').catch(function () { return []; })
-          ]);
-          if (res[0] && res[0].length > 0) {
-            USERS = res[0].filter(function (u) { return isUserActive(u); });
-          }
-          if (res[1] && res[1].length > 0) {
-            var activeStaff = res[1].filter(function (s) { return isStaffActive(s); });
-            var roleOrder = { 'サービス管理責任者': 1, '生活支援員': 2, '職業指導員': 3, '管理者': 4 };
-            activeStaff.sort(function (a, b) {
-              return (roleOrder[a.role] || 99) - (roleOrder[b.role] || 99);
-            });
-            STAFF = activeStaff;
-          }
-        }
+        if (typeof gas !== 'function') throw new Error('名簿を取得できませんでした');
+        var res = await Promise.all([
+          gas('getUsers'),
+          gas('getStaffNames')
+        ]);
+        if (!Array.isArray(res[0]) || !Array.isArray(res[1])) throw new Error('名簿を取得できませんでした');
+        users = res[0].filter(function (u) { return isUserActive(u); });
+        staff = res[1].filter(function (s) { return isStaffActive(s); });
+        var roleOrder = { 'サービス管理責任者': 1, '生活支援員': 2, '職業指導員': 3, '管理者': 4 };
+        staff.sort(function (a, b) {
+          return (roleOrder[a.role] || 99) - (roleOrder[b.role] || 99);
+        });
       } catch (e) {
         console.warn('loadUsersAndStaff error:', e);
+        _rosterLoadError = '名簿を取得できませんでした。通信・ログインを確認して再読み込みしてください。名簿が取れるまで記録の保存はできません。';
+        USERS = [];
+        STAFF = [];
+        _worker = null;
+        renderWorkerSelectionGrid();
+        return;
       }
-
-      // フォールバック
-      if (USERS.length === 0) {
-        USERS = [
-          { id: 'u1', name: '髙島直樹', furigana: 'たかしまなおき' },
-          { id: 'u2', name: '岡村芽衣', furigana: 'おかむらめい' },
-          { id: 'u3', name: '松尾未久', furigana: 'マツオミク' },
-          { id: 'u4', name: '宮崎和佳', furigana: 'みやざきわか' }
-        ];
+      USERS = users;
+      STAFF = staff;
+      if (USERS.length === 0 && STAFF.length === 0) {
+        _rosterLoadError = '在籍中の利用者・スタッフが登録されていません。記録の保存はできません。';
+        _worker = null;
+      } else if (_worker) {
+        var stillThere = USERS.concat(STAFF).some(function (x) { return String(x.id) === String(_worker.id); });
+        if (!stillThere) _worker = null;
       }
-      if (STAFF.length === 0) {
-        STAFF = [
-          { id: 's1', name: '友田篤賜', role: 'サービス管理責任者' },
-          { id: 's2', name: '太中静香', role: '生活支援員' },
-          { id: 's3', name: '奥永優斗', role: '生活支援員' },
-          { id: 's4', name: '大倉基揮', role: '職業指導員' },
-          { id: 's5', name: '釘村真弓', role: '職業指導員' }
-        ];
-      }
-
       renderWorkerSelectionGrid();
+    }
+    function rosterReadyOrAlert() {
+      if (_rosterLoadError) { alert(_rosterLoadError); return false; }
+      if (!_worker) { alert('まず作業する方のお名前カードをタップしてください。'); return false; }
+      var inRoster = USERS.concat(STAFF).some(function (x) {
+        return String(x.id) === String(_worker.id) && String(x.name) === String(_worker.name);
+      });
+      if (!inRoster) { alert('選択中の方が現在の名簿にいません。お名前を選び直してください。'); return false; }
+      return true;
+    }
+    function verifierInRosterOrAlert() {
+      if (!_hygieneVerifier) { alert('職員確認（確認者）をタップして選択してください。'); return false; }
+      if (!STAFF.some(function (x) { return String(x.name) === String(_hygieneVerifier); })) {
+        alert('確認者が現在の職員名簿にいません。確認者を選び直してください。');
+        return false;
+      }
+      return true;
     }
 
     // ─── 名前カード一覧の描画（在籍中の方のみ） ───────────
@@ -1903,13 +2062,19 @@
       var sGrid = el('grid-active-staff');
       if (!uGrid || !sGrid) return;
 
+      if (_rosterLoadError) {
+        var errHtml = '<div style="grid-column:1/-1;text-align:center;padding:24px;color:#c62828;font-weight:800;line-height:1.7;">' + esc(_rosterLoadError) + '</div>';
+        uGrid.innerHTML = errHtml;
+        sGrid.innerHTML = '';
+        return;
+      }
       // 利用者さん
       uGrid.innerHTML = USERS.map(function (u) {
         var init = u.name ? u.name.charAt(0) : '☕';
         var isSel = (_worker && _worker.id === u.id) ? ' selected-active' : '';
         var hasHyg = hasWorkerDoneTodayHygiene(u);
         var badgeHyg = hasHyg ? '<div style="margin-top:4px;"><span style="background:#e8f5e9;color:#2e7d32;font-size:11px;font-weight:900;padding:2px 8px;border-radius:10px;">✓ 衛生済</span></div>' : '';
-        return '<div class="name-card' + isSel + '" onclick="selectWorker(\'user\', \'' + esc(u.id) + '\', \'' + esc(u.name) + '\')">' +
+        return '<div class="name-card' + isSel + '" onclick="selectWorker(\'user\',' + jsq(u.id) + ',' + jsq(u.name) + ')">' +
           '<div class="name-avatar">' + esc(init) + '</div>' +
           '<div class="name-text">' + esc(u.name) + '</div>' +
           (u.furigana ? '<div class="name-ruby">' + esc(u.furigana) + '</div>' : '') +
@@ -1923,7 +2088,7 @@
         var isSel = (_worker && _worker.id === s.id) ? ' selected-active' : '';
         var hasHyg = hasWorkerDoneTodayHygiene(s);
         var badgeHyg = hasHyg ? '<div style="margin-top:4px;"><span style="background:#e8f5e9;color:#2e7d32;font-size:11px;font-weight:900;padding:2px 8px;border-radius:10px;">✓ 衛生済</span></div>' : '';
-        return '<div class="name-card staff-card' + isSel + '" onclick="selectWorker(\'staff\', \'' + esc(s.id) + '\', \'' + esc(s.name) + '\')">' +
+        return '<div class="name-card staff-card' + isSel + '" onclick="selectWorker(\'staff\',' + jsq(s.id) + ',' + jsq(s.name) + ')">' +
           '<div class="name-avatar">' + esc(init) + '</div>' +
           '<div class="name-text">' + esc(s.name) + '</div>' +
           '<div class="name-ruby">' + esc(s.role || 'スタッフ') + '</div>' +
@@ -1933,7 +2098,9 @@
     }
 
     function selectWorker(type, id, name) {
+      if (_rosterLoadError) { alert(_rosterLoadError); return; }
       _worker = { type: type, id: id, name: name };
+      refreshIfDateChanged();
       renderWorkerSelectionGrid();
 
       var hasHygiene = hasWorkerDoneTodayHygiene(_worker);
@@ -1963,6 +2130,12 @@
     // ─── モーダル開閉制御 ─────────────────────────────────
     function openHaccpModal(modalType) {
       _hygieneVerifier = '';
+      if (_rosterLoadError) { alert(_rosterLoadError); return; }
+      refreshIfDateChanged();
+      if (_hygieneLoadFailed && (modalType === 'roast' || modalType === 'pack')) {
+        alert('本日の衛生記録を取得できていないため、焙煎・包装の記録はできません。再読み込みしてください。');
+        return;
+      }
 
       if (!_worker) {
         alert('まず作業する方のお名前カードをタップしてください。');
@@ -2157,7 +2330,7 @@
       h += '  <div class="staff-chip-grid">';
       STAFF.forEach(function (s, idx) {
         var act = (_hygieneVerifier === s.name) ? ' active' : '';
-        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this, \'' + esc(s.name) + '\')">' + esc(s.name) + '</button>';
+        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this,' + jsq(s.name) + ')">' + esc(s.name) + '</button>';
       });
       h += '  </div>';
       h += '</div>';
@@ -2182,10 +2355,19 @@
     }
 
     async function saveHygieneRecord() {
-      if (!_hygieneVerifier) {
-        alert('職員確認（確認者）をタップして選択してください。');
+      if (!rosterReadyOrAlert()) return;
+      if (!verifierInRosterOrAlert()) return;
+      var answered = HYGIENE_QUESTIONS.filter(function (q) {
+        return _hygieneAnswers[q.key] === '良' || _hygieneAnswers[q.key] === '不良';
+      }).length;
+      if (answered < HYGIENE_QUESTIONS.length) {
+        alert('衛生チェックが全部終わっていません（' + answered + '/' + HYGIENE_QUESTIONS.length + '項目）。');
         return;
       }
+      if (!beginSave('hygiene')) return;
+      try { await saveHygieneRecordInner(); } catch (e) { alert('保存エラー: ' + (e.message || String(e))); } finally { endSave('hygiene'); }
+    }
+    async function saveHygieneRecordInner() {
       var ym = curYmStr();
       var key = 'haccp_hygiene_' + ym;
       var notes = el('f-hygiene-notes') ? el('f-hygiene-notes').value.trim() : '';
@@ -2194,11 +2376,11 @@
       var allOk = Object.values(_hygieneAnswers).every(function (v) { return v === '良'; });
 
       var rec = {
-        id: 'hyg_' + Date.now(),
+        id: newRecordId('hyg_'),
         date: todayStr(),
         workerName: _worker.name,
         workerId: _worker.id,
-        verifierName: _hygieneVerifier || (STAFF[0] ? STAFF[0].name : 'スタッフ'),
+        verifierName: _hygieneVerifier,
         answers: _hygieneAnswers,
         notes: notes,
         judge: allOk ? '良' : '不良',
@@ -2207,6 +2389,7 @@
 
       try {
         var list = await getHaccpJson(key, []);
+        if (!Array.isArray(list)) throw new Error('衛生記録を取得できませんでした');
         list.unshift(rec);
         await saveHaccpJson(key, list);
 
@@ -2238,20 +2421,33 @@
       var mm = pad(d.getMonth() + 1);
       var dd = pad(d.getDate());
       var prefix = yy + mm + dd; // 例: "261113"
-
-      try {
-        var key = 'haccp_roast_batches';
-        var list = await getHaccpJson(key, []);
-        var count = 1;
-        list.forEach(function (item) {
-          if (item && item.lotId && String(item.lotId).startsWith(prefix)) {
-            count++;
-          }
-        });
-        return prefix + '-' + pad(count);
-      } catch (e) {
-        return prefix + '-01';
+      // 取得失敗時は推測で採番しない（重複ロット防止）。例外を呼び出し側へ返す。
+      var list = await getHaccpJson('haccp_roast_batches', []);
+      if (!Array.isArray(list)) throw new Error('製造記録を取得できませんでした');
+      var maxSeq = 0;
+      var used = {};
+      list.forEach(function (item) {
+        if (!item || !item.lotId) return;
+        used[String(item.lotId)] = true;
+        var m = String(item.lotId).match(new RegExp('^' + prefix + '-(\\d+)'));
+        if (m) maxSeq = Math.max(maxSeq, parseInt(m[1], 10) || 0);
+      });
+      // 連番＋ランダム接尾辞。削除後の連番再利用・同時採番でも重ならない。
+      for (var i = 0; i < 50; i++) {
+        var suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+        var cand = prefix + '-' + pad(maxSeq + 1) + '-' + suffix;
+        if (!used[cand]) return cand;
       }
+      throw new Error('ロット番号を採番できませんでした。再読み込みしてください');
+    }
+    // 保存直前にロット重複を確認し、重なっていたら採り直す
+    async function ensureUniqueLotId(list, lot) {
+      var used = {};
+      (list || []).forEach(function (item) { if (item && item.lotId) used[String(item.lotId)] = true; });
+      if (lot && !used[String(lot)]) return lot;
+      var fresh = await generateNextLotId();
+      if (used[fresh]) throw new Error('ロット番号が重なったため保存を止めました。再読み込みしてください');
+      return fresh;
     }
 
     // ═══════════════════════════════════════════════════════
@@ -2276,7 +2472,7 @@
         supplierLot: defSupplier,
         packageStatus: '良',
         foreignStatus: '良',
-        verifier: STAFF.length > 0 ? STAFF[0].name : ''
+        verifier: ''
       };
       _isStepAnimating = false;
       renderRecvStep('in-right', body);
@@ -2314,7 +2510,7 @@
           h += '    <div class="choice-chip-grid">';
           BEAN_ORIGINS.forEach(function (b) {
             var act = (_recvData.bean === b) ? ' active' : '';
-            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectRecvBean(\'' + esc(b) + '\')">' + esc(b) + '</button>';
+            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectRecvBean(' + jsq(b) + ')">' + esc(b) + '</button>';
           });
           h += '    </div>';
         }
@@ -2337,7 +2533,7 @@
           if (SUPPLIERS && SUPPLIERS.length > 0) {
             h += '    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;">';
             SUPPLIERS.forEach(function (s) {
-              h += '    <button type="button" class="quick-num-btn" style="width:auto;padding:5px 12px;font-size:12px;font-weight:800;border-radius:14px;border:1px solid #d7ccc8;background:#fff;" onclick="el(\'f-recv-supplier\').value=\'' + esc(s) + '\'">' + esc(s) + '</button>';
+              h += '    <button type="button" class="quick-num-btn" style="width:auto;padding:5px 12px;font-size:12px;font-weight:800;border-radius:14px;border:1px solid #d7ccc8;background:#fff;" onclick="el('f-recv-supplier').value=' + jsq(s) + '">' + esc(s) + '</button>';
             });
             h += '    </div>';
           }
@@ -2400,8 +2596,8 @@
     function submitRecvWeight() {
       if (_isStepAnimating) return;
       var val = parseFloat(el('f-recv-kg') ? el('f-recv-kg').value : 1) || 0;
-      if (val <= 0) {
-        alert('数量を入力してください');
+      if (!(val > 0) || val > 1000) {
+        alert('数量を確認してください（0より大きく1000kg以下）');
         return;
       }
       _recvData.weightKg = val;
@@ -2471,7 +2667,13 @@
     }
 
     async function renderRecvConfirmStep(body) {
-      var nextLot = await generateNextLotId();
+      var nextLot;
+      try {
+        nextLot = await generateNextLotId();
+      } catch (e) {
+        alert('ロット番号を採番できませんでした: ' + (e.message || e) + '\n再読み込みしてからやり直してください。');
+        return;
+      }
       _recvData.lotId = nextLot;
 
       var h = '';
@@ -2504,12 +2706,19 @@
     }
 
     async function saveRecvRecord() {
+      if (!rosterReadyOrAlert()) return;
+      if (!_recvData.bean) { alert('豆の銘柄が登録されていません。職員に知らせてください。'); return; }
+      if (!(_recvData.weightKg > 0) || _recvData.weightKg > 1000) { alert('受入数量を確認してください。'); return; }
+      if (!beginSave('recv')) return;
+      try { await saveRecvRecordInner(); } catch (e) { alert('保存エラー: ' + (e.message || String(e))); } finally { endSave('recv'); }
+    }
+    async function saveRecvRecordInner() {
       var key = 'haccp_roast_batches';
       var lot = _recvData.lotId || await generateNextLotId();
       var verifier = _worker ? _worker.name : '作業者確認';
 
       var rec = {
-        id: 'batch_' + Date.now(),
+        id: newRecordId('batch_'),
         lotId: lot,
         beanOrigin: _recvData.bean,
         recvDate: todayStr(),
@@ -2525,6 +2734,9 @@
 
       try {
         var list = await getHaccpJson(key, []);
+        if (!Array.isArray(list)) throw new Error('製造記録を取得できませんでした');
+        rec.lotId = await ensureUniqueLotId(list, rec.lotId);
+        lot = rec.lotId;
         list.unshift(rec);
         await saveHaccpJson(key, list);
 
@@ -2597,7 +2809,7 @@
           h += '    <div class="choice-chip-grid">';
           BEAN_ORIGINS.forEach(function (b) {
             var act = (_roastData.bean === b) ? ' active' : '';
-            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectRoastBean(\'' + esc(b) + '\')">' + esc(b) + '</button>';
+            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectRoastBean(' + jsq(b) + ')">' + esc(b) + '</button>';
           });
           h += '    </div>';
         }
@@ -2727,8 +2939,8 @@
       if (_isStepAnimating) return;
       var inVal = parseFloat(el('f-roast-in') ? el('f-roast-in').value : 0) || 0;
       var outVal = parseFloat(el('f-roast-out') ? el('f-roast-out').value : 0) || 0;
-      if (inVal <= 0 || outVal <= 0) {
-        alert('投入量と焙煎後の重量を正しく入力してください');
+      if (!(inVal > 0) || !(outVal > 0) || inVal > 100000 || outVal > inVal) {
+        alert('投入量と焙煎後の重量を確認してください（焙煎後は投入量以下のはずです）');
         return;
       }
       _roastData.inputG = inVal;
@@ -2799,7 +3011,13 @@
     }
 
     async function renderRoastConfirmStep(body) {
-      var nextLot = await generateNextLotId();
+      var nextLot;
+      try {
+        nextLot = await generateNextLotId();
+      } catch (e) {
+        alert('ロット番号を採番できませんでした: ' + (e.message || e) + '\n再読み込みしてからやり直してください。');
+        return;
+      }
       _roastData.lotId = nextLot;
 
       var h = '';
@@ -2823,7 +3041,7 @@
       h += '  <div class="staff-chip-grid">';
       STAFF.forEach(function (s, idx) {
         var act = (_hygieneVerifier === s.name) ? ' active' : '';
-        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this, \'' + esc(s.name) + '\')">' + esc(s.name) + '</button>';
+        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this,' + jsq(s.name) + ')">' + esc(s.name) + '</button>';
       });
       h += '  </div>';
       h += '</div>';
@@ -2840,16 +3058,23 @@
     }
 
     async function saveRoastRecord() {
-      if (!_hygieneVerifier) {
-        alert('職員確認（確認者）をタップして選択してください。');
+      if (!rosterReadyOrAlert()) return;
+      if (!verifierInRosterOrAlert()) return;
+      if (!_roastData.bean) { alert('豆の銘柄が登録されていません。職員に知らせてください。'); return; }
+      if (!(_roastData.inputG > 0) || !(_roastData.outputG > 0) || _roastData.outputG > _roastData.inputG) {
+        alert('投入量と焙煎後の重量を確認してください（焙煎後は投入量以下のはずです）。');
         return;
       }
+      if (!beginSave('roast')) return;
+      try { await saveRoastRecordInner(); } catch (e) { alert('保存エラー: ' + (e.message || String(e))); } finally { endSave('roast'); }
+    }
+    async function saveRoastRecordInner() {
       var key = 'haccp_roast_batches';
       var lot = _roastData.lotId || await generateNextLotId();
       var verifier = _hygieneVerifier;
 
       var rec = {
-        id: 'batch_' + Date.now(),
+        id: newRecordId('batch_'),
         lotId: lot,
         beanOrigin: _roastData.bean,
         roastDate: todayStr(),
@@ -2866,6 +3091,9 @@
 
       try {
         var list = await getHaccpJson(key, []);
+        if (!Array.isArray(list)) throw new Error('製造記録を取得できませんでした');
+        rec.lotId = await ensureUniqueLotId(list, rec.lotId);
+        lot = rec.lotId;
         list.unshift(rec);
         await saveHaccpJson(key, list);
 
@@ -2943,7 +3171,7 @@
           h += '    <div class="choice-chip-grid">';
           BEAN_ORIGINS.forEach(function (b) {
             var act = (_packData.bean === b) ? ' active' : '';
-            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectPackBean(\'' + esc(b) + '\')">' + esc(b) + '</button>';
+            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectPackBean(' + jsq(b) + ')">' + esc(b) + '</button>';
           });
           h += '    </div>';
         }
@@ -2954,7 +3182,7 @@
           h += '    <div class="choice-chip-grid" style="margin-bottom:16px;">';
           PACK_FORMS.forEach(function (f) {
             var act = (_packData.packForm === f) ? ' active' : '';
-            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectPackFormChip(this, \'' + esc(f) + '\')">' + esc(f) + '</button>';
+            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectPackFormChip(this,' + jsq(f) + ')">' + esc(f) + '</button>';
           });
           h += '    </div>';
           h += '    <div class="big-num-wrap">';
@@ -2993,7 +3221,7 @@
           h += '    <div class="choice-chip-grid">';
           PACK_DESTS.forEach(function (dst) {
             var act = (_packData.packDest === dst) ? ' active' : '';
-            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectPackDestChip(\'' + esc(dst) + '\')">' + esc(dst) + '</button>';
+            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectPackDestChip(' + jsq(dst) + ')">' + esc(dst) + '</button>';
           });
           h += '    </div>';
         }
@@ -3041,8 +3269,8 @@
     function submitPackCount() {
       if (_isStepAnimating) return;
       var cnt = parseInt(el('f-pack-count') ? el('f-pack-count').value : 0, 10) || 0;
-      if (cnt <= 0) {
-        alert('数量を入力してください');
+      if (!Number.isInteger(cnt) || cnt <= 0 || cnt > 100000) {
+        alert('数量を確認してください');
         return;
       }
       _packData.packCount = cnt;
@@ -3128,7 +3356,13 @@
     }
 
     async function renderPackConfirmStep(body) {
-      var nextLot = await generateNextLotId();
+      var nextLot;
+      try {
+        nextLot = await generateNextLotId();
+      } catch (e) {
+        alert('ロット番号を採番できませんでした: ' + (e.message || e) + '\n再読み込みしてからやり直してください。');
+        return;
+      }
       _packData.lotId = nextLot;
 
       var h = '';
@@ -3157,7 +3391,7 @@
       h += '  <div class="staff-chip-grid">';
       STAFF.forEach(function (s, idx) {
         var act = (_hygieneVerifier === s.name) ? ' active' : '';
-        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this, \'' + esc(s.name) + '\')">' + esc(s.name) + '</button>';
+        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this,' + jsq(s.name) + ')">' + esc(s.name) + '</button>';
       });
       h += '  </div>';
       h += '</div>';
@@ -3174,17 +3408,24 @@
     }
 
     async function savePackRecord() {
-      if (!_hygieneVerifier) {
-        alert('職員確認（確認者）をタップして選択してください。');
+      if (!rosterReadyOrAlert()) return;
+      if (!verifierInRosterOrAlert()) return;
+      if (!_packData.bean) { alert('豆の銘柄が登録されていません。職員に知らせてください。'); return; }
+      if (!Number.isInteger(_packData.packCount) || _packData.packCount <= 0 || _packData.packCount > 100000) {
+        alert('包装数量を確認してください。');
         return;
       }
+      if (!beginSave('pack')) return;
+      try { await savePackRecordInner(); } catch (e) { alert('保存エラー: ' + (e.message || String(e))); } finally { endSave('pack'); }
+    }
+    async function savePackRecordInner() {
       var key = 'haccp_roast_batches';
       var lot = _packData.lotId || await generateNextLotId();
       var notes = el('f-pack-notes') ? el('f-pack-notes').value.trim() : '';
       var verifier = _hygieneVerifier;
 
       var rec = {
-        id: 'batch_' + Date.now(),
+        id: newRecordId('batch_'),
         lotId: lot,
         beanOrigin: _packData.bean,
         packDate: todayStr(),
@@ -3202,6 +3443,9 @@
 
       try {
         var list = await getHaccpJson(key, []);
+        if (!Array.isArray(list)) throw new Error('製造記録を取得できませんでした');
+        rec.lotId = await ensureUniqueLotId(list, rec.lotId);
+        lot = rec.lotId;
         list.unshift(rec);
         await saveHaccpJson(key, list);
 
@@ -3441,7 +3685,7 @@
       h += '  <div class="staff-chip-grid">';
       STAFF.forEach(function (s, idx) {
         var act = (_hygieneVerifier === s.name) ? ' active' : '';
-        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this, \'' + esc(s.name) + '\')">' + esc(s.name) + '</button>';
+        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this,' + jsq(s.name) + ')">' + esc(s.name) + '</button>';
       });
       h += '  </div>';
       h += '</div>';
@@ -3458,15 +3702,21 @@
     }
 
     async function saveMonthlyRecord() {
-      if (!_hygieneVerifier) {
-        alert('責任者確認（確認者）をタップして選択してください。');
+      if (!rosterReadyOrAlert()) return;
+      if (!verifierInRosterOrAlert()) return;
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(_monthlyData.targetMonth || ''))) {
+        alert('対象月を確認してください。');
         return;
       }
+      if (!beginSave('monthly')) return;
+      try { await saveMonthlyRecordInner(); } catch (e) { alert('保存エラー: ' + (e.message || String(e))); } finally { endSave('monthly'); }
+    }
+    async function saveMonthlyRecordInner() {
       var key = 'haccp_monthly_records';
       var manager = _hygieneVerifier;
 
       var rec = {
-        id: 'monthly_' + Date.now(),
+        id: newRecordId('monthly_'),
         targetMonth: _monthlyData.targetMonth,
         checkDaily: _monthlyData.checkDaily,
         checkManufacture: _monthlyData.checkManufacture,
@@ -3482,8 +3732,11 @@
 
       try {
         var list = await getHaccpJson(key, []);
+        if (!Array.isArray(list)) throw new Error('月次点検記録を取得できませんでした');
         var existingIdx = list.findIndex(function (x) { return x.targetMonth === rec.targetMonth; });
         if (existingIdx >= 0) {
+          if (!confirm(rec.targetMonth + '度の月次点検記録は既にあります。上書きしますか？')) return;
+          rec.id = list[existingIdx].id || rec.id;
           list[existingIdx] = rec;
         } else {
           list.unshift(rec);
@@ -3554,7 +3807,7 @@
           h += '    <div class="choice-chip-grid">';
           ABNORMAL_PROCESSES.forEach(function (proc) {
             var act = (_abnormalData.processName === proc) ? ' active' : '';
-            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectAbnormalProcessChip(\'' + esc(proc) + '\')">' + esc(proc) + '</button>';
+            h += '    <button type="button" class="choice-chip-btn' + act + '" onclick="selectAbnormalProcessChip(' + jsq(proc) + ')">' + esc(proc) + '</button>';
           });
           h += '    </div>';
         }
@@ -3793,7 +4046,7 @@
       h += '  <div class="staff-chip-grid">';
       STAFF.forEach(function (s, idx) {
         var act = (_hygieneVerifier === s.name) ? ' active' : '';
-        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this, \'' + esc(s.name) + '\')">' + esc(s.name) + '</button>';
+        h += '  <button type="button" class="staff-chip' + act + '" onclick="selectStaffChip(this,' + jsq(s.name) + ')">' + esc(s.name) + '</button>';
       });
       h += '  </div>';
       h += '</div>';
@@ -3810,15 +4063,18 @@
     }
 
     async function saveAbnormalRecord() {
-      if (!_hygieneVerifier) {
-        alert('責任者（完了確認者）をタップして選択してください。');
-        return;
-      }
+      if (!rosterReadyOrAlert()) return;
+      if (!verifierInRosterOrAlert()) return;
+      if (!String(_abnormalData.abnormalContent || '').trim()) { alert('異常内容を入力してください。'); return; }
+      if (!beginSave('abnormal')) return;
+      try { await saveAbnormalRecordInner(); } catch (e) { alert('保存エラー: ' + (e.message || String(e))); } finally { endSave('abnormal'); }
+    }
+    async function saveAbnormalRecordInner() {
       var key = 'haccp_abnormal_records';
       var manager = _hygieneVerifier;
 
       var rec = {
-        id: 'abnormal_' + Date.now(),
+        id: newRecordId('abnormal_'),
         occurDate: _abnormalData.occurDate || todayStr(),
         processName: _abnormalData.processName,
         lotId: _abnormalData.lotId || '-',
@@ -3835,6 +4091,7 @@
 
       try {
         var list = await getHaccpJson(key, []);
+        if (!Array.isArray(list)) throw new Error('異常記録を取得できませんでした');
         list.unshift(rec);
         await saveHaccpJson(key, list);
 
@@ -3859,9 +4116,11 @@
       h += '    <button type="button" class="save-action-btn" onclick="closeHaccpModal()">';
       h += '      <span>✕ 閉じる</span>';
       h += '    </button>';
-      h += '    <button type="button" class="save-action-btn" style="background:#efebe9;color:var(--pri);border:none;" onclick="closeHaccpModal();switchMainTab(\'admin\')">';
-      h += '      <span>📋 日報記録（全履歴）を見る</span>';
-      h += '    </button>';
+      if (isStaffRole()) {
+        h += '    <button type="button" class="save-action-btn" style="background:#efebe9;color:var(--pri);border:none;" onclick="closeHaccpModal();switchMainTab(\'admin\')">';
+        h += '      <span>📋 日報記録（全履歴）を見る</span>';
+        h += '    </button>';
+      }
       h += '  </div>';
       h += '</div>';
 
@@ -3914,7 +4173,18 @@
     async function renderAdminView() {
       var c = el('admin-table-container');
       if (!c) return;
+      if (!isStaffRole()) {
+        c.innerHTML = '<div style="text-align:center;padding:50px;color:#c62828;font-weight:800;">日報記録（管理画面）は職員ログインが必要です。</div>';
+        return;
+      }
       c.innerHTML = '<div style="text-align:center;padding:40px;color:var(--sub)">読み込み中...</div>';
+      try {
+        await renderAdminViewInner(c);
+      } catch (e) {
+        c.innerHTML = '<div style="text-align:center;padding:50px;color:#c62828;font-weight:800;line-height:1.7;">記録を取得できませんでした。表示は最新ではありません。<br>' + esc(e.message || e) + '<br>再読み込みしてください。</div>';
+      }
+    }
+    async function renderAdminViewInner(c) {
 
       if (_curAdminSubtab === 'hygiene') {
         await renderAdminHygieneTable(c);
@@ -4017,11 +4287,13 @@
         inp.focus();
         return;
       }
-      var list = BEAN_ORIGINS.slice();
-      list.push(name);
-      await saveBeanOrigins(list);
-      inp.value = '';
-      renderAdminBeansSettings(el('admin-table-container'));
+      if (!beginSave('bean-master')) return;
+      try {
+        var list = BEAN_ORIGINS.slice();
+        list.push(name);
+        if (await saveBeanOrigins(list)) inp.value = '';
+        renderAdminBeansSettings(el('admin-table-container'));
+      } finally { endSave('bean-master'); }
     }
 
     async function deleteBeanOrigin(idx) {
@@ -4030,29 +4302,39 @@
       if (!confirm('豆の銘柄「' + name + '」を削除しますか？\n（※過去の記録データはそのまま残ります）')) {
         return;
       }
-      var list = BEAN_ORIGINS.slice();
-      list.splice(idx, 1);
-      await saveBeanOrigins(list);
-      renderAdminBeansSettings(el('admin-table-container'));
+      if (!beginSave('bean-master')) return;
+      try {
+        var list = BEAN_ORIGINS.slice();
+        list.splice(idx, 1);
+        await saveBeanOrigins(list);
+        renderAdminBeansSettings(el('admin-table-container'));
+      } finally { endSave('bean-master'); }
     }
 
     async function moveBeanOrigin(idx, dir) {
       var target = idx + dir;
       if (target < 0 || target >= BEAN_ORIGINS.length) return;
-      var list = BEAN_ORIGINS.slice();
-      var tmp = list[idx];
-      list[idx] = list[target];
-      list[target] = tmp;
-      await saveBeanOrigins(list);
-      renderAdminBeansSettings(el('admin-table-container'));
+      if (!beginSave('bean-master')) return;
+      try {
+        var list = BEAN_ORIGINS.slice();
+        var tmp = list[idx];
+        list[idx] = list[target];
+        list[target] = tmp;
+        await saveBeanOrigins(list);
+        renderAdminBeansSettings(el('admin-table-container'));
+      } finally { endSave('bean-master'); }
     }
 
     async function resetBeanOriginsToDefault() {
       if (!confirm('豆の種類を標準の4種類（ブラジル、コロンビア、グアテマラ、マンデリン）にリセットしますか？')) {
         return;
       }
-      await saveBeanOrigins(DEFAULT_BEAN_ORIGINS.slice());
-      renderAdminBeansSettings(el('admin-table-container'));
+      if (!requireStaffRole('豆の種類の初期化')) return;
+      if (!beginSave('bean-master')) return;
+      try {
+        await saveBeanOrigins(DEFAULT_BEAN_ORIGINS.slice());
+        renderAdminBeansSettings(el('admin-table-container'));
+      } finally { endSave('bean-master'); }
     }
 
     // ─── 生豆の受入先（仕入先）設定（管理画面） ───────────────
@@ -4139,11 +4421,13 @@
         inp.focus();
         return;
       }
-      var list = SUPPLIERS.slice();
-      list.push(name);
-      await saveSuppliers(list);
-      inp.value = '';
-      renderAdminSuppliersSettings(el('admin-table-container'));
+      if (!beginSave('supplier-master')) return;
+      try {
+        var list = SUPPLIERS.slice();
+        list.push(name);
+        if (await saveSuppliers(list)) inp.value = '';
+        renderAdminSuppliersSettings(el('admin-table-container'));
+      } finally { endSave('supplier-master'); }
     }
 
     async function deleteSupplier(idx) {
@@ -4152,29 +4436,39 @@
       if (!confirm('受入先「' + name + '」を削除しますか？\n（※過去の記録データはそのまま残ります）')) {
         return;
       }
-      var list = SUPPLIERS.slice();
-      list.splice(idx, 1);
-      await saveSuppliers(list);
-      renderAdminSuppliersSettings(el('admin-table-container'));
+      if (!beginSave('supplier-master')) return;
+      try {
+        var list = SUPPLIERS.slice();
+        list.splice(idx, 1);
+        await saveSuppliers(list);
+        renderAdminSuppliersSettings(el('admin-table-container'));
+      } finally { endSave('supplier-master'); }
     }
 
     async function moveSupplier(idx, dir) {
       var target = idx + dir;
       if (target < 0 || target >= SUPPLIERS.length) return;
-      var list = SUPPLIERS.slice();
-      var tmp = list[idx];
-      list[idx] = list[target];
-      list[target] = tmp;
-      await saveSuppliers(list);
-      renderAdminSuppliersSettings(el('admin-table-container'));
+      if (!beginSave('supplier-master')) return;
+      try {
+        var list = SUPPLIERS.slice();
+        var tmp = list[idx];
+        list[idx] = list[target];
+        list[target] = tmp;
+        await saveSuppliers(list);
+        renderAdminSuppliersSettings(el('admin-table-container'));
+      } finally { endSave('supplier-master'); }
     }
 
     async function resetSuppliersToDefault() {
       if (!confirm('受入先を初期標準（一般社団法人ショーマネ）にリセットしますか？')) {
         return;
       }
-      await saveSuppliers(DEFAULT_SUPPLIERS.slice());
-      renderAdminSuppliersSettings(el('admin-table-container'));
+      if (!requireStaffRole('受入先の初期化')) return;
+      if (!beginSave('supplier-master')) return;
+      try {
+        await saveSuppliers(DEFAULT_SUPPLIERS.slice());
+        renderAdminSuppliersSettings(el('admin-table-container'));
+      } finally { endSave('supplier-master'); }
     }
 
     // ─── 衛生チェック 全履歴テーブル（エクセル原本画像1完全準拠） ────
@@ -4228,7 +4522,7 @@
         h += '  <td>' + (r.judge === '良' ? '<span style="background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;font-weight:800;">良</span>' : '<span style="background:#ffebee;color:#c62828;padding:2px 8px;border-radius:10px;font-weight:800;">不良</span>') + '</td>';
         h += '  <td>' + esc(r.notes || '異常なし') + '</td>';
         h += '  <td>' + esc(r.verifierName || '-') + '</td>';
-        h += '  <td><button type="button" onclick="deleteHygieneRecord(\'' + r.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
+        h += '  <td><button type="button" onclick="deleteHygieneRecord(' + jsq(r.id) + ')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
         h += '</tr>';
       });
 
@@ -4241,10 +4535,21 @@
 
     async function deleteHygieneRecord(id) {
       if (!confirm('この衛生記録を削除しますか？')) return;
+      if (!requireStaffRole('記録の削除')) return;
+      if (!beginSave('deleteHygieneRecord')) return;
+      try { await deleteHygieneRecordInner(id); } catch (e) { alert('削除できませんでした: ' + (e.message || e)); } finally { endSave('deleteHygieneRecord'); }
+    }
+    async function deleteHygieneRecordInner(id) {
       var ym = _adminMonth || curYmStr();
       var key = 'haccp_hygiene_' + ym;
       var list = await getHaccpJson(key, []);
-      list = list.filter(function (x) { return x.id !== id; });
+      if (!Array.isArray(list)) throw new Error('記録を取得できませんでした');
+      if (!list.some(function (x) { return String(x.id) === String(id); })) {
+        alert('この記録は既に削除されています。再読み込みします。');
+        renderAdminView();
+        return;
+      }
+      list = list.filter(function (x) { return String(x.id) !== String(id); });
       try {
         await saveHaccpJson(key, list);
       } catch (e) {
@@ -4302,7 +4607,7 @@
         h += '  <td>' + (b.recvPackage ? (b.recvPackage === '良' ? okBadge : ngBadge) : dash) + '</td>';
         h += '  <td>' + (b.recvForeign ? (b.recvForeign === '良' ? okBadge : ngBadge) : dash) + '</td>';
         h += '  <td><b>' + esc(b.workerName || b.verifierName || '-') + '</b></td>';
-        h += '  <td><button type="button" onclick="deleteBatchRecord(\'' + b.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
+        h += '  <td><button type="button" onclick="deleteBatchRecord(' + jsq(b.id) + ')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
         h += '</tr>';
       });
 
@@ -4365,7 +4670,7 @@
         h += '  <td>' + (b.roastAbnormal ? (b.roastAbnormal === '良' ? okBadge : ngBadge) : dash) + '</td>';
         h += '  <td>' + esc(b.workerName || '-') + '</td>';
         h += '  <td><b>' + esc(b.verifierName || '-') + '</b></td>';
-        h += '  <td><button type="button" onclick="deleteBatchRecord(\'' + b.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
+        h += '  <td><button type="button" onclick="deleteBatchRecord(' + jsq(b.id) + ')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
         h += '</tr>';
       });
 
@@ -4430,7 +4735,7 @@
         h += '  <td>' + (b.notes && b.notes !== '-' ? esc(b.notes) : dash) + '</td>';
         h += '  <td>' + esc(b.workerName || '-') + '</td>';
         h += '  <td><b>' + esc(b.verifierName || '-') + '</b></td>';
-        h += '  <td><button type="button" onclick="deleteBatchRecord(\'' + b.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
+        h += '  <td><button type="button" onclick="deleteBatchRecord(' + jsq(b.id) + ')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
         h += '</tr>';
       });
 
@@ -4519,7 +4824,7 @@
         h += '  <td>' + (b.packLabel ? (b.packLabel === '良' ? okBadge : ngBadge) : dash) + '</td>';
         h += '  <td>' + (b.packDest ? esc(b.packDest) : dash) + '</td>';
         h += '  <td><b>' + esc(b.verifierName || '-') + '</b>' + (b.notes && b.notes !== '-' ? '<br><span style="font-size:10px;color:var(--sub);">' + esc(b.notes) + '</span>' : '') + '</td>';
-        h += '  <td><button type="button" onclick="deleteBatchRecord(\'' + b.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
+        h += '  <td><button type="button" onclick="deleteBatchRecord(' + jsq(b.id) + ')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
         h += '</tr>';
       });
 
@@ -4532,9 +4837,20 @@
 
     async function deleteBatchRecord(id) {
       if (!confirm('この記録を削除しますか？')) return;
+      if (!requireStaffRole('記録の削除')) return;
+      if (!beginSave('deleteBatchRecord')) return;
+      try { await deleteBatchRecordInner(id); } catch (e) { alert('削除できませんでした: ' + (e.message || e)); } finally { endSave('deleteBatchRecord'); }
+    }
+    async function deleteBatchRecordInner(id) {
       var key = 'haccp_roast_batches';
       var list = await getHaccpJson(key, []);
-      list = list.filter(function (x) { return x.id !== id; });
+      if (!Array.isArray(list)) throw new Error('記録を取得できませんでした');
+      if (!list.some(function (x) { return String(x.id) === String(id); })) {
+        alert('この記録は既に削除されています。再読み込みします。');
+        renderAdminView();
+        return;
+      }
+      list = list.filter(function (x) { return String(x.id) !== String(id); });
       try {
         await saveHaccpJson(key, list);
       } catch (e) {
@@ -4598,7 +4914,7 @@
         h += '  <td style="text-align:left;padding-left:8px;">' + esc(r.reviewNotes || '特記事項なし') + '</td>';
         h += '  <td>' + esc(r.checkDate || '-') + '</td>';
         h += '  <td><b>' + esc(r.managerName || '-') + '</b></td>';
-        h += '  <td><button type="button" onclick="deleteMonthlyRecord(\'' + r.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
+        h += '  <td><button type="button" onclick="deleteMonthlyRecord(' + jsq(r.id) + ')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
         h += '</tr>';
       });
 
@@ -4611,9 +4927,20 @@
 
     async function deleteMonthlyRecord(id) {
       if (!confirm('この月次点検記録を削除しますか？')) return;
+      if (!requireStaffRole('記録の削除')) return;
+      if (!beginSave('deleteMonthlyRecord')) return;
+      try { await deleteMonthlyRecordInner(id); } catch (e) { alert('削除できませんでした: ' + (e.message || e)); } finally { endSave('deleteMonthlyRecord'); }
+    }
+    async function deleteMonthlyRecordInner(id) {
       var key = 'haccp_monthly_records';
       var list = await getHaccpJson(key, []);
-      list = list.filter(function (x) { return x.id !== id; });
+      if (!Array.isArray(list)) throw new Error('記録を取得できませんでした');
+      if (!list.some(function (x) { return String(x.id) === String(id); })) {
+        alert('この記録は既に削除されています。再読み込みします。');
+        renderAdminView();
+        return;
+      }
+      list = list.filter(function (x) { return String(x.id) !== String(id); });
       try {
         await saveHaccpJson(key, list);
       } catch (e) {
@@ -4675,7 +5002,7 @@
         h += '  <td>' + (r.recheckResult === '良' ? okBadge : ngBadge) + '</td>';
         h += '  <td style="text-align:left;padding-left:6px;">' + esc(r.preventRecurrence || '-') + '</td>';
         h += '  <td><b>' + esc(r.managerName || '-') + '</b><br><span style="font-size:10px;color:var(--sub);">' + esc(r.completedDate || '-') + '</span></td>';
-        h += '  <td><button type="button" onclick="deleteAbnormalRecord(\'' + r.id + '\')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
+        h += '  <td><button type="button" onclick="deleteAbnormalRecord(' + jsq(r.id) + ')" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:12px;font-weight:700;">✕ 削除</button></td>';
         h += '</tr>';
       });
 
@@ -4688,9 +5015,20 @@
 
     async function deleteAbnormalRecord(id) {
       if (!confirm('この異常・是正記録を削除しますか？')) return;
+      if (!requireStaffRole('記録の削除')) return;
+      if (!beginSave('deleteAbnormalRecord')) return;
+      try { await deleteAbnormalRecordInner(id); } catch (e) { alert('削除できませんでした: ' + (e.message || e)); } finally { endSave('deleteAbnormalRecord'); }
+    }
+    async function deleteAbnormalRecordInner(id) {
       var key = 'haccp_abnormal_records';
       var list = await getHaccpJson(key, []);
-      list = list.filter(function (x) { return x.id !== id; });
+      if (!Array.isArray(list)) throw new Error('記録を取得できませんでした');
+      if (!list.some(function (x) { return String(x.id) === String(id); })) {
+        alert('この記録は既に削除されています。再読み込みします。');
+        renderAdminView();
+        return;
+      }
+      list = list.filter(function (x) { return String(x.id) !== String(id); });
       try {
         await saveHaccpJson(key, list);
       } catch (e) {
@@ -4704,6 +5042,11 @@
     // 3. 印刷機能（エクセル原本画像1＆画像2＆画像3と完全合致 A4横）
     // ═══════════════════════════════════════════════════════
     async function printCurrentAdminReport() {
+      if (!requireStaffRole('日報記録の印刷')) return;
+      try { await printCurrentAdminReportInner(); }
+      catch (e) { alert('印刷用データを取得できませんでした: ' + (e.message || e)); }
+    }
+    async function printCurrentAdminReportInner() {
       var ym = _adminMonth || curYmStr();
       if (_curAdminSubtab === 'hygiene') {
         await printDailyHaccpReport(ym);
@@ -5052,13 +5395,18 @@
 
     // ─── CSVエクスポート ─────────────────────────────────────
     async function exportCurrentAdminCsv() {
+      if (!requireStaffRole('日報記録のCSV出力')) return;
+      try { await exportCurrentAdminCsvInner(); }
+      catch (e) { alert('CSV用データを取得できませんでした: ' + (e.message || e)); }
+    }
+    async function exportCurrentAdminCsvInner() {
       var ym = _adminMonth || curYmStr();
       if (_curAdminSubtab === 'hygiene') {
         var list = await getHaccpJson('haccp_hygiene_' + ym, []);
         var csv = '\uFEFF作業日,作業者,健康確認,手洗い消毒,専用台器具清掃,害虫異物有無,他作業区分確認,設備火気安全確認,作業終了後清掃片付,総合判定,特記事項,職員確認\n';
         list.forEach(function (r) {
           var ans = r.answers || {};
-          csv += [r.date, r.workerName, (ans.q_health || '良'), (ans.q_wash || '良'), (ans.q_table || '良'), (ans.q_foreign || '良'), (ans.q_other || '良'), (ans.q_fire || '良'), (ans.q_clean || '良'), r.judge, '"' + (r.notes || '').replace(/"/g, '""') + '"', r.verifierName].join(',') + '\n';
+          csv += [r.date, r.workerName, (ans.q_health || '良'), (ans.q_wash || '良'), (ans.q_table || '良'), (ans.q_foreign || '良'), (ans.q_other || '良'), (ans.q_fire || '良'), (ans.q_clean || '良'), r.judge, (r.notes || ''), r.verifierName].map(csvCell).join(',') + '\n';
         });
         downloadCsv(csv, '日常衛生記録_' + ym + '.csv');
       } else if (_curAdminSubtab === 'recv') {
@@ -5069,7 +5417,7 @@
         });
         var csv = '\uFEFF受入日,製造ロットID,産地銘柄,仕入先・生豆ロット,受入量kg,包装保管状態,カビ虫異物判定,作業・確認者\n';
         list.forEach(function (b) {
-          csv += [b.recvDate || '', b.lotId || '', b.beanOrigin || '', '"' + (b.supplierLot || '').replace(/"/g, '""') + '"', b.recvWeightKg || '', b.recvPackage || '', b.recvForeign || '', (b.workerName || b.verifierName || '')].join(',') + '\n';
+          csv += [b.recvDate || '', b.lotId || '', b.beanOrigin || '', (b.supplierLot || ''), b.recvWeightKg || '', b.recvPackage || '', b.recvForeign || '', (b.workerName || b.verifierName || '')].map(csvCell).join(',') + '\n';
         });
         downloadCsv(csv, '生豆受入記録_' + ym + '.csv');
       } else if (_curAdminSubtab === 'roast') {
@@ -5080,7 +5428,7 @@
         });
         var csv = '\uFEFF焙煎日,製造ロットID,産地銘柄,生豆投入量g,焙煎後重量g,歩留り,焙煎条件冷却確認,焙煎異常有無,作業者,職員確認\n';
         list.forEach(function (b) {
-          csv += [b.roastDate || '', b.lotId || '', b.beanOrigin || '', b.inputG || '', b.outputG || '', b.yieldPct || '', b.roastCondition || '', b.roastAbnormal || '', b.workerName || '', b.verifierName || ''].join(',') + '\n';
+          csv += [b.roastDate || '', b.lotId || '', b.beanOrigin || '', b.inputG || '', b.outputG || '', b.yieldPct || '', b.roastCondition || '', b.roastAbnormal || '', b.workerName || '', b.verifierName || ''].map(csvCell).join(',') + '\n';
         });
         downloadCsv(csv, '焙煎製造記録_' + ym + '.csv');
       } else if (_curAdminSubtab === 'pack') {
@@ -5091,14 +5439,14 @@
         });
         var csv = '\uFEFF包装日,製造ロットID,産地銘柄,包装形態,個数,賞味期限密封確認,ラベル表示確認,保管出荷先,特記事項備考,作業者,職員確認\n';
         list.forEach(function (b) {
-          csv += [b.packDate || '', b.lotId || '', b.beanOrigin || '', b.packForm || '', b.packCount || '', b.packSeal || '', b.packLabel || '', '"' + (b.packDest || '').replace(/"/g, '""') + '"', '"' + (b.notes || '').replace(/"/g, '""') + '"', b.workerName || '', b.verifierName || ''].join(',') + '\n';
+          csv += [b.packDate || '', b.lotId || '', b.beanOrigin || '', b.packForm || '', b.packCount || '', b.packSeal || '', b.packLabel || '', (b.packDest || ''), (b.notes || ''), b.workerName || '', b.verifierName || ''].map(csvCell).join(',') + '\n';
         });
         downloadCsv(csv, '包装出荷記録_' + ym + '.csv');
       } else if (_curAdminSubtab === 'monthly') {
         var list = await getHaccpJson('haccp_monthly_records', []);
         var csv = '\uFEFF対象月,日常記録確認,製造出荷記録確認,異常記録確認,衛生教育健康管理,設備防虫防鼠定期点検,改善事項振り返り,確認日,責任者確認\n';
         list.forEach(function (r) {
-          csv += [r.targetMonth, r.checkDaily, r.checkManufacture, r.checkAbnormal, r.checkEducation, r.checkPestEquipment, '"' + (r.reviewNotes || '').replace(/"/g, '""') + '"', r.checkDate, r.managerName].join(',') + '\n';
+          csv += [r.targetMonth, r.checkDaily, r.checkManufacture, r.checkAbnormal, r.checkEducation, r.checkPestEquipment, (r.reviewNotes || ''), r.checkDate, r.managerName].map(csvCell).join(',') + '\n';
         });
         downloadCsv(csv, '月次点検記録_' + ym + '.csv');
       } else if (_curAdminSubtab === 'abnormal') {
@@ -5109,7 +5457,7 @@
         });
         var csv = '\uFEFF発生日,工程,対象ロットID,異常内容,製品保留隔離措置,是正処置原因究明,再確認結果,再発防止策,責任者完了日\n';
         list.forEach(function (r) {
-          csv += [r.occurDate, r.processName, r.lotId, '"' + (r.abnormalContent || '').replace(/"/g, '""') + '"', r.holdMeasure, '"' + (r.causeAndAction || '').replace(/"/g, '""') + '"', r.recheckResult, '"' + (r.preventRecurrence || '').replace(/"/g, '""') + '"', ((r.managerName || '') + ' ' + (r.completedDate || ''))].join(',') + '\n';
+          csv += [r.occurDate, r.processName, r.lotId, (r.abnormalContent || ''), r.holdMeasure, (r.causeAndAction || ''), r.recheckResult, (r.preventRecurrence || ''), ((r.managerName || '') + ' ' + (r.completedDate || ''))].map(csvCell).join(',') + '\n';
         });
         downloadCsv(csv, '異常是正記録_' + ym + '.csv');
       } else if (_curAdminSubtab === 'combined') {
@@ -5120,7 +5468,7 @@
         });
         var csv = '\uFEFF製造ロットID,産地銘柄,受入日,仕入先生豆ロット,受入量kg,包装保管状態,カビ虫異物判定,焙煎日,投入量g,焙煎後g,歩留り,焙煎条件冷却確認,焙煎異常有無,包装日,形態,個数,賞味期限密封確認,ラベル表示確認,保管出荷先,職員確認備考\n';
         list.forEach(function (b) {
-          csv += [b.lotId, b.beanOrigin, (b.recvDate || ''), (b.supplierLot || ''), (b.recvWeightKg || ''), (b.recvPackage || ''), (b.recvForeign || ''), (b.roastDate || ''), (b.inputG || ''), (b.outputG || ''), (b.yieldPct || ''), (b.roastCondition || ''), (b.roastAbnormal || ''), (b.packDate || ''), (b.packForm || ''), (b.packCount || ''), (b.packSeal || ''), (b.packLabel || ''), (b.packDest || ''), ((b.verifierName || '') + ' ' + (b.notes || ''))].join(',') + '\n';
+          csv += [b.lotId, b.beanOrigin, (b.recvDate || ''), (b.supplierLot || ''), (b.recvWeightKg || ''), (b.recvPackage || ''), (b.recvForeign || ''), (b.roastDate || ''), (b.inputG || ''), (b.outputG || ''), (b.yieldPct || ''), (b.roastCondition || ''), (b.roastAbnormal || ''), (b.packDate || ''), (b.packForm || ''), (b.packCount || ''), (b.packSeal || ''), (b.packLabel || ''), (b.packDest || ''), ((b.verifierName || '') + ' ' + (b.notes || ''))].map(csvCell).join(',') + '\n';
         });
         downloadCsv(csv, 'HACCP統合台帳_' + ym + '.csv');
       }

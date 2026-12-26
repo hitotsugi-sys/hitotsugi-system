@@ -88,6 +88,9 @@
 <!-- メイン -->
 <main class="max-w-6xl mx-auto p-4 space-y-4">
 
+  <div class="text-sm font-bold text-slate-600" id="period-label">対象期間：—</div>
+  <div id="analytics-unclosed" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-sm font-bold text-amber-800"></div>
+
   <!-- KPIカード -->
   <div class="grid grid-cols-2 md:grid-cols-4 gap-3" id="kpi-area">
     <div class="kpi"><div class="kpi-label">売上合計</div><div class="kpi-value text-emerald-600" id="kpi-sales">—</div></div>
@@ -115,7 +118,7 @@
     <div id="pane-trend" class="p-4">
       <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
         <div class="text-sm font-bold text-slate-600" id="trend-title">売上・仕入推移</div>
-        <div class="text-xs text-slate-400">※仕入れは「積立金管理」の出金記録から自動集計（工賃支払いは除外）</div>
+        <div class="text-xs text-slate-400">※売上は締め済み日計（前年繰越は除外）。仕入れは積立金の出金から自動集計（工賃・家賃・税金・返済・振替等は除外、返金は相殺）</div>
       </div>
       <div style="height:280px;"><canvas id="chart-trend"></canvas></div>
     </div>
@@ -123,7 +126,7 @@
     <!-- 月別収支 -->
     <div id="pane-monthly" class="p-4 hidden">
       <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
-        <div class="text-sm font-bold text-slate-600">月別売上・仕入れ・収支（直近12ヶ月）</div>
+        <div class="text-sm font-bold text-slate-600">月別売上・仕入れ・収支（選択月までの12ヶ月・前年繰越は除外）</div>
         <div class="text-xs text-slate-400">※1日平均売上＝月別売上 ÷ 営業日数 ／ 仕入れは工賃支払いを除外</div>
       </div>
       <div style="height:280px;" class="mb-5"><canvas id="chart-monthly"></canvas></div>
@@ -174,7 +177,7 @@
           <tbody id="purchase-table-body"></tbody>
         </table>
       </div>
-      <div class="text-xs text-slate-400 mt-3">※「積立金管理」の出金記録から自動集計しています（工賃支払いは除外）。</div>
+      <div class="text-xs text-slate-400 mt-3">※「積立金管理」の出金記録から自動集計しています（工賃・家賃・税金・返済・振替等は除外、返金は相殺）。</div>
     </div>
 
     <!-- 売れ筋ランキング -->
@@ -191,7 +194,7 @@
 
     <!-- 値段別構成 -->
     <div id="pane-price" class="p-4 hidden">
-      <div class="text-sm font-bold text-slate-600 mb-3">値段別売上構成</div>
+      <div class="text-sm font-bold text-slate-600 mb-3">値段別売上構成（割引・無料を除く有料商品の小計が分母）</div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div style="height:260px;"><canvas id="chart-price-donut"></canvas></div>
         <div id="price-table" class="space-y-2 overflow-auto" style="max-height:260px;"></div>
@@ -200,7 +203,7 @@
 
     <!-- 時間帯別 -->
     <div id="pane-hourly" class="p-4 hidden">
-      <div class="text-sm font-bold text-slate-600 mb-3">時間帯別販売件数</div>
+      <div class="text-sm font-bold text-slate-600 mb-3">時間帯別販売個数（有料商品のみ）</div>
       <div style="height:260px;"><canvas id="chart-hourly"></canvas></div>
     </div>
   </div>
@@ -214,19 +217,43 @@ var g_daily     = [];  // daily_summary rows
 var g_items     = [];  // order_items rows
 var g_purchases = [];  // savings rows classified as purchases (dagashi / material)
 var g_loading   = false;
+var g_period    = null; // KPI等の対象期間（推移だけ12ヶ月）
+var g_loadSeq   = 0;
 
+function normDateStr(v) {
+  var m = String(v || '').trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  return m ? m[1] + '-' + String(m[2]).padStart(2, '0') + '-' + String(m[3]).padStart(2, '0') : '';
+}
+/* 繰越メモ判定（売上管理・売上分析・Porte・修正SQL_12で同一。新形式「前年繰越（YYYY年末残高）」と旧形式「前年繰越」のみ等を拾い、通常の備考に「繰越」が混ざるだけでは繰越にしない） */
+function isCarryRow(r) { return /^\s*(前年|前月)?繰越(金|残高)?\s*(（[^）]*）|\([^)]*\))?\s*$/.test(String((r && r.memo) || '')); }
+function isVoidRow(r) { return String((r && r.status) == null ? '' : r.status).trim() === '無効'; }
+function isFreeItem(r) {
+  var l = String(r.label || '');
+  return (Number(r.price) || 0) === 0 && (Number(r.subtotal) || 0) === 0 &&
+    (l.indexOf('無料') === 0 || l.indexOf('（当たり）') >= 0);
+}
+function isDiscountItem(r) {
+  var l = String(r.label || '');
+  return (Number(r.subtotal) || 0) < 0 || l.indexOf('割引') >= 0 || l.indexOf('ポイント') >= 0;
+}
+function inPeriod(dateStr) {
+  var d = normDateStr(dateStr);
+  return !!d && !!g_period && d >= g_period.from && d <= g_period.to;
+}
 function classifyPurchase(r) {
   if (!r || !r.date) return null;
   var w = Number(r.withdrawal) || 0;
-  if (w <= 0) return null; // 入金行や0円は除外
   var content = String(r.content || '');
   var partner = String(r.partner || '');
-  if (content.indexOf('工賃') >= 0) return null; // 工賃支払いは仕入れから除外
+  var text = content + ' ' + partner;
+  if (/工賃|賃金|給与|家賃|返済|振替|税金|住民税|所得税|消費税|保険料|水道光熱|通信費/.test(text)) return null;
+  var isRefund = w < 0 && /返金|返品|取消|キャンセル/.test(text);
+  if (w === 0 || (w < 0 && !isRefund)) return null; // 入金行は仕入れにしない（返金だけ相殺）
   var isDagashi = /駄菓子|玩具|当て物|くじ/i.test(content) ||
                   /松屋|ジュントウ|藤田商店|コヤナギ|増村人形店/i.test(partner);
   return {
     id: r.id,
-    date: r.date,
+    date: normDateStr(r.date),
     partner: partner || '（未設定）',
     content: content || '—',
     amount: w,
@@ -235,7 +262,8 @@ function classifyPurchase(r) {
 }
 
 function escHtml(s) {
-  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // ── 初期化 ─────────────────────────────────────────
@@ -250,12 +278,12 @@ window.onload = function() {
 
 function initMonthSelector() {
   var sel = document.getElementById('month-selector');
-  var now = new Date();
+  var jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
   sel.innerHTML = '';
-  for (var i = -11; i <= 0; i++) {
-    var d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-    var y = d.getFullYear(), m = d.getMonth() + 1;
-    var val = y + '-' + (m < 10 ? '0' : '') + m;
+  for (var i = 0; i >= -23; i--) {
+    var d = new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth() + i, 1));
+    var y = d.getUTCFullYear(), m = d.getUTCMonth() + 1;
+    var val = y + '-' + String(m).padStart(2, '0');
     var opt = document.createElement('option');
     opt.value = val;
     opt.textContent = y + '年' + m + '月';
@@ -273,28 +301,32 @@ function onPeriodChange() {
 
 function getDateRange() {
   var type = document.getElementById('period-type').value;
-  var from, to;
   var fmtD = function(dt) {
-    return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+    return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') +
+      '-' + String(dt.getUTCDate()).padStart(2, '0');
   };
   if (type === 'custom') {
-    from = document.getElementById('date-from').value;
-    to   = document.getElementById('date-to').value;
-    if (!from || !to) return null;
-  } else if (type === 'month') {
-    var ym = document.getElementById('month-selector').value;
-    var y = parseInt(ym.split('-')[0], 10), m = parseInt(ym.split('-')[1], 10);
-    var startD = new Date(y, m - 12, 1);
-    var endD   = new Date(y, m, 0);
-    from = fmtD(startD);
-    to   = fmtD(endD);
-  } else {
-    var ym = document.getElementById('month-selector').value;
-    from = ym + '-01';
-    var d = new Date(parseInt(ym.split('-')[0]), parseInt(ym.split('-')[1]), 0);
-    to = ym + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+    var from = document.getElementById('date-from').value;
+    var to = document.getElementById('date-to').value;
+    if (!from || !to) { alert('開始日と終了日を入力してください'); return null; }
+    if (from > to) { alert('開始日が終了日より後になっています'); return null; }
+    return { from: from, to: to, fetchFrom: from, label: from + ' 〜 ' + to };
   }
-  return { from: from, to: to };
+  var ym = document.getElementById('month-selector').value;
+  var y = parseInt(ym.split('-')[0], 10), m = parseInt(ym.split('-')[1], 10);
+  var from = ym + '-01';
+  var to = fmtD(new Date(Date.UTC(y, m, 0)));
+  // KPI・内訳・ランキング等は選択月だけ。推移グラフ用に12ヶ月分を取得する
+  var fetchFrom = type === 'month' ? fmtD(new Date(Date.UTC(y, m - 12, 1))) : from;
+  var label = y + '年' + m + '月' + (type === 'week' ? '（週別推移／KPIは月合計）'
+    : type === 'day' ? '（日別推移／KPIは月合計）' : '（推移は直近12ヶ月）');
+  return { from: from, to: to, fetchFrom: fetchFrom, label: label };
+}
+function dateOrCond(col, from, to) {
+  var fs = from.replace(/-/g, '/'), ts = to.replace(/-/g, '/');
+  return 'or=' + encodeURIComponent(
+    '(and(' + col + '.gte.' + from + ',' + col + '.lte.' + to + '),' +
+    'and(' + col + '.gte.' + fs + ',' + col + '.lte.' + ts + '))');
 }
 
 async function fetchJsonRows(url, headers, label) {
@@ -304,25 +336,28 @@ async function fetchJsonRows(url, headers, label) {
 
 async function fetchAll(from, to) {
   var headers = await HitotsugiAuth.sessionHeaders();
-  var [dr, ir, sr] = await Promise.all([
-    fetchJsonRows(SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + from + '&date=lte.' + to + '&select=date,sales_total,diff&order=date.asc,id.asc', headers, '日計表'),
+  var results = await Promise.all([
+    fetchJsonRows(SUPABASE_URL + '/rest/v1/daily_summary?' + dateOrCond('date', from, to) +
+      '&select=date,sales_total,diff,memo&order=date.asc,id.asc', headers, '日計表'),
     fetchAllItems(from, to, headers),
-    fetchJsonRows(SUPABASE_URL + '/rest/v1/savings?date=gte.' + from + '&date=lte.' + to + '&select=id,date,partner,content,withdrawal&order=date.asc,id.asc', headers, '積立金')
+    fetchJsonRows(SUPABASE_URL + '/rest/v1/savings?' + dateOrCond('date', from, to) +
+      '&select=id,date,partner,content,withdrawal&order=date.asc,id.asc', headers, '積立金')
   ]);
-  return { daily: dr, items: ir, savings: sr };
+  return { daily: results[0], items: results[1], savings: results[2] };
 }
 
 async function fetchAllItems(from, to, headers) {
   var all = [], offset = 0, PAGE = 1000;
+  var next = new Date(Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10) + 1));
+  var toNext = next.getUTCFullYear() + '-' + String(next.getUTCMonth() + 1).padStart(2, '0') +
+    '-' + String(next.getUTCDate()).padStart(2, '0');
   while (true) {
-    // ISO形式と旧形式（YYYY/MM/DD ...）の両方を対象にする
-    var fromSlash = from.replace(/-/g, '/'), toSlash = to.replace(/-/g, '/');
-    var orCond = '(and(ts.gte.' + from + 'T00:00:00,ts.lte.' + to + 'T23:59:59),' +
-                 'and(ts.gte.' + fromSlash + ',ts.lte.' + toSlash + ' 23:59:59))';
+    var fromSlash = from.replace(/-/g, '/'), toNextSlash = toNext.replace(/-/g, '/');
+    var orCond = '(and(ts.gte.' + from + ',ts.lt.' + toNext + '),' +
+                 'and(ts.gte.' + fromSlash + ',ts.lt.' + toNextSlash + '))';
     var res = await fetch(
       SUPABASE_URL + '/rest/v1/order_items?or=' + encodeURIComponent(orCond) +
-      '&select=ts,order_code,label,price,qty,subtotal,status&order=id.asc&limit=' + PAGE + '&offset=' + offset +
-      '&status=neq.無効',
+      '&select=ts,order_code,label,price,qty,subtotal,status&order=id.asc&limit=' + PAGE + '&offset=' + offset,
       { headers: headers }
     );
     if (!res.ok) throw new Error('売上明細の取得に失敗しました');
@@ -331,50 +366,93 @@ async function fetchAllItems(from, to, headers) {
     all = all.concat(rows);
     if (rows.length < PAGE) break;
     offset += PAGE;
+    if (offset > 200000) throw new Error('売上明細の件数が多すぎるため中止しました');
   }
-  return all;
+  // status が NULL の行も落とさない（無効だけ除外）
+  return all.filter(function(r) { return !isVoidRow(r); });
 }
 
 async function loadAll() {
   var range = getDateRange();
   if (!range) return;
+  var seq = ++g_loadSeq;
+  g_period = { from: range.from, to: range.to };
+  var labelEl = document.getElementById('period-label');
+  if (labelEl) labelEl.textContent = '対象期間：' + range.label + '（取得中...）';
   setLoading(true);
   try {
-    var data = await fetchAll(range.from, range.to);
-    g_daily = data.daily;
-    g_items = data.items.filter(function(r){ return r.status !== '無効'; });
-    g_purchases = data.savings.map(classifyPurchase).filter(Boolean);
+    var data = await fetchAll(range.fetchFrom, range.to);
+    if (seq !== g_loadSeq) return; // 古い取得結果で上書きしない
+    g_daily = (data.daily || []).map(function(r) {
+      return Object.assign({}, r, { date: normDateStr(r.date) });
+    });
+    g_items = data.items || [];
+    g_purchases = (data.savings || []).map(classifyPurchase).filter(Boolean);
+    if (labelEl) labelEl.textContent = '対象期間：' + range.label;
+    renderUnclosed();
     renderKPI();
     renderTrend();
     renderPurchasePane();
     renderRanking();
     renderPrice();
     renderHourly();
-    loadMonthlySummary();
+    loadMonthlySummary(seq);
   } catch(e) {
+    if (seq !== g_loadSeq) return;
     console.error(e);
     alert('データの取得に失敗しました。表示されている数値は古い可能性があります: ' + (e.message || e));
+    if (labelEl) labelEl.textContent = '対象期間：' + range.label + '（取得失敗・古い数値の可能性）';
+  } finally {
+    if (seq === g_loadSeq) setLoading(false);
   }
-  setLoading(false);
+}
+function renderUnclosed() {
+  var el = document.getElementById('analytics-unclosed');
+  if (!el) return;
+  var closed = {};
+  g_daily.forEach(function(r) { if (!isCarryRow(r)) closed[r.date] = true; });
+  var detailDates = {};
+  g_items.forEach(function(r) {
+    var d = normDateStr(r.ts);
+    if (d && inPeriod(d)) detailDates[d] = true;
+  });
+  var unclosed = Object.keys(detailDates).filter(function(d) { return !closed[d]; }).sort();
+  if (!unclosed.length) { el.classList.add('hidden'); el.textContent = ''; return; }
+  el.classList.remove('hidden');
+  el.textContent = '⚠ 対象期間に未締めの日があります（' + unclosed.length + '日）: ' +
+    unclosed.slice(-10).join('、') + '。売上KPIは締め済み日計のみのため、明細の件数と合いません';
 }
 
-function setLoading(v) { g_loading = v; }
+function setLoading(v) {
+  g_loading = v;
+  ['period-type', 'month-selector'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.disabled = v;
+  });
+}
 
 // ── KPI ────────────────────────────────────────────
 function renderKPI() {
-  var totalSales = g_daily.reduce(function(s, r){ return s + (Number(r.sales_total)||0); }, 0);
-  // 有効な注文のみ（マイナス行・割引行を除く）
+  var daily = g_daily.filter(function(r) { return inPeriod(r.date) && !isCarryRow(r); });
+  var items = g_items.filter(function(r) { return inPeriod(r.ts); });
+  var purchases = g_purchases.filter(function(p) { return inPeriod(p.date); });
+  var totalSales = daily.reduce(function(s, r){ return s + (Number(r.sales_total)||0); }, 0);
   var orderCodes = {};
-  g_items.forEach(function(r){ if(r.order_code) orderCodes[r.order_code] = true; });
+  var totalQty = 0;
+  items.forEach(function(r) {
+    if (isDiscountItem(r)) return;
+    if (r.order_code) orderCodes[r.order_code] = true;
+    if (!isFreeItem(r)) totalQty += Number(r.qty) || 0;
+  });
   var orderCount = Object.keys(orderCodes).length;
-  var totalQty   = g_items.reduce(function(s, r){ return s + (Number(r.qty)||0); }, 0);
   var avgSales   = orderCount > 0 ? Math.round(totalSales / orderCount) : 0;
-
-  var bizDays    = g_daily.filter(function(r){ return (Number(r.sales_total)||0) > 0; }).length;
+  var bizDaySet = {};
+  daily.forEach(function(r) { bizDaySet[r.date] = true; });
+  var bizDays    = Object.keys(bizDaySet).length;
   var dailyAvg   = bizDays > 0 ? Math.round(totalSales / bizDays) : 0;
 
   var dagashiCost = 0, dagashiCnt = 0, materialCost = 0, materialCnt = 0;
-  g_purchases.forEach(function(p) {
+  purchases.forEach(function(p) {
     if (p.category === 'dagashi') { dagashiCost += p.amount; dagashiCnt++; }
     else { materialCost += p.amount; materialCnt++; }
   });
@@ -392,7 +470,7 @@ function renderKPI() {
   document.getElementById('kpi-cost-rate').textContent     = costRate !== null ? ('仕入率 ' + costRate + '%') : '仕入率 —';
 
   document.getElementById('kpi-daily-avg').textContent     = '¥' + dailyAvg.toLocaleString();
-  document.getElementById('kpi-biz-days').textContent      = bizDays > 0 ? ('営業日 ' + bizDays + '日') : '営業日 0日';
+  document.getElementById('kpi-biz-days').textContent      = '締め済み ' + bizDays + '日';
   document.getElementById('kpi-dagashi-cost').textContent  = '¥' + dagashiCost.toLocaleString();
   document.getElementById('kpi-dagashi-cnt').textContent   = dagashiCnt + '件';
   document.getElementById('kpi-material-cost').textContent = '¥' + materialCost.toLocaleString();
@@ -422,6 +500,7 @@ function renderTrend() {
   var keySet = {};
 
   g_daily.forEach(function(r) {
+    if (isCarryRow(r)) return;
     var key = getGroupKey(r.date, unit);
     if (!key) return;
     keySet[key] = true;
@@ -436,6 +515,22 @@ function renderTrend() {
   });
 
   var labels = Object.keys(keySet).sort();
+  // 売上0の期間も欠かさず並べる（間隔が圧縮されないように）
+  if (labels.length > 1 && labels.length <= 400) {
+    var filled = [], cur = labels[0], last = labels[labels.length - 1], guard = 0;
+    while (cur <= last && guard++ < 500) {
+      filled.push(cur);
+      var parts = cur.split('-').map(Number);
+      var d = new Date(Date.UTC(parts[0], (parts[1] || 1) - 1, parts[2] || 1));
+      if (unit === 'month') d.setUTCMonth(d.getUTCMonth() + 1);
+      else if (unit === 'week') d.setUTCDate(d.getUTCDate() + 7);
+      else d.setUTCDate(d.getUTCDate() + 1);
+      cur = unit === 'month'
+        ? d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0')
+        : d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+    }
+    if (filled.length && filled[filled.length - 1] === last) labels = filled;
+  }
   var salesValues = labels.map(function(k){ return groupedSales[k] || 0; });
   var purchValues = labels.map(function(k){ return groupedPurch[k] || 0; });
 
@@ -480,7 +575,7 @@ function renderPurchasePane() {
   var filterEl = document.getElementById('purchase-cat-filter');
   var filter = filterEl ? filterEl.value : 'all';
   var list = g_purchases.filter(function(p) {
-    return filter === 'all' || p.category === filter;
+    return inPeriod(p.date) && (filter === 'all' || p.category === filter);
   });
 
   // 取引先別集計
@@ -503,6 +598,7 @@ function renderPurchasePane() {
           '<div class="text-[11px] text-slate-400">' + pt.count + '件</div>' +
           '</div>';
       }).join('');
+        + (partners.length > 8 ? '<div class="text-xs text-slate-400 px-1 py-2">ほか ' + (partners.length - 8) + ' 取引先は明細表で確認してください</div>' : '');
     }
   }
 
@@ -536,15 +632,18 @@ function renderPurchasePane() {
 }
 
 function getGroupKey(dateStr, unit) {
-  if (!dateStr) return '';
-  var d = new Date(dateStr);
-  if (unit === 'month') return dateStr.substring(0, 7);
+  var dstr = normDateStr(dateStr);
+  if (!dstr) return '';
+  if (unit === 'month') return dstr.substring(0, 7);
   if (unit === 'week') {
-    var mon = new Date(d);
-    mon.setDate(d.getDate() - d.getDay() + 1);
-    return mon.toISOString().split('T')[0];
+    var p = dstr.split('-').map(Number);
+    var d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    var offset = (d.getUTCDay() + 6) % 7; // 月曜始まり（日曜は前週）
+    d.setUTCDate(d.getUTCDate() - offset);
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') +
+      '-' + String(d.getUTCDate()).padStart(2, '0');
   }
-  return dateStr;
+  return dstr;
 }
 
 function formatLabel(key, unit) {
@@ -558,25 +657,30 @@ function renderRanking() {
   var type = document.getElementById('ranking-type').value;
   var map = {};
   g_items.forEach(function(r) {
-    if (!r.label || r.price < 0) return;
+    if (!inPeriod(r.ts) || !r.label) return;
+    if (isDiscountItem(r) || isFreeItem(r) || (Number(r.price) || 0) <= 0) return;
     if (!map[r.label]) map[r.label] = { qty: 0, sales: 0 };
     map[r.label].qty   += Number(r.qty) || 0;
     map[r.label].sales += Number(r.subtotal) || 0;
   });
   var arr = Object.keys(map).map(function(k){ return { label: k, qty: map[k].qty, sales: map[k].sales }; });
-  arr.sort(function(a, b){ return b[type] - a[type]; });
+  arr.sort(function(a, b){ return (b[type] - a[type]) || (a.label < b.label ? -1 : 1); });
   var top = arr.slice(0, 20);
-  var maxVal = top.length > 0 ? top[0][type] : 1;
+  var maxVal = top.length > 0 ? top[0][type] : 0;
 
   var colors = ['#3b82f6','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#f97316','#84cc16','#ec4899','#14b8a6'];
   var list = document.getElementById('ranking-list');
+  if (!top.length) {
+    list.innerHTML = '<div class="text-center text-slate-400 py-8">対象期間の販売データはありません</div>';
+    return;
+  }
   list.innerHTML = top.map(function(r, i) {
     var val = type === 'qty' ? r.qty + '個' : '¥' + r.sales.toLocaleString();
-    var pct = Math.round(r[type] / maxVal * 100);
+    var pct = maxVal > 0 ? Math.max(0, Math.min(100, Math.round(r[type] / maxVal * 100))) : 0;
     return '<div class="flex items-center gap-3 py-1">'
       + '<div class="text-sm font-black text-slate-400 w-6 text-right">' + (i+1) + '</div>'
       + '<div class="flex-1 min-w-0">'
-      +   '<div class="text-sm font-bold text-slate-700 truncate">' + r.label + '</div>'
+      +   '<div class="text-sm font-bold text-slate-700 truncate">' + escHtml(r.label) + '</div>'
       +   '<div class="rank-bar"><div class="rank-bar-fill" style="width:' + pct + '%;background:' + (colors[i] || '#94a3b8') + '"></div></div>'
       + '</div>'
       + '<div class="text-sm font-black text-right w-24 shrink-0" style="color:' + (colors[i] || '#94a3b8') + '">' + val + '</div>'
@@ -589,8 +693,10 @@ var chartPrice = null;
 function renderPrice() {
   var map = {};
   g_items.forEach(function(r) {
-    if (r.price < 0) return;
-    var key = r.price + '円';
+    if (!inPeriod(r.ts) || isDiscountItem(r) || isFreeItem(r)) return;
+    var price = Number(r.price);
+    if (!isFinite(price) || price <= 0) return;
+    var key = price + '円';
     if (!map[key]) map[key] = { qty: 0, sales: 0 };
     map[key].qty   += Number(r.qty) || 0;
     map[key].sales += Number(r.subtotal) || 0;
@@ -633,7 +739,7 @@ function renderPrice() {
     + arr.map(function(r, i){
       var pct = totalSales > 0 ? (r.sales / totalSales * 100).toFixed(1) : 0;
       return '<tr class="border-b border-slate-50">'
-        + '<td class="py-1 font-bold" style="color:' + colors[i % colors.length] + '">' + r.label + '</td>'
+        + '<td class="py-1 font-bold" style="color:' + colors[i % colors.length] + '">' + escHtml(r.label) + '</td>'
         + '<td class="py-1 text-right text-slate-600">' + r.qty + '個</td>'
         + '<td class="py-1 text-right font-bold text-slate-700">¥' + r.sales.toLocaleString() + '</td>'
         + '<td class="py-1 text-right text-slate-500">' + pct + '%</td>'
@@ -648,21 +754,23 @@ function renderHourly() {
   var hours = {};
   for (var i = 0; i < 24; i++) hours[i] = 0;
   g_items.forEach(function(r) {
-    if (!r.ts) return;
-    var h;
-    var m = String(r.ts).match(/[T\s](\d{2}):/);
-    if (m) {
-      h = parseInt(m[1], 10);
-    } else {
-      h = new Date(r.ts).getHours();
+    if (!r.ts || !inPeriod(r.ts) || isDiscountItem(r) || isFreeItem(r)) return;
+    var h = null;
+    var str = String(r.ts);
+    if (/Z$|[+-]\d{2}:?\d{2}$/.test(str) && str.indexOf('T') >= 0) {
+      var dt = new Date(str);
+      if (!isNaN(dt.getTime())) h = new Date(dt.getTime() + 9 * 60 * 60 * 1000).getUTCHours();
     }
-    if (!isNaN(h) && h >= 0 && h < 24) {
-      hours[h] = (hours[h] || 0) + (Number(r.qty) || 0);
+    if (h === null) {
+      var m = str.match(/[T\s](\d{1,2}):/);
+      if (m) h = parseInt(m[1], 10);
     }
+    if (h !== null && h >= 0 && h < 24) hours[h] += Number(r.qty) || 0;
   });
 
   var labels = Object.keys(hours).sort(function(a,b){ return a-b; }).map(function(h){ return h + '時'; });
   var values = Object.keys(hours).sort(function(a,b){ return a-b; }).map(function(h){ return hours[h]; });
+  var maxVal = Math.max.apply(null, values);
 
   var ctx = document.getElementById('chart-hourly').getContext('2d');
   if (chartHourly) chartHourly.destroy();
@@ -673,7 +781,7 @@ function renderHourly() {
       datasets: [{
         label: '販売個数',
         data: values,
-        backgroundColor: values.map(function(v){ return v === Math.max.apply(null, values) ? 'rgba(239,68,68,0.8)' : 'rgba(99,102,241,0.6)'; }),
+        backgroundColor: values.map(function(v){ return (maxVal > 0 && v === maxVal) ? 'rgba(239,68,68,0.8)' : 'rgba(99,102,241,0.6)'; }),
         borderRadius: 4
       }]
     },
@@ -687,40 +795,53 @@ function renderHourly() {
 
 // ── 月別売上・仕入・収支 ─────────────────────────────
 var chartMonthly = null;
-async function loadMonthlySummary() {
-  var now = new Date();
-  var endD = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  var startD = new Date(now.getFullYear(), now.getMonth() - 11, 1);
+async function loadMonthlySummary(seq) {
+  // 選択月を末尾とする12ヶ月（期間指定時は終了月）
+  var anchorYm;
+  if (document.getElementById('period-type').value === 'custom') {
+    anchorYm = (document.getElementById('date-to').value || '').slice(0, 7);
+  } else {
+    anchorYm = document.getElementById('month-selector').value;
+  }
+  if (!/^\d{4}-\d{2}$/.test(anchorYm || '')) return;
+  var ay = +anchorYm.slice(0, 4), am = +anchorYm.slice(5, 7);
   var fmtD = function(dt) {
-    return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+    return dt.getUTCFullYear() + '-' + String(dt.getUTCMonth() + 1).padStart(2, '0') +
+      '-' + String(dt.getUTCDate()).padStart(2, '0');
   };
+  var startD = new Date(Date.UTC(ay, am - 12, 1));
+  var endD = new Date(Date.UTC(ay, am, 0));
   try {
     var headers = await HitotsugiAuth.sessionHeaders();
-    var [rows, savRows] = await Promise.all([
+    var results = await Promise.all([
       fetchJsonRows(
-        SUPABASE_URL + '/rest/v1/daily_summary?date=gte.' + fmtD(startD) + '&date=lte.' + fmtD(endD) + '&select=date,sales_total&order=date.asc,id.asc',
+        SUPABASE_URL + '/rest/v1/daily_summary?' + dateOrCond('date', fmtD(startD), fmtD(endD)) +
+        '&select=date,sales_total,memo&order=date.asc,id.asc',
         headers, '日計表（月別集計）'
       ),
       fetchJsonRows(
-        SUPABASE_URL + '/rest/v1/savings?date=gte.' + fmtD(startD) + '&date=lte.' + fmtD(endD) + '&select=id,date,partner,content,withdrawal&order=date.asc,id.asc',
+        SUPABASE_URL + '/rest/v1/savings?' + dateOrCond('date', fmtD(startD), fmtD(endD)) +
+        '&select=id,date,partner,content,withdrawal&order=date.asc,id.asc',
         headers, '積立金（月別集計）'
       )
     ]);
-
-    var map = {};
-    var months = [];
+    if (seq !== undefined && seq !== g_loadSeq) return;
+    var rows = results[0], savRows = results[1];
+    var map = {}, months = [];
     for (var i = -11; i <= 0; i++) {
-      var d = new Date(now.getFullYear(), now.getMonth() + i, 1);
-      var ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      var d = new Date(Date.UTC(ay, am - 1 + i, 1));
+      var ym = d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
       months.push(ym);
-      map[ym] = { ym: ym, label: d.getFullYear() + '年' + (d.getMonth() + 1) + '月', sales: 0, dagashiCost: 0, materialCost: 0, purchase: 0, profit: 0, bizDays: 0 };
+      map[ym] = { ym: ym, label: d.getUTCFullYear() + '年' + (d.getUTCMonth() + 1) + '月',
+        sales: 0, dagashiCost: 0, materialCost: 0, purchase: 0, profit: 0, bizDays: 0, _days: {} };
     }
     rows.forEach(function(r) {
-      var ym = String(r.date || '').substring(0, 7);
+      if (isCarryRow(r)) return; // 前年繰越は売上にしない
+      var date = normDateStr(r.date);
+      var ym = date.substring(0, 7);
       if (!map[ym]) return;
-      var s = Number(r.sales_total) || 0;
-      map[ym].sales += s;
-      if (s > 0) map[ym].bizDays++;
+      map[ym].sales += Number(r.sales_total) || 0;
+      map[ym]._days[date] = true;
     });
     savRows.forEach(function(r) {
       var p = classifyPurchase(r);
@@ -730,18 +851,22 @@ async function loadMonthlySummary() {
       if (p.category === 'dagashi') map[ym].dagashiCost += p.amount;
       else map[ym].materialCost += p.amount;
     });
-
+    var jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    var currentYm = jst.getUTCFullYear() + '-' + String(jst.getUTCMonth() + 1).padStart(2, '0');
     var list = months.map(function(ym) {
       var m = map[ym];
+      m.bizDays = Object.keys(m._days).length;
+      delete m._days;
+      m.isCurrentMonth = ym === currentYm;
       m.purchase = m.dagashiCost + m.materialCost;
       m.profit = m.sales - m.purchase;
       m.dailyAvg = m.bizDays > 0 ? Math.round(m.sales / m.bizDays) : 0;
       return m;
     });
-
     renderMonthlyChart(list);
     renderMonthlyTable(list);
   } catch(e) {
+    if (seq !== undefined && seq !== g_loadSeq) return;
     console.error('loadMonthlySummary error:', e);
     alert('月別集計の取得に失敗しました。表示されている数値は古い可能性があります: ' + (e.message || e));
   }
@@ -826,7 +951,7 @@ function renderMonthlyTable(list) {
     var m = list[i];
     var prev = i > 0 ? list[i - 1] : null;
     var diffHtml = '<span class="text-slate-400">—</span>';
-    if (prev && prev.sales > 0) {
+    if (prev && prev.sales > 0 && !m.isCurrentMonth) {
       var pct = Math.round(((m.sales - prev.sales) / prev.sales) * 1000) / 10;
       var cls = pct >= 0 ? 'text-emerald-600' : 'text-red-500';
       diffHtml = '<span class="' + cls + ' font-bold">' + (pct >= 0 ? '+' : '') + pct.toFixed(1) + '%</span>';

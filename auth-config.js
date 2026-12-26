@@ -16,5 +16,5 @@ window.HITOTSUGI_AUTH_CONFIG={
   {id:'dummy-staff-2',name:'職員B',role:'生活支援員'},
   {id:'dummy-staff-3',name:'職員C',role:'職業指導員'}
  ],
- loginPage:'index.html', staffIdleLimitMs:30*60*1000, registerMaxSessionMs:16*60*60*1000
+ loginPage:'index.html' /* セッション期限はauth-guard.js内の固定値 */
 };

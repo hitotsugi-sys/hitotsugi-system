@@ -254,35 +254,48 @@ async function _getGte(table, col, val) {
 }
 
 // 出欠レコードの重複解消・非空フィールド統合
+function _parseAdjMeta(notes) {
+  if (!notes || typeof notes !== 'string') return null;
+  var m = notes.match(/<!--ADJ:(.*?)-->/);
+  if (!m) return null;
+  try { return JSON.parse(m[1]); } catch (e) { return null; }
+}
 function _dedupAttendanceRows(rows) {
   if (!rows || rows.length <= 1) return rows;
-  var map = {};
-  var result = [];
+  var map = {}; var result = [];
+  var statusOrder = ['欠席', '体調不良', '通院', '調整休', '遅刻', '早退', '出席', '予定'];
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
     var key = String(r.userId) + '_' + String(r.date);
-    if (!map[key]) {
-      map[key] = Object.assign({}, r);
-      result.push(map[key]);
-    } else {
-      var merged = map[key];
-      var keys = Object.keys(r);
-      for (var k = 0; k < keys.length; k++) {
-        var keyName = keys[k];
+    if (!map[key]) { map[key] = Object.assign({}, r); result.push(map[key]); }
+    else {
+      var merged = map[key]; merged._dupConflict = true;
+      Object.keys(r).forEach(function (keyName) {
         var val = r[keyName];
-        if (val !== null && val !== undefined && val !== '' && val !== '-') {
-          if (merged[keyName] === null || merged[keyName] === undefined || merged[keyName] === '' || merged[keyName] === '-') {
-            merged[keyName] = val;
-          } else if (keyName === 'status') {
-            var statusOrder = ['出席', '遅刻', '早退', '欠席', '体調不良', '通院', '予定', '調整休'];
-            var curIdx = statusOrder.indexOf(merged.status);
-            var newIdx = statusOrder.indexOf(val);
-            if (newIdx >= 0 && (curIdx < 0 || newIdx < curIdx)) {
-              merged.status = val;
-            }
-          }
+        if (keyName === 'status' && val) {
+          var curIdx = statusOrder.indexOf(merged.status), newIdx = statusOrder.indexOf(val);
+          if (newIdx >= 0 && (curIdx < 0 || newIdx < curIdx)) merged.status = val;
+          return;
         }
-      }
+        if (keyName === 'notes') return;
+        if (val !== null && val !== undefined && val !== '' && val !== '-' &&
+            (merged[keyName] === null || merged[keyName] === undefined || merged[keyName] === '' || merged[keyName] === '-')) {
+          merged[keyName] = val;
+        }
+      });
+      var adjA = _parseAdjMeta(merged.notes) || {}, adjB = _parseAdjMeta(r.notes) || {};
+      var adj = Object.assign({}, adjB, adjA);
+      ['ah', 'b', 't', 'mr'].forEach(function (kk) {
+        if ((adj[kk] === undefined || adj[kk] === 0 || adj[kk] === '') && adjB[kk] !== undefined) adj[kk] = adjB[kk];
+        if ((adj[kk] === undefined || adj[kk] === 0 || adj[kk] === '') && adjA[kk] !== undefined) adj[kk] = adjA[kk];
+      });
+      if (adjB.aa) adj.aa = 1;
+      if (adjB.os) adj.os = 1;
+      var baseNotes = String(merged.notes || '').replace(/\s*<!--ADJ:.*?-->\s*/g, '').trim();
+      var otherNotes = String(r.notes || '').replace(/\s*<!--ADJ:.*?-->\s*/g, '').trim();
+      if (!baseNotes && otherNotes) baseNotes = otherNotes;
+      merged.notes = baseNotes + (Object.keys(adj).length ? (baseNotes ? ' ' : '') + '<!--ADJ:' + JSON.stringify(adj) + '-->' : '');
+      _padTimes(merged);
     }
   }
   return result;
@@ -339,9 +352,18 @@ function _padTimes(row) {
 // 出欠レコードの工賃調整・加算メタデータをnotes末尾にエンコード
 function _encodeAttendanceAdj(obj) {
   if (!obj) return;
+  var _oldAdj = _parseAdjMeta(obj.notes);
+  if (_oldAdj) {
+    if (obj.actualHours === undefined && _oldAdj.ah !== undefined) obj.actualHours = _oldAdj.ah;
+    if (obj.dailyBonus === undefined && _oldAdj.b !== undefined) obj.dailyBonus = _oldAdj.b;
+    if (obj.transportationAllowance === undefined && _oldAdj.t !== undefined) obj.transportationAllowance = _oldAdj.t;
+    if (obj.mealRate === undefined && _oldAdj.mr !== undefined) obj.mealRate = _oldAdj.mr;
+    if (obj.absenceAddition === undefined && _oldAdj.aa) obj.absenceAddition = true;
+    if (obj.offsiteSupport === undefined && _oldAdj.os) obj.offsiteSupport = true;
+  }
   var hasAdj = (obj.actualHours !== undefined && obj.actualHours !== null && obj.actualHours !== '') ||
     (obj.dailyBonus !== undefined && obj.dailyBonus !== null && Number(obj.dailyBonus) !== 0) ||
-    (obj.transportationAllowance !== undefined && obj.transportationAllowance !== null && Number(obj.transportationAllowance) !== 0) ||
+    (obj.transportationAllowance !== undefined && obj.transportationAllowance !== null && obj.transportationAllowance !== '') ||
     (obj.mealRate !== undefined && obj.mealRate !== null && obj.mealRate !== '') ||
     !!obj.absenceAddition ||
     !!obj.offsiteSupport;
@@ -350,7 +372,7 @@ function _encodeAttendanceAdj(obj) {
     var adjData = {};
     if (obj.actualHours !== undefined && obj.actualHours !== null && obj.actualHours !== '') adjData.ah = Number(obj.actualHours);
     if (obj.dailyBonus !== undefined && obj.dailyBonus !== null && Number(obj.dailyBonus) !== 0) adjData.b = Number(obj.dailyBonus);
-    if (obj.transportationAllowance !== undefined && obj.transportationAllowance !== null && Number(obj.transportationAllowance) !== 0) adjData.t = Number(obj.transportationAllowance);
+    if (obj.transportationAllowance !== undefined && obj.transportationAllowance !== null && obj.transportationAllowance !== '') adjData.t = Number(obj.transportationAllowance);
     if (obj.mealRate !== undefined && obj.mealRate !== null && obj.mealRate !== '') adjData.mr = obj.mealRate;
     if (obj.absenceAddition) adjData.aa = 1;
     if (obj.offsiteSupport) adjData.os = 1;
@@ -377,7 +399,7 @@ async function _add(table, obj) {
     if (!r.error) { _assertAffected(r.data); return r.data[0]; }
     if (r.error.message && r.error.message.indexOf('Could not find the') >= 0) {
       var m = r.error.message.match(/find the '([^']+)'/);
-      if (m) { console.warn('カラム除去:', table + '.' + m[1]); delete safe[m[1]]; continue; }
+      if (m) { if (safe[m[1]] !== undefined && safe[m[1]] !== null && safe[m[1]] !== '') throw new Error('保存先に列「' + m[1] + '」がないため保存できませんでした（値を黙って捨てずに停止しました）'); delete safe[m[1]]; continue; }
     }
     _throwErr(r.error);
   }
@@ -393,7 +415,7 @@ async function _update(table, obj) {
     if (!r.error) { _assertAffected(r.data); return r.data[0]; }
     if (r.error.message && r.error.message.indexOf('Could not find the') >= 0) {
       var m = r.error.message.match(/find the '([^']+)'/);
-      if (m) { console.warn('カラム除去:', table + '.' + m[1]); delete safe[m[1]]; continue; }
+      if (m) { if (safe[m[1]] !== undefined && safe[m[1]] !== null && safe[m[1]] !== '') throw new Error('保存先に列「' + m[1] + '」がないため保存できませんでした（値を黙って捨てずに停止しました）'); delete safe[m[1]]; continue; }
     }
     _throwErr(r.error);
   }
@@ -410,39 +432,50 @@ async function _del(table, id) {
 
 // Upsert（userId+dateで既存チェック＆出欠は重複排除・既存時刻情報非上書き統合）
 async function _upsertByUserDate(table, obj, idPrefix) {
+  if (!obj || !obj.userId || !/^\d{4}-\d{2}-\d{2}$/.test(String(obj.date || ''))) {
+    throw new Error('利用者と日付（YYYY-MM-DD）が正しく指定されていないため保存できませんでした');
+  }
   var r = await supabase.from(table).select('*').eq('userId', obj.userId).eq('date', obj.date);
-  if (table === '出欠') {
-    _encodeAttendanceAdj(obj);
+  if (r.error) _throwErr(r.error);
+  var existing = r.data || [];
+  if (table === '出欠' && existing.length > 0) {
+    var mergedExisting = _dedupAttendanceRows(existing.map(function (x) { return _padTimes(Object.assign({}, x)); }))[0] || {};
+    ['actualHours', 'dailyBonus', 'transportationAllowance', 'mealRate'].forEach(function (kk) {
+      if (obj[kk] === undefined && mergedExisting[kk] !== undefined) obj[kk] = mergedExisting[kk];
+    });
+    if (obj.absenceAddition === undefined && mergedExisting.absenceAddition) obj.absenceAddition = true;
+    if (obj.offsiteSupport === undefined && mergedExisting.offsiteSupport) obj.offsiteSupport = true;
   }
-  if (r.data && r.data.length > 0) {
-    var validId = null;
-    for (var vi = 0; vi < r.data.length; vi++) { if (r.data[vi].id) { validId = r.data[vi].id; break; } }
-    obj.id = validId || _genId(idPrefix);
+  if (existing.length > 0) {
+    var valid = existing.filter(function (x) { return x.id; });
     if (table === '出欠') {
-      for (var i = 0; i < r.data.length; i++) {
-        var existingRow = r.data[i];
-        var keys = Object.keys(existingRow);
-        for (var k = 0; k < keys.length; k++) {
-          var keyName = keys[k];
+      existing.forEach(function (existingRow) {
+        Object.keys(existingRow).forEach(function (keyName) {
           var exVal = existingRow[keyName];
-          if (exVal !== null && exVal !== undefined && exVal !== '' && exVal !== '-') {
-            // objにキー自体が渡されていない場合のみ既存値で補完（明示的にnullや空文字で更新する場合は保持）
-            if (obj[keyName] === undefined) {
-              obj[keyName] = exVal;
-            }
-          }
-        }
-      }
-      if (r.data.length > 1 || !validId) {
-        var _dupDel = await supabase.from(table).delete().eq('userId', obj.userId).eq('date', obj.date).select();
-        if (_dupDel.error) _throwErr(_dupDel.error);
-        _assertAffected(_dupDel.data);
-        return _add(table, obj);
-      }
+          if (exVal !== null && exVal !== undefined && exVal !== '' && exVal !== '-' && obj[keyName] === undefined) obj[keyName] = exVal;
+        });
+      });
     }
-    return _update(table, obj);
+    if (!valid.length) { obj.id = _genId(idPrefix); return _add(table, obj); }
+    obj.id = valid[0].id;
+    var updated = await _update(table, obj);
+    var failedDups = 0;
+    for (var di = 1; di < valid.length; di++) {
+      var dr = await supabase.from(table).delete().eq('id', valid[di].id).select();
+      if (dr.error || !dr.data || dr.data.length === 0) failedDups++;
+    }
+    if (failedDups > 0) throw new Error('保存はできましたが、重複記録' + failedDups + '件を整理できませんでした。画面を再読み込みして確認してください');
+    return updated;
   }
-  else { obj.id = _genId(idPrefix); return _add(table, obj); }
+  obj.id = obj.id || _genId(idPrefix);
+  try { return await _add(table, obj); }
+  catch (e) {
+    if (/duplicate|unique|already exists/i.test(String((e && e.message) || e))) {
+      var r2 = await supabase.from(table).select('*').eq('userId', obj.userId).eq('date', obj.date);
+      if (r2.data && r2.data.length && r2.data[0].id) { obj.id = r2.data[0].id; return _update(table, obj); }
+    }
+    throw e;
+  }
 }
 
 // 日付+ユーザー指定削除
@@ -454,6 +487,51 @@ async function _delByUserDate(table, userId, date) {
 }
 
 // ═══ 設定（key-value形式）═══
+var _settingsSnapshot = {};
+function _tryParseJson(v) { if (typeof v !== 'string') return undefined; try { return JSON.parse(v); } catch (e) { return undefined; } }
+function _deepEq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+function _mergeSettingValue(baseRaw, currentRaw, nextRaw) {
+  if (currentRaw === undefined || currentRaw === baseRaw || currentRaw === nextRaw) return nextRaw;
+  var base = _tryParseJson(baseRaw), cur = _tryParseJson(currentRaw), nxt = _tryParseJson(nextRaw);
+  var conflict = function () { throw new Error('他の画面で同じ設定が更新されています。画面を再読み込みしてから、もう一度保存してください'); };
+  if (base === undefined || cur === undefined || nxt === undefined) conflict();
+  var isObj = function (x) { return x && typeof x === 'object' && !Array.isArray(x); };
+  if (isObj(base) && isObj(cur) && isObj(nxt)) {
+    var out = Object.assign({}, cur); var keys = {};
+    Object.keys(base).forEach(function (k) { keys[k] = 1; });
+    Object.keys(nxt).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var inBase = k in base, inNext = k in nxt, inCur = k in cur;
+      if (inNext && (!inBase || !_deepEq(base[k], nxt[k]))) {
+        if (inCur && inBase && !_deepEq(base[k], cur[k]) && !_deepEq(cur[k], nxt[k])) conflict();
+        out[k] = nxt[k];
+      } else if (!inNext && inBase) {
+        if (inCur && !_deepEq(base[k], cur[k])) conflict();
+        delete out[k];
+      }
+    });
+    return JSON.stringify(out);
+  }
+  var isIdArr = function (x) { return Array.isArray(x) && x.every(function (it) { return it && typeof it === 'object' && it.id !== undefined; }); };
+  if (isIdArr(base) && isIdArr(cur) && isIdArr(nxt)) {
+    var byId = function (arr) { var m = {}; arr.forEach(function (it) { m[String(it.id)] = it; }); return m; };
+    var bM = byId(base), cM = byId(cur), nM = byId(nxt); var outArr = [];
+    cur.forEach(function (it) {
+      var id = String(it.id);
+      if (id in nM) {
+        if (id in bM && !_deepEq(bM[id], nM[id])) {
+          if (!_deepEq(bM[id], it) && !_deepEq(it, nM[id])) conflict();
+          outArr.push(nM[id]);
+        } else outArr.push(it);
+      } else if (id in bM) {
+        if (!_deepEq(bM[id], it)) conflict();
+      } else outArr.push(it);
+    });
+    nxt.forEach(function (it) { if (!(String(it.id) in cM)) outArr.push(it); });
+    return JSON.stringify(outArr);
+  }
+  conflict();
+}
 async function _getSettings() {
   var rows = await _pageAll(function () {
     return supabase.from('設定').select('key,value')
@@ -463,27 +541,34 @@ async function _getSettings() {
       .not('key', 'like', 'haccp_%');
   }, [[{ col: 'key' }]]);
   var obj = {}; for (var i = 0; i < rows.length; i++)obj[rows[i].key] = rows[i].value;
+  _settingsSnapshot = Object.assign({}, obj);
   return obj;
 }
 async function _updateSetting(key, value) {
-  var r = await supabase.from('設定').select('key').eq('key', key).limit(1);
-  if (r.error) _throwErr(r.error);
-  if (r.data && r.data.length > 0) {
-    var ur = await supabase.from('設定').update({ value: value }).eq('key', key).select();
+  var cur = await supabase.from('設定').select('key,value').eq('key', key).limit(1);
+  if (cur.error) _throwErr(cur.error);
+  var currentRaw = (cur.data && cur.data.length > 0) ? cur.data[0].value : undefined;
+  var finalValue = _mergeSettingValue(_settingsSnapshot[key], currentRaw, value);
+  if (currentRaw !== undefined) {
+    var ur = await supabase.from('設定').update({ value: finalValue }).eq('key', key).eq('value', currentRaw).select();
     if (ur.error) _throwErr(ur.error);
-    _assertAffected(ur.data);
+    if (!ur.data || ur.data.length === 0) throw new Error('他の画面で同じ設定が更新されています。画面を再読み込みしてから、もう一度保存してください');
   } else {
-    var obj = { key: key, value: value };
+    var obj = { key: key, value: finalValue }; var inserted = false;
     for (var retry = 0; retry < 5; retry++) {
       var r2 = await supabase.from('設定').insert([obj]).select();
-      if (!r2.error) { _assertAffected(r2.data); break; }
+      if (!r2.error) { _assertAffected(r2.data); inserted = true; break; }
       if (r2.error.message && r2.error.message.indexOf('Could not find the') >= 0) {
-        var m = r2.error.message.match(/find the '([^']+)'/); if (m) { delete obj[m[1]]; continue; }
+        var m = r2.error.message.match(/find the '([^']+)'/);
+        if (m) { if (obj[m[1]] !== undefined && obj[m[1]] !== null && obj[m[1]] !== '') throw new Error('保存先に列「' + m[1] + '」がないため保存できませんでした'); delete obj[m[1]]; continue; }
       }
+      if (/duplicate|unique/i.test(String(r2.error.message || ''))) throw new Error('他の画面で同じ設定が作成されています。画面を再読み込みしてから、もう一度保存してください');
       _throwErr(r2.error);
     }
+    if (!inserted) throw new Error('設定を保存できませんでした');
   }
-  return { success: true };
+  _settingsSnapshot[key] = finalValue;
+  return { success: true, value: finalValue };
 }
 
 // ═══ gas() 互換関数 ═══
@@ -613,8 +698,15 @@ async function gas(fn) {
     case 'updateAttendance': return _update('出欠', a1);
     case 'upsertAttendance': return _upsertByUserDate('出欠', a1, 'a');
     case 'deleteAttendance': return _delByUserDate('出欠', a1.userId, a1.date);
-    case 'bulkAddAttendance':
-      var results = []; for (var i = 0; i < a1.length; i++)results.push(await _upsertByUserDate('出欠', a1[i], 'a')); return results;
+    case 'bulkAddAttendance': {
+      var results = []; var bulkErrs = 0;
+      for (var i = 0; i < a1.length; i++) {
+        try { results.push(await _upsertByUserDate('出欠', a1[i], 'a')); }
+        catch (e) { bulkErrs++; }
+      }
+      if (bulkErrs > 0) throw new Error(a1.length + '件中' + results.length + '件は保存できましたが、' + bulkErrs + '件は保存できませんでした。再読み込みして確認してください');
+      return results;
+    }
 
     // ── 日報 ──
     case 'getDaily': return a1 ? _getLike('日報', 'date', a1) : _getAll('日報');
@@ -707,17 +799,29 @@ async function gas(fn) {
 
     // ── 会議録 ──
     case 'getMeetings': return _getFiltered('会議録', 'userId', a1);
-    case 'upsertMeeting':
-      if (a1.id) { var ex3 = await supabase.from('会議録').select('id').eq('id', a1.id).limit(1); if (ex3.data && ex3.data.length > 0) return _update('会議録', a1); }
-      a1.id = _genId('mt'); a1.createdAt = new Date().toISOString(); return _add('会議録', a1);
+    case 'upsertMeeting': {
+      if (!a1.id) a1.id = _genId('mt');
+      var ex3 = await supabase.from('会議録').select('id').eq('id', a1.id).limit(1);
+      if (ex3.error) _throwErr(ex3.error);
+      if (ex3.data && ex3.data.length > 0) return _update('会議録', a1);
+      a1.createdAt = a1.createdAt || new Date().toISOString();
+      try { return await _add('会議録', a1); }
+      catch (e) { if (/duplicate|unique/i.test(String((e && e.message) || e))) return _update('会議録', a1); throw e; }
+    }
     case 'deleteMeeting': return _del('会議録', a1);
 
     // ── 代理受領 ──
     case 'getProxyReceipts': return a1 ? _getFiltered('代理受領', 'serviceYearMonth', a1) : _getAll('代理受領');
-    case 'saveProxyReceipt':
+    case 'saveProxyReceipt': {
+      if (!a1 || !a1.userId || !/^\d{4}-\d{2}$/.test(String(a1.serviceYearMonth || ''))) throw new Error('対象者とサービス提供年月が正しく指定されていません');
+      ['totalCost', 'copayAmount', 'proxyAmount'].forEach(function (kk) {
+        if (a1[kk] !== undefined && a1[kk] !== '' && (isNaN(Number(a1[kk])) || Number(a1[kk]) < 0)) throw new Error('金額に負の値や数値でない値が入っています');
+      });
       var prAll = await supabase.from('代理受領').select('id,createdAt').eq('userId', a1.userId).eq('serviceYearMonth', a1.serviceYearMonth).limit(1);
+      if (prAll.error) _throwErr(prAll.error);
       if (prAll.data && prAll.data.length > 0) { a1.id = prAll.data[0].id; a1.createdAt = prAll.data[0].createdAt; return _update('代理受領', a1); }
       a1.id = _genId('pr'); a1.createdAt = new Date().toISOString(); return _add('代理受領', a1);
+    }
 
     // ── 送迎ルート ──
     case 'getRoutesByDate': return _getFiltered('送迎ルート', 'date', a1);
@@ -1128,7 +1232,7 @@ async function _calcSmartRoutes(userIds, pattern, date) {
 // ═══ 帳票計算ヘルパー ═══
 function _calcNetH(rec, user) {
   if (rec.actualHours !== undefined && rec.actualHours !== null && rec.actualHours !== '') {
-    return Math.max(0, Number(rec.actualHours));
+    var _ah = Number(rec.actualHours); return isFinite(_ah) ? Math.min(24, Math.max(0, _ah)) : 0;
   }
   function toMin(t) { var p = String(t).split(':').map(Number); return p[0] * 60 + (p[1] || 0); }
   var effUser = user;
@@ -1170,8 +1274,6 @@ function _findWt(wts, amId, pmId) {
       if (!isPmNone && String(wts[w].id) === String(pmId)) wtPm = wts[w];
     }
   }
-  if (!isAmNone && !wtAm && wts && wts.length > 0) wtAm = wts[0];
-  if (!isPmNone && !wtPm && wts && wts.length > 0) wtPm = wts[0];
   return { am: wtAm, pm: wtPm, isAmNone: isAmNone, isPmNone: isPmNone };
 }
 function _calcRecWage(rec, wts, user) {
@@ -1194,9 +1296,7 @@ function _calcRecWage(rec, wts, user) {
     var rt = wt.pm ? Number(wt.pm.rate) || 0 : 0;
     return { netH: netH, wage: netH * rt };
   }
-  if (!wt.am && !wt.pm && wts && wts.length > 0) { wt.am = wts[0]; wt.pm = wts[0]; }
-  else if (!wt.am && wt.pm) wt.am = wt.pm;
-  else if (wt.am && !wt.pm) wt.pm = wt.am;
+  // 不明な作業種別は他方・先頭の単価で代用しない（0円）
 
   if (!wt.am || !wt.pm || String(wt.am.id) === String(wt.pm.id)) {
     var targetWt = wt.am || wt.pm;
@@ -1205,39 +1305,107 @@ function _calcRecWage(rec, wts, user) {
   var half = netH / 2; return { netH: netH, wage: half * (Number(wt.am.rate) || 0) + half * (Number(wt.pm.rate) || 0) };
 }
 function _getBentoCount(rec) {
-  if (!rec || !rec.bento) return 0;
+  if (!rec || rec.bento === undefined || rec.bento === null || rec.bento === '') return 0;
   var s = String(rec.bento).trim();
-  if (s === '3食' || s === '3' || s === '3個') return 3;
-  if (s === '2食' || s === '2' || s === '2個') return 2;
-  if (s === '1食' || s === '1' || s === '1個' || s === 'あり' || s === 'true' || s === '要' || s === '体験食(無料)' || s === 'あり(無料)' || s === '無料' || s === '体験食') return 1;
+  var m = s.match(/^(\d+)\s*(食|個)?$/);
+  if (m) return Math.min(10, Math.max(0, parseInt(m[1], 10) || 0));
+  if (['あり', 'true', '要', '体験食(無料)', 'あり(無料)', '無料', '体験食'].indexOf(s) >= 0) return 1;
+  if (s.indexOf('無料') >= 0 || s.indexOf('体験') >= 0) return 1;
   return 0;
+}
+function _bentoValueForRec(rec, user) {
+  if (rec && rec.bento !== undefined && rec.bento !== null && String(rec.bento) !== '') return rec.bento;
+  var effU = (user && rec && rec.date && typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, rec.date)) : user;
+  return effU ? effU.bento : '';
+}
+function _transportForRec(rec, user) {
+  if (rec && rec.transportationAllowance !== undefined && rec.transportationAllowance !== null && rec.transportationAllowance !== '') {
+    var v = Number(rec.transportationAllowance); return isFinite(v) ? v : 0;
+  }
+  var effU = (user && rec && rec.date && typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, rec.date)) : user;
+  var v2 = Number(effU && effU.transportationAllowance); return isFinite(v2) ? v2 : 0;
+}
+function _copayDeduction(user, days) {
+  var limit = parseInt(String((user && user.copayAmount) || '0').replace(/[,円]/g, ''), 10) || 0;
+  return { limit: limit, ded: (limit > 0 && days > 0) ? Math.min(limit, Math.floor(days * 604 * 10.54 * 0.1)) : 0 };
+}
+function _allowanceBonus(user, recs, ym, kk, activeAls, overrideMap) {
+  var bonus = 0; var details = [];
+  var dailyBonus = recs.reduce(function (sum, r) { var v = Number(r.dailyBonus); return sum + (isFinite(v) ? v : 0); }, 0);
+  if (activeAls.length > 0) {
+    activeAls.forEach(function (a) {
+      var overrideVal = overrideMap ? overrideMap[ym + '_' + user.id + '_' + a.name] : undefined;
+      var match = false;
+      if (overrideVal === true) match = true;
+      else if (overrideVal === false) match = false;
+      else if (a.condition === 'kaikin') match = kk.kaikin;
+      else if (a.condition === 'seikin') match = !kk.kaikin && kk.ng <= 2 && kk.ok > 0;
+      else if (a.condition === 'all') match = recs.length > 0;
+      else if (a.condition === 'birthday') { if (user.birthdate) match = String(user.birthdate).substring(5, 7) === ym.split('-')[1]; }
+      else if (a.condition === 'days_over') match = recs.length >= (parseInt(a.conditionValue, 10) || 0);
+      else if (a.condition === 'no_pickup') {
+        var up = user.pickup;
+        if (recs.length > 0 && typeof getUserScheduleForDate === 'function') up = getUserScheduleForDate(user, recs[0].date).pickup;
+        match = recs.length > 0 && !_isPickupUser(up);
+      }
+      if (match) { var amt = Number(a.amount) || 0; bonus += amt; details.push({ name: a.name, amount: amt }); }
+    });
+  } else if (kk.kaikin) { bonus = 3000; details.push({ name: '皆勤手当', amount: 3000 }); }
+  if (dailyBonus !== 0) { bonus += dailyBonus; details.push({ name: '特別手当', amount: dailyBonus }); }
+  return { bonus: bonus, details: details, dailyBonus: dailyBonus };
 }
 function _isBento(rec) { return _getBentoCount(rec) > 0; }
 function _isAttend(rec) { return ['出席', '遅刻', '早退'].indexOf(rec.status) >= 0; }
-function _checkKaikin(user, allAtt, ym) {
+function _checkKaikin(user, allAtt, ym, closedDays) {
   var recs = allAtt.filter(function (a) { return String(a.userId) === String(user.id); });
   var p = ym.split('-'); var y = Number(p[0]), m = Number(p[1]);
   var dim = new Date(y, m, 0).getDate();
-  var ok = 0, ng = 0, hasExpected = false;
+  var todayStr = (typeof today === 'function') ? today() : new Date().toISOString().slice(0, 10);
+  closedDays = closedDays || [];
+  var ok = 0, ng = 0, pending = 0, expected = 0;
   var hasAdjOff = recs.some(function (r) { return String(r.date || '').indexOf(ym) === 0 && r.status === '調整休'; });
   for (var d = 1; d <= dim; d++) {
     var ds = ym + '-' + String(d).padStart(2, '0');
+    if (user.enrollDate && user.enrollDate > ds) continue;
+    if (user.endDate && user.endDate < ds) continue;
+    if (closedDays.indexOf(ds) >= 0) continue;
     var eff = user;
-    if (user && typeof getUserScheduleForDate === 'function') {
-      eff = Object.assign({}, user, getUserScheduleForDate(user, ds));
-    }
-    var sd = (eff.scheduleDays || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    if (typeof getUserScheduleForDate === 'function') eff = Object.assign({}, user, getUserScheduleForDate(user, ds));
+    var sd = (eff.scheduleDays || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
     if (sd.length === 0) continue;
-    var dt = new Date(y, m - 1, d); var dow = ['日', '月', '火', '水', '木', '金', '土'][dt.getDay()];
+    var dow = ['日', '月', '火', '水', '木', '金', '土'][new Date(y, m - 1, d).getDay()];
     if (sd.indexOf(dow) < 0) continue;
-    hasExpected = true;
     var rec = recs.find(function (r) { return String(r.date) === ds; });
     if (rec && rec.status === '調整休') { hasAdjOff = true; continue; }
-    if (rec && ['欠席', '体調不良', '通院'].indexOf(rec.status) >= 0) { ng++; continue; }
-    if (rec && _isAttend(rec)) { ok++; } else { ng++; }
+    expected++;
+    if (ds > todayStr) continue;
+    if (!rec || rec.status === '予定') { pending++; continue; }
+    if (rec.status === '出席') ok++;
+    else if (['遅刻', '早退'].indexOf(rec.status) >= 0) { ok++; ng++; }
+    else ng++;
   }
-  if (!hasExpected) return { kaikin: false, ok: 0, ng: 0 };
-  return { kaikin: !hasAdjOff && ng === 0 && ok > 0, ok: ok, ng: ng };
+  return { kaikin: !hasAdjOff && ng === 0 && ok > 0 && pending === 0, ok: ok, ng: ng, pending: pending, expected: expected };
+}
+function _closedDaysFromSettings(settings, ym) {
+  try {
+    var raw = settings['closedDays_' + ym];
+    if (raw === undefined || raw === null || raw === '') return null;
+    var parsed = (typeof raw === 'string') ? JSON.parse(raw) : raw;
+    return Array.isArray(parsed) ? parsed : null;
+  } catch (e) { return null; }
+}
+function _openDaysInMonth(settings, ym) {
+  var p = ym.split('-'); var y = Number(p[0]), m = Number(p[1]);
+  var dim = new Date(y, m, 0).getDate();
+  var closed = _closedDaysFromSettings(settings, ym);
+  if (closed) {
+    var uniq = {};
+    closed.forEach(function (ds) { if (String(ds).indexOf(ym) === 0) uniq[ds] = 1; });
+    return Math.max(0, dim - Object.keys(uniq).length);
+  }
+  var sundays = 0;
+  for (var d = 1; d <= dim; d++) if (new Date(y, m - 1, d).getDay() === 0) sundays++;
+  return dim - sundays;
 }
 
 async function _calcAttendanceList(ym) {
@@ -1262,11 +1430,12 @@ async function _calcAttendanceList(ym) {
       var wm = Number(ep[0]) * 60 + Number(ep[1]) - Number(sp[0]) * 60 - Number(sp[1]);
       var brk = (rec.breakMin !== undefined && rec.breakMin !== null && rec.breakMin !== '') ? Number(rec.breakMin) : ((effU && effU.breakMin !== undefined && effU.breakMin !== null && effU.breakMin !== '') ? Number(effU.breakMin) : 0);
       tServiceMin += sMin; tWM += wm; tBM += brk; tW += _calcRecWage(rec, wts, user).wage;
-      var bCount = _getBentoCount(rec);
+      var bVal = _bentoValueForRec(rec, user);
+      var bCount = _getBentoCount({ bento: bVal });
       if (bCount > 0) {
         bc += bCount;
         var pm = rec.bentoPaymentMethod || (effU && effU.bentoPaymentMethod) || '工賃払い';
-        var isFreeMeal = String(rec.bento || '').includes('無料') || String(rec.bento || '').includes('体験食');
+        var isFreeMeal = String(bVal || '').includes('無料') || String(bVal || '').includes('体験');
         if (isFreeMeal || pm === '無料' || pm === '対象外' || pm === 'なし') {
           // 無料体験食・対象外・なし：工賃控除しない
         } else if (pm === '当日') bcDaily += bCount;
@@ -1274,35 +1443,34 @@ async function _calcAttendanceList(ym) {
         else if (pm === '工賃払い') bcDeduct += bCount;
       }
     });
-    var tTrans = recs.reduce(function (s, r) {
-      var tra = (r.transportationAllowance !== undefined && r.transportationAllowance !== null && r.transportationAllowance !== '') ? Number(r.transportationAllowance) : Number(user.transportationAllowance || 0);
-      return s + tra;
-    }, 0);
-    var net = Math.max(0, tWM - tBM); var kk = _checkKaikin(user, att, ym);
-    var bonus = 0;
-    if (activeAls.length > 0) {
-      activeAls.forEach(function (a) {
-        var match = false;
-        if (a.condition === 'kaikin') { match = kk.kaikin; }
-        else if (a.condition === 'seikin') { match = !kk.kaikin && kk.ng <= 2 && kk.ok > 0; }
-        else if (a.condition === 'all') { match = recs.length > 0; }
-        else if (a.condition === 'birthday') {
-          if (user.birthdate) { var bd = String(user.birthdate).substring(5, 7); var cm = ym.split('-')[1]; match = bd === cm; }
+    var tTrans = recs.reduce(function (sum, r) { return sum + _transportForRec(r, user); }, 0);
+    var net = Math.max(0, tWM - tBM);
+    var closedDays = _closedDaysFromSettings(settings, ym) || [];
+    var kk = _checkKaikin(user, att, ym, closedDays);
+    var overrideMap = {};
+    try { overrideMap = JSON.parse(settings.userAllowanceMap || '{}'); } catch (e) { }
+    var alRes = _allowanceBonus(user, recs, ym, kk, activeAls, overrideMap);
+    var bonus = alRes.bonus;
+    var copay = _copayDeduction(user, recs.length);
+    var wageRounded = Math.round(tW);
+    var bentoDedAmt = bcDeduct * bentoPrice;
+    var totalAmt = wageRounded + bonus - bentoDedAmt - copay.ded + tTrans;
+    try {
+      var confRaw2 = settings['wageConfirmed_' + ym];
+      var confObj2 = confRaw2 ? ((typeof confRaw2 === 'string') ? JSON.parse(confRaw2) : confRaw2) : null;
+      if (confObj2 && confObj2.confirmed && Array.isArray(confObj2.users)) {
+        var cu2 = confObj2.users.find(function (x) { return String(x.userId) === String(user.id); });
+        if (cu2) {
+          bonus = Number(cu2.bonus) || 0;
+          bentoDedAmt = Number(cu2.bentoDed) || 0;
+          copay = { limit: copay.limit, ded: Number(cu2.copayDed) || 0 };
+          tTrans = Number(cu2.trans) || 0;
+          wageRounded = Math.max(0, (Number(cu2.allocatedGross) || 0) - bonus);
+          totalAmt = Math.round(Number(cu2.total) || 0);
         }
-        else if (a.condition === 'days_over') { var threshold = parseInt(a.conditionValue) || 0; match = recs.length >= threshold; }
-        else if (a.condition === 'no_pickup') {
-          var userPickup = user.pickup;
-          if (recs.length > 0 && typeof getUserScheduleForDate === 'function') {
-            userPickup = getUserScheduleForDate(user, recs[0].date).pickup;
-          }
-          match = recs.length > 0 && !_isPickupUser(userPickup);
-        }
-        if (match) { bonus += Number(a.amount) || 0; }
-      });
-    } else {
-      if (kk.kaikin) bonus = KAIKIN_BONUS;
-    }
-    result.push({ id: user.id, name: user.name, serviceType: user.serviceType || 'Ｂ型', days: recs.length, workMin: tServiceMin, breakMin: tBM, netMin: net, avgNetMin: recs.length > 0 ? Math.round(tServiceMin / recs.length) : 0, bonus: bonus, wage: Math.round(tW), transportAllowance: tTrans, bentoCount: bc, bentoDeductCount: bcDeduct, bentoDailyCount: bcDaily, bentoNextCount: bcNext, bentoDed: bcDeduct * bentoPrice, total: Math.round(tW) + bonus - bcDeduct * bentoPrice + tTrans });
+      }
+    } catch (e) { }
+    result.push({ id: user.id, name: user.name, serviceType: user.serviceType || 'Ｂ型', days: recs.length, workMin: tServiceMin, breakMin: tBM, netMin: net, avgNetMin: recs.length > 0 ? Math.round(tServiceMin / recs.length) : 0, bonus: bonus, wage: wageRounded, transportAllowance: tTrans, bentoCount: bc, bentoDeductCount: bcDeduct, bentoDailyCount: bcDaily, bentoNextCount: bcNext, bentoDed: bentoDedAmt, copayDed: copay.ded, total: totalAmt });
   });
   return { users: result, bentoPrice: bentoPrice };
 }
@@ -1347,18 +1515,16 @@ async function _calcWageDetailPerUser(ym) {
     var recs = att.filter(function (a) { return String(a.userId) === String(user.id) && _isAttend(a); });
     if (recs.length === 0) return;
     var byWt = {}, bc = 0, bcDeduct = 0, bcDaily = 0, bcNext = 0;
-    var tTrans = recs.reduce(function (s, r) {
-      var tra = (r.transportationAllowance !== undefined && r.transportationAllowance !== null && r.transportationAllowance !== '') ? Number(r.transportationAllowance) : Number(user.transportationAllowance || 0);
-      return s + tra;
-    }, 0);
+    var tTrans = recs.reduce(function (sum, r) { return sum + _transportForRec(r, user); }, 0);
     recs.forEach(function (rec) {
-      var netH = _calcNetH(rec, user); if (netH <= 0) return;
+      var netH = _calcNetH(rec, user);
       var effU = (user && rec && rec.date && typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, rec.date)) : user;
       var amK = rec.workTypeId || (effU ? effU.workTypeId : '') || '';
       var pmDef = (effU && effU.workTypeIdPm !== undefined && effU.workTypeIdPm !== null && effU.workTypeIdPm !== '') ? effU.workTypeIdPm : amK;
       var pmK = (rec.workTypeIdPm !== undefined && rec.workTypeIdPm !== null && String(rec.workTypeIdPm) !== '') ? rec.workTypeIdPm : pmDef;
       var wt = _findWt(wts, amK, pmK);
-      if (!wt.am || !wt.pm || String(wt.am.id) === String(wt.pm.id)) {
+      if (netH <= 0) { /* 時間0でも弁当・手当は数える */ }
+      else if (!wt.am || !wt.pm || String(wt.am.id) === String(wt.pm.id)) {
         var targetWt = wt.am || wt.pm;
         var nm = targetWt ? targetWt.name : '未設定'; var rt = targetWt ? Number(targetWt.rate) : 0;
         if (!byWt[nm]) byWt[nm] = { hours: 0, rate: rt, wage: 0 }; byWt[nm].hours += netH; byWt[nm].wage += netH * rt;
@@ -1369,12 +1535,13 @@ async function _calcWageDetailPerUser(ym) {
         if (!byWt[amName]) byWt[amName] = { hours: 0, rate: amRate, wage: 0 }; byWt[amName].hours += hh; byWt[amName].wage += hh * amRate;
         if (!byWt[pmName]) byWt[pmName] = { hours: 0, rate: pmRate, wage: 0 }; byWt[pmName].hours += hh; byWt[pmName].wage += hh * pmRate;
       }
-      var bCount = _getBentoCount(rec);
+      var bVal2 = _bentoValueForRec(rec, user);
+      var bCount = _getBentoCount({ bento: bVal2 });
       if (bCount > 0) {
         bc += bCount;
         var effU = (user && rec && rec.date && typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, rec.date)) : user;
         var pm = rec.bentoPaymentMethod || (effU && effU.bentoPaymentMethod) || '工賃払い';
-        var isFreeMeal = String(rec.bento || '').includes('無料') || String(rec.bento || '').includes('体験食');
+        var isFreeMeal = String(bVal2 || '').includes('無料') || String(bVal2 || '').includes('体験');
         if (isFreeMeal || pm === '無料' || pm === '対象外' || pm === 'なし') {
           // 無料体験食・対象外・なし：工賃控除しない
         } else if (pm === '当日') bcDaily += bCount;
@@ -1387,63 +1554,31 @@ async function _calcWageDetailPerUser(ym) {
     var userOverrideMap = {};
     try { userOverrideMap = JSON.parse(settings.userAllowanceMap || '{}'); } catch (e) { }
 
-    var kk = _checkKaikin(user, att, ym);
-    var userAllowances = [];
-    var bonus = 0;
-    if (activeAls.length > 0) {
-      activeAls.forEach(function (a) {
-        var key = ym + '_' + user.id + '_' + a.name;
-        var overrideVal = userOverrideMap[key];
-        var match = false;
-
-        if (overrideVal === true) {
-          match = true;
-        } else if (overrideVal === false) {
-          match = false;
-        } else {
-          if (a.condition === 'kaikin') { match = kk.kaikin; }
-          else if (a.condition === 'seikin') { match = !kk.kaikin && kk.ng <= 2 && kk.ok > 0; }
-          else if (a.condition === 'all') { match = recs.length > 0; }
-          else if (a.condition === 'birthday') {
-            if (user.birthdate) { var bd = String(user.birthdate).substring(5, 7); var cm = ym.split('-')[1]; match = bd === cm; }
-          }
-          else if (a.condition === 'days_over') { var threshold = parseInt(a.conditionValue) || 0; match = recs.length >= threshold; }
-          else if (a.condition === 'no_pickup') {
-            var userPickup = user.pickup;
-            if (recs.length > 0 && typeof getUserScheduleForDate === 'function') {
-              userPickup = getUserScheduleForDate(user, recs[0].date).pickup;
-            }
-            match = recs.length > 0 && !_isPickupUser(userPickup);
-          }
-        }
-        if (match) {
-          var amt = Number(a.amount) || 0;
-          bonus += amt;
-          userAllowances.push({ name: a.name, amount: amt });
-        }
-      });
-    } else {
-      if (kk.kaikin) {
-        bonus = KAIKIN_BONUS;
-        userAllowances.push({ name: '皆勤手当', amount: KAIKIN_BONUS });
-      }
-    }
-
+    var kk = _checkKaikin(user, att, ym, _closedDaysFromSettings(settings, ym) || []);
+    var alRes2 = _allowanceBonus(user, recs, ym, kk, activeAls, userOverrideMap);
+    var userAllowances = alRes2.details;
+    var bonus = alRes2.bonus;
     var pmRaw = (recs.find(function (r) { return r.bentoPaymentMethod; }) || {}).bentoPaymentMethod;
     if (!pmRaw && recs.length > 0 && typeof getUserScheduleForDate === 'function') {
       pmRaw = getUserScheduleForDate(user, recs[0].date).bentoPaymentMethod;
     }
     if (!pmRaw) pmRaw = user.bentoPaymentMethod || '工賃払い';
 
-    var copayLimit = parseInt(String(user.copayAmount || '0').replace(/[,円]/g, '')) || 0;
-    var copayDed = (copayLimit > 0 && recs.length > 0) ? Math.min(copayLimit, Math.floor(recs.length * 604 * 10.54 * 0.1)) : 0;
+    var copayObj = _copayDeduction(user, recs.length);
+    var copayLimit = copayObj.limit;
+    var copayDed = copayObj.ded;
+    var bentoDedAmt2 = bcDeduct * bentoPrice;
+    var totalAmt2 = null;
 
     if (confirmedUserMap && confirmedUserMap[String(user.id)]) {
       var cu = confirmedUserMap[String(user.id)];
+      bonus = Number(cu.bonus) || 0;
+      userAllowances = bonus !== 0 ? [{ name: '手当合計（確定）', amount: bonus }] : [];
+      bentoDedAmt2 = Number(cu.bentoDed) || 0;
+      copayDed = Number(cu.copayDed) || 0;
+      tTrans = Number(cu.trans) || 0;
+      totalAmt2 = Math.round(Number(cu.total) || 0);
       var effWorkSub = Math.max(0, Number(cu.allocatedGross) - bonus);
-      if (Number(cu.allocatedGross) < bonus) {
-        bonus = Math.max(0, Number(cu.allocatedGross));
-      }
       if (effWorkSub !== wSub) {
         if (items.length > 0 && wSub > 0) {
           var itemRatio = effWorkSub / wSub;
@@ -1464,7 +1599,7 @@ async function _calcWageDetailPerUser(ym) {
       }
     }
 
-    result.push({ id: user.id, name: user.name, bentoPaymentMethod: pmRaw, days: recs.length, items: items, workSubtotal: wSub, kaikin: kk.kaikin, allowances: userAllowances, bonus: bonus, transportAllowance: tTrans, bentoCount: bc, bentoDeductCount: bcDeduct, bentoDailyCount: bcDaily, bentoNextCount: bcNext, bentoDed: bcDeduct * bentoPrice, bentoPrice: bentoPrice, copayLimit: copayLimit, copayDed: copayDed, total: wSub + bonus - bcDeduct * bentoPrice - copayDed + tTrans });
+    result.push({ id: user.id, name: user.name, bentoPaymentMethod: pmRaw, days: recs.length, items: items, workSubtotal: wSub, kaikin: kk.kaikin, allowances: userAllowances, bonus: bonus, transportAllowance: tTrans, bentoCount: bc, bentoDeductCount: bcDeduct, bentoDailyCount: bcDaily, bentoNextCount: bcNext, bentoDed: bentoDedAmt2, bentoPrice: bentoPrice, copayLimit: copayLimit, copayDed: copayDed, total: (totalAmt2 !== null ? totalAmt2 : wSub + bonus - bentoDedAmt2 - copayDed + tTrans) });
   });
   return { ym: ym, companyName: companyName, payDate: payDateStr, users: result, bentoPrice: bentoPrice };
 }
@@ -1519,10 +1654,10 @@ async function _calcUtilizationData(ym) {
   for (var i = 0; i < months.length; i++) {
     var mym = months[i]; var mp = mym.split('-'); var myr = Number(mp[0]), mmo = Number(mp[1]);
     var dim2 = new Date(myr, mmo, 0).getDate();
-    var closed = []; try { var cs = settings['closedDays_' + mym]; if (cs) closed = JSON.parse(cs); } catch (e) { }
-    var openDays = dim2 - closed.length;
-    var mAtt = []; try { mAtt = await _getLike('出欠', 'date', mym); } catch (e) { }
-    var totalAttend = 0; mAtt.forEach(function (a) { if (_isAttend(a)) totalAttend++; });
+    var openDays = _openDaysInMonth(settings, mym);
+    var mAtt = await _getLike('出欠', 'date', mym);
+    var todayStr2 = (typeof today === 'function') ? today() : new Date().toISOString().slice(0, 10);
+    var totalAttend = 0; mAtt.forEach(function (a) { if (_isAttend(a) && String(a.date) <= todayStr2) totalAttend++; });
     var maxCap = capacity * openDays; var rate = maxCap > 0 ? Math.round(totalAttend / maxCap * 1000) / 10 : 0;
     result.push({ ym: mym, label: mym.replace('-', '/'), capacity: capacity, openDays: openDays, totalAttend: totalAttend, rate: rate });
   }
@@ -1551,13 +1686,16 @@ async function _calcServiceRecordData(srYm) {
         var effU = (typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, ds)) : user;
         dd.startTime = rec.startTime || rec.in || rec.clockIn || rec.scheduleStart || effU.scheduleStart || effU.contractStart || '10:00';
         dd.endTime = rec.endTime || rec.out || rec.clockOut || rec.scheduleEnd || effU.scheduleEnd || effU.contractEnd || '15:30';
-        var pu = (rec.pickup !== undefined && rec.pickup !== null && String(rec.pickup).trim() !== '') ? String(rec.pickup) : String(effU.pickup || '');
-        if (pu.indexOf('往') >= 0 || pu.indexOf('迎') >= 0 || pu === '往復' || pu === 'あり' || pu === '送迎あり') { dd.pickup = true; pickupCount++; }
-        if (pu.indexOf('復') >= 0 || pu.indexOf('送') >= 0 || pu === '往復' || pu === 'あり' || pu === '送迎あり') { dd.dropoff = true; dropoffCount++; }
-        var curBento = (rec.bento !== undefined && rec.bento !== null && String(rec.bento).trim() !== '') ? rec.bento : effU.bento;
-        if (_isBento({ bento: curBento })) {
+        var pu = (rec.pickup !== undefined && rec.pickup !== null && String(rec.pickup).trim() !== '') ? String(rec.pickup).trim() : String(effU.pickup || '').trim();
+        var puBoth = (pu === '往復' || pu === 'あり' || pu === '送迎あり' || pu === '必要');
+        if (puBoth || pu === '往路' || pu === '行き' || pu === '迎え') { dd.pickup = true; pickupCount++; }
+        if (puBoth || pu === '復路' || pu === '帰り' || pu === '送り') { dd.dropoff = true; dropoffCount++; }
+        var curBento = _bentoValueForRec(rec, user);
+        var mealQty = _getBentoCount({ bento: curBento });
+        if (mealQty > 0) {
           dd.meal = true;
-          mealCount++;
+          dd.mealCount = mealQty;
+          mealCount += mealQty;
           dd.mealRate = rec.mealRate || '10割';
         }
         if (rec.offsiteSupport) {
@@ -1586,7 +1724,7 @@ async function _calcAnnualWageDetail(fiscalYear) {
   for (var m2 = 1; m2 <= 3; m2++)months.push((fy + 1) + '-' + String(m2).padStart(2, '0'));
   // 全月の出欠を一括取得
   var allAtt = [];
-  for (var mi = 0; mi < months.length; mi++) { try { var ma = await _getLike('出欠', 'date', months[mi]); allAtt = allAtt.concat(ma); } catch (e) { } }
+  for (var mi = 0; mi < months.length; mi++) { var ma = await _getLike('出欠', 'date', months[mi]); allAtt = allAtt.concat(ma); }
   var attByMonth = {}; months.forEach(function (ym) { attByMonth[ym] = allAtt.filter(function (a) { return String(a.date).indexOf(ym) === 0; }); });
   var annConfiguredAls = [];
   try { annConfiguredAls = JSON.parse(settings.allowances || '[]'); } catch (e) { }
@@ -1633,27 +1771,8 @@ async function _calcAnnualWageDetail(fiscalYear) {
       var svcH = svcMin / 60;
       var annBonus = 0;
       if (days > 0) {
-        var annKk = _checkKaikin(user, att, ym);
-        if (annActiveAls.length > 0) {
-          annActiveAls.forEach(function (al) {
-            var key = ym + '_' + user.id + '_' + al.name;
-            var overrideVal = annUserOverrideMap[key];
-            var match = false;
-            if (overrideVal === true) { match = true; }
-            else if (overrideVal === false) { match = false; }
-            else {
-              if (al.condition === 'kaikin') { match = annKk.kaikin; }
-              else if (al.condition === 'seikin') { match = !annKk.kaikin && annKk.ng <= 2 && annKk.ok > 0; }
-              else if (al.condition === 'all') { match = recs.length > 0; }
-              else if (al.condition === 'birthday') { if (user.birthdate) { var annBd = String(user.birthdate).substring(5, 7); var annCm = ym.split('-')[1]; match = annBd === annCm; } }
-              else if (al.condition === 'days_over') { var annThr = parseInt(al.conditionValue) || 0; match = recs.length >= annThr; }
-              else if (al.condition === 'no_pickup') { var annUp = user.pickup; if (recs.length > 0 && typeof getUserScheduleForDate === 'function') { annUp = getUserScheduleForDate(user, recs[0].date).pickup; } match = recs.length > 0 && !_isPickupUser(annUp); }
-            }
-            if (match) { annBonus += Number(al.amount) || 0; }
-          });
-        } else {
-          if (annKk.kaikin) { annBonus = ANN_KAIKIN_BONUS; }
-        }
+        var annKk = _checkKaikin(user, att, ym, _closedDaysFromSettings(settings, ym) || []);
+        annBonus = _allowanceBonus(user, recs, ym, annKk, annActiveAls, annUserOverrideMap).bonus;
       }
       var finalMonthWage = Math.round(wage + annBonus);
       if (confirmedByMonth[ym] && confirmedByMonth[ym][String(user.id)]) {
@@ -1679,21 +1798,7 @@ async function _calcAnnualWageDetail(fiscalYear) {
     var mp2 = ym2.split('-');
     var myr2 = Number(mp2[0]), mmo2 = Number(mp2[1]);
     var dim2 = new Date(myr2, mmo2, 0).getDate();
-    var closed = [];
-    try {
-      var cs = settings['closedDays_' + ym2];
-      if (cs) closed = JSON.parse(cs);
-    } catch (e) { }
-    var bizDays = 0;
-    if (Array.isArray(closed) && closed.length > 0) {
-      bizDays = Math.max(0, dim2 - closed.length);
-    } else {
-      var sunCount = 0;
-      for (var sd = 1; sd <= dim2; sd++) {
-        if (new Date(myr2, mmo2 - 1, sd).getDay() === 0) sunCount++;
-      }
-      bizDays = dim2 - sunCount;
-    }
+    var bizDays = _openDaysInMonth(settings, ym2);
     var td = 0, th = 0, tsh = 0, tw = 0;
     result.forEach(function (u) { td += u.months[mi2].days; th += u.months[mi2].hours; tsh += (u.months[mi2].serviceHours || 0); tw += u.months[mi2].wage; });
     monthTotals.push({ ym: ym2, bizDays: bizDays, totalDays: td, totalHours: Math.round(th * 100) / 100, totalServiceHours: Math.round(tsh * 100) / 100, totalWage: Math.round(tw) });
@@ -1701,194 +1806,232 @@ async function _calcAnnualWageDetail(fiscalYear) {
   return { fiscalYear: fy, users: result, monthTotals: monthTotals };
 }
 
-// ═══ BMI測定ヘバー（テーブル未作成時の安全な自動フォールバック対応）═══
+// ═══ BMI測定（専用テーブルが無い場合だけ設定JSONへ。権限エラー等を成功表示にしない）═══
+function _isMissingTableError(e) {
+  var msg = String((e && e.message) || e || '');
+  var code = String((e && e.code) || '');
+  return code === '42P01' || code === 'PGRST205' || /does not exist|schema cache|Could not find the table/i.test(msg);
+}
 async function _getBmiRecordsHelper(ymPrefix) {
+  var bmiRows;
   try {
-    var bmiRows = await _pageAll(function () {
+    bmiRows = await _pageAll(function () {
       return supabase.from('BMI測定').select('*');
     }, [[{ col: 'date', asc: false }, { col: 'id', asc: false }], [{ col: 'date', asc: false }]]);
-    if (bmiRows) {
-      var data = bmiRows.map(_padTimes);
-      if (ymPrefix) {
-        return data.filter(function (b) { return String(b.date || '').startsWith(ymPrefix); });
-      }
-      return data;
-    }
-  } catch (e) { }
-
+  } catch (e) {
+    if (!_isMissingTableError(e)) throw e;
+    bmiRows = null;
+  }
+  if (bmiRows !== null && bmiRows !== undefined) {
+    var data = bmiRows.map(_padTimes);
+    if (ymPrefix) return data.filter(function (b) { return String(b.date || '').startsWith(ymPrefix); });
+    return data;
+  }
   var list = [];
-  try {
-    var settings = await _getSettings();
-    if (settings['bmi_records']) {
-      list = JSON.parse(settings['bmi_records']);
-    }
-  } catch (e) { }
-
-  if (!Array.isArray(list) || list.length === 0) {
-    try {
-      var local = localStorage.getItem('porte_bmi_records');
-      if (local) list = JSON.parse(local);
-    } catch (e) { }
+  var settings = await _getSettings();
+  if (settings['bmi_records']) {
+    try { list = JSON.parse(settings['bmi_records']); } catch (e) { throw new Error('BMI予備データが壊れているため読み込めませんでした'); }
   }
-
   if (!Array.isArray(list)) list = [];
-
-  if (ymPrefix) {
-    return list.filter(function (b) { return String(b.date || '').startsWith(ymPrefix); });
-  }
+  if (ymPrefix) return list.filter(function (b) { return String(b.date || '').startsWith(ymPrefix); });
   return list;
 }
 
 async function _saveBmiRecordHelper(obj) {
+  if (!obj || !obj.userId || !/^\d{4}-\d{2}-\d{2}$/.test(String(obj.date || ''))) {
+    throw new Error('対象者と測定日が正しく指定されていません');
+  }
+  ['height', 'weight'].forEach(function (kk) {
+    if (obj[kk] !== undefined && obj[kk] !== '' && obj[kk] !== null && (isNaN(Number(obj[kk])) || Number(obj[kk]) <= 0)) {
+      throw new Error('身長・体重に正の数値を入力してください');
+    }
+  });
+  var tableMissing = false;
   try {
-    if (obj.id) {
+    var ym = String(obj.date).slice(0, 7);
+    var allBmi = await _getBmiRecordsHelper('');
+    var existing = null;
+    if (obj.id) existing = allBmi.find(function (b) { return String(b.id) === String(obj.id); });
+    if (!existing) existing = allBmi.find(function (b) { return String(b.userId) === String(obj.userId) && String(b.date || '').startsWith(ym); });
+    if (existing) {
+      obj.id = existing.id;
       obj.updatedAt = new Date().toISOString();
       var r = await supabase.from('BMI測定').update(obj).eq('id', obj.id).select();
-      if (!r.error && r.data && r.data.length > 0) return r.data[0];
+      if (r.error) { if (_isMissingTableError(r.error)) tableMissing = true; else _throwErr(r.error); }
+      else { _assertAffected(r.data); return r.data[0]; }
     } else {
-      var ym = (obj.date || '').slice(0, 7);
-      var allBmi = await _getBmiRecordsHelper('');
-      var existing = allBmi.find(function (b) { return String(b.userId) === String(obj.userId) && String(b.date || '').startsWith(ym); });
-      if (existing) {
-        obj.id = existing.id;
-        obj.updatedAt = new Date().toISOString();
-        var r2 = await supabase.from('BMI測定').update(obj).eq('id', obj.id).select();
-        if (!r2.error && r2.data && r2.data.length > 0) return r2.data[0];
-      } else {
-        obj.id = _genId('bmi');
-        obj.createdAt = new Date().toISOString();
-        var r3 = await supabase.from('BMI測定').insert([obj]).select();
-        if (!r3.error && r3.data && r3.data.length > 0) return r3.data[0];
-      }
+      if (!obj.id) obj.id = _genId('bmi');
+      obj.createdAt = new Date().toISOString();
+      var r3 = await supabase.from('BMI測定').insert([obj]).select();
+      if (r3.error) {
+        if (_isMissingTableError(r3.error)) tableMissing = true;
+        else if (/duplicate|unique/i.test(String(r3.error.message || ''))) {
+          var r4 = await supabase.from('BMI測定').update(obj).eq('id', obj.id).select();
+          if (r4.error) _throwErr(r4.error);
+          _assertAffected(r4.data); return r4.data[0];
+        } else _throwErr(r3.error);
+      } else { _assertAffected(r3.data); return r3.data[0]; }
     }
-  } catch (e) { }
-
-  var list = await _getBmiRecordsHelper('');
-  var targetYm = (obj.date || '').slice(0, 7);
+  } catch (e) {
+    if (_isMissingTableError(e)) tableMissing = true;
+    else throw e;
+  }
+  if (!tableMissing) throw new Error('BMIを保存できませんでした');
+  // 専用テーブルが無い場合だけ設定JSONへ（保存直前再取得＋競合検知は_updateSetting側）
+  var settings = await _getSettings();
+  var list = [];
+  if (settings['bmi_records']) { try { list = JSON.parse(settings['bmi_records']); } catch (e) { list = []; } }
+  if (!Array.isArray(list)) list = [];
+  var targetYm = String(obj.date).slice(0, 7);
   var idx = list.findIndex(function (b) {
     return (obj.id && String(b.id) === String(obj.id)) || (String(b.userId) === String(obj.userId) && String(b.date || '').startsWith(targetYm));
   });
-
-  if (idx >= 0) {
-    obj.id = list[idx].id;
-    obj.updatedAt = new Date().toISOString();
-    list[idx] = Object.assign({}, list[idx], obj);
-  } else {
-    if (!obj.id) obj.id = _genId('bmi');
-    obj.createdAt = new Date().toISOString();
-    list.unshift(obj);
-  }
-
-  // 専用テーブルに書けなかった場合は設定JSONへ。ここも失敗したら成功表示にしない
+  if (idx >= 0) { obj.id = list[idx].id; obj.updatedAt = new Date().toISOString(); list[idx] = Object.assign({}, list[idx], obj); }
+  else { if (!obj.id) obj.id = _genId('bmi'); obj.createdAt = obj.createdAt || new Date().toISOString(); list.unshift(obj); }
   await _updateSetting('bmi_records', JSON.stringify(list));
-  try {
-    localStorage.setItem('porte_bmi_records', JSON.stringify(list));
-  } catch (e) { }
-
   return obj;
 }
 
 async function _deleteBmiRecordHelper(id) {
-  var deletedFromTable = false;
+  if (!id) throw new Error('削除対象が指定されていません');
+  var tableMissing = false;
   try {
     var r = await supabase.from('BMI測定').delete().eq('id', id).select();
-    if (!r.error && r.data && r.data.length > 0) deletedFromTable = true;
-  } catch (e) { }
-
-  var list = await _getBmiRecordsHelper('');
+    if (r.error) { if (_isMissingTableError(r.error)) tableMissing = true; else _throwErr(r.error); }
+    else { _assertAffected(r.data); return true; }
+  } catch (e) {
+    if (_isMissingTableError(e)) tableMissing = true;
+    else throw e;
+  }
+  if (!tableMissing) throw new Error('BMIを削除できませんでした');
+  var settings = await _getSettings();
+  var list = [];
+  if (settings['bmi_records']) { try { list = JSON.parse(settings['bmi_records']); } catch (e) { list = []; } }
+  if (!Array.isArray(list)) list = [];
   var before = list.length;
   list = list.filter(function (b) { return String(b.id) !== String(id); });
-  if (!deletedFromTable && list.length === before) {
-    throw new Error('権限がないため削除できませんでした（対象が見つからないか、削除の権限がありません）');
-  }
-  if (deletedFromTable) {
-    // 専用テーブル側は削除済み。設定JSON側の同期失敗で失敗表示にはしない
-    try { await _updateSetting('bmi_records', JSON.stringify(list)); }
-    catch (e) { console.warn('bmi_records sync after delete:', e); }
-  } else {
-    await _updateSetting('bmi_records', JSON.stringify(list));
-  }
-  try {
-    localStorage.setItem('porte_bmi_records', JSON.stringify(list));
-  } catch (e) { }
-
+  if (list.length === before) throw new Error('権限がないため削除できませんでした（対象が見つからないか、削除の権限がありません）');
+  await _updateSetting('bmi_records', JSON.stringify(list));
   return true;
 }
 
 // ═══ 国保連レセプトCSV生成 ═══
 async function _generateKokuhoReceiptCSV(ym, dataType, kokuhoOpts) {
   var settings = await _getSettings();
-  var facilityNumber = (kokuhoOpts && kokuhoOpts.facilityNumber) || settings.facilityNumber || '2714005457';
-  var cityNumber = (kokuhoOpts && kokuhoOpts.cityNumber) || settings.cityNumber || '000000';
-  var prefectureNumber = (kokuhoOpts && kokuhoOpts.prefectureNumber) || settings.prefectureNumber || '27';
-  var targetYm = String(ym || '').replace(/[^0-9]/g, '').substring(0, 6);
+  var opts = kokuhoOpts || {};
+  var facilityNumber = String(opts.facilityNumber || settings.facilityNumber || '').replace(/[^0-9]/g, '');
+  if (!/^\d{10}$/.test(facilityNumber)) {
+    throw new Error('指定事業所番号（10桁）が未設定のため、国保連CSVの出力を停止しました。設定画面で登録してください');
+  }
+  var cityNumber = String(opts.cityNumber || settings.cityNumber || '000000').replace(/[^0-9]/g, '');
+  var prefectureNumber = String(opts.prefectureNumber || settings.prefectureNumber || facilityNumber.slice(0, 2)).replace(/[^0-9]/g, '');
+  if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) throw new Error('対象年月が正しく指定されていません');
+  var targetYm = String(ym).replace(/[^0-9]/g, '');
+
+  // 画面オプション（未指定は設定値、それも無ければ画面の初期値）
+  var staffRatio = opts.staffRatio || settings.staffRatio || '7.5:1';
+  var welfareStaff = opts.welfareStaff || settings.welfareStaff || 'Ⅰ';
+  var pickupAddition = opts.pickupAddition || settings.pickupAddition || 'あり';
+  var mealAddition = opts.mealAddition || settings.mealAddition || 'あり';
+  var targetWageStaff = opts.targetWageStaff || settings.targetWageStaff || 'なし';
+  var areaCategory = opts.areaCategory || settings.areaCategory || '四級地';
+
+  var baseUnits = { '6:1': 600, '7.5:1': 585, '10:1': 560 }[staffRatio];
+  var welfareUnits = { 'Ⅰ': 15, 'Ⅱ': 10, 'Ⅲ': 6, 'なし': 0 }[welfareStaff];
+  var unitPrice = { '一級地': 11.20, '二級地': 10.96, '三級地': 10.84, '四級地': 10.54, '五級地': 10.42, '六級地': 10.24, '七級地': 10.12, 'その他': 10.00 }[areaCategory];
+  if (baseUnits === undefined || welfareUnits === undefined || unitPrice === undefined) {
+    throw new Error('人員配置区分・福祉専門職員配置等加算・地域区分の選択値に対応する単位数／単価が未確定のため、国保連CSVの出力を停止しました');
+  }
+  /* 目標工賃加算の判定は画面選択 targetWageStaff（目標工賃達成指導員配置加算）に一本化する。
+     設定 settings.targetWageAchieve（目標工賃達成加算）はCSV判定に使わない
+     （画面でOFFにしたのに設定側で止まる／画面ONなのに設定側と食い違う、を無くすため）。 */
+  if (targetWageStaff !== 'あり' && targetWageStaff !== 'なし') {
+    throw new Error('目標工賃達成指導員配置加算の選択値が不正なため、国保連CSVの出力を停止しました');
+  }
 
   var us = await _getAll('利用者');
   var att = await _getLike('出欠', 'date', ym);
-
   var generator = window.KokuhoReceiptGenerator;
-  if (!generator) {
-    throw new Error('KokuhoReceiptGenerator モジュールが読み込まれていません');
+  if (!generator) throw new Error('KokuhoReceiptGenerator モジュールが読み込まれていません');
+
+  var attendRecs = att.filter(function (a) { return _isAttend(a); });
+  var absenceRecs = att.filter(function (a) { return ['欠席', '体調不良', '通院'].indexOf(a.status) >= 0 && a.absenceAddition; });
+  var targetUserIds = {};
+  attendRecs.concat(absenceRecs).forEach(function (a) { targetUserIds[String(a.userId)] = 1; });
+  var missingRecipient = 0;
+  Object.keys(targetUserIds).forEach(function (uid) {
+    var u = us.find(function (x) { return String(x.id) === uid; });
+    var rn = u ? String(u.recipientNumber || u.recipientNo || '').replace(/[^0-9]/g, '') : '';
+    if (!/^\d{10}$/.test(rn)) missingRecipient++;
+  });
+  if (missingRecipient > 0) {
+    throw new Error('受給者証番号（10桁）が未登録の対象者が' + missingRecipient + '名いるため、国保連CSVの出力を停止しました。利用者情報に登録してください');
+  }
+  if (absenceRecs.length > 0 && !settings.kokuhoAbsenceAdditionUnits) {
+    throw new Error('欠席時対応加算の対象日がありますが、その単位数が未確定のため、国保連CSVの出力を停止しました');
   }
 
   var dataRows = [];
   var dt = dataType || 'J11_J21';
-
-  var validAtt = att.filter(function (a) { return _isAttend(a); });
+  var recipientOf = function (user) { return String(user.recipientNumber || user.recipientNo || '').replace(/[^0-9]/g, ''); };
+  var pickupFlagOf = function (rec, user) {
+    if (pickupAddition !== 'あり') return false;
+    var effU = (typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, rec.date)) : user;
+    var pu = (rec.pickup !== undefined && rec.pickup !== null && String(rec.pickup).trim() !== '') ? String(rec.pickup).trim() : String(effU.pickup || '').trim();
+    return ['往復', '往路', '復路', 'あり', '送迎あり', '必要', '行き', '帰り'].indexOf(pu) >= 0;
+  };
+  var mealFlagOf = function (rec, user) {
+    if (mealAddition !== 'あり') return false;
+    return _getBentoCount({ bento: _bentoValueForRec(rec, user) }) > 0;
+  };
 
   if (dt === 'J61') {
-    validAtt.sort(function (a, b) {
-      if (String(a.date) !== String(b.date)) {
-        return String(a.date).localeCompare(String(b.date));
-      }
+    var rows61 = attendRecs.concat(absenceRecs).slice().sort(function (a, b) {
+      if (String(a.date) !== String(b.date)) return String(a.date).localeCompare(String(b.date));
       return String(a.userId).localeCompare(String(b.userId));
     });
-    validAtt.forEach(function (rec) {
+    rows61.forEach(function (rec) {
       var user = us.find(function (u) { return String(u.id) === String(rec.userId); }) || {};
-      var netH = rec.actualHours != null ? Number(rec.actualHours) : _calcNetH(rec, user);
-      var effU = (user && rec && rec.date && typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, rec.date)) : user;
-      var rowObj = {
-        recipientNumber: user.recipientNumber || user.recipientNo || user.id || '',
+      var effU = (typeof getUserScheduleForDate === 'function') ? Object.assign({}, user, getUserScheduleForDate(user, rec.date)) : user;
+      var isAbs = !_isAttend(rec);
+      dataRows.push(generator.formatShuukouBServiceRecordRow({
+        recipientNumber: recipientOf(user),
         userName: user.name || '',
         serviceType: '46',
         date: String(rec.date).replace(/[^0-9]/g, ''),
-        startTime: String(rec.startTime || effU.scheduleStart || '10:00').replace(/[^0-9]/g, ''),
-        endTime: String(rec.endTime || effU.scheduleEnd || '16:00').replace(/[^0-9]/g, ''),
-        actualHours: netH,
-        pickupFlag: (rec.pickup && rec.pickup !== 'なし' && rec.pickup !== 'false') || (effU.pickup && effU.pickup !== 'なし' && rec.pickup !== 'なし'),
-        mealFlag: _getBentoCount(rec) > 0 || (effU.bento && effU.bento !== 'なし' && rec.bento !== 'なし' && _getBentoCount({ bento: effU.bento }) > 0),
-        remarks: rec.notes || ''
-      };
-      dataRows.push(generator.formatShuukouBServiceRecordRow(rowObj));
+        startTime: isAbs ? '' : String(rec.startTime || effU.scheduleStart || '').replace(/[^0-9]/g, ''),
+        endTime: isAbs ? '' : String(rec.endTime || effU.scheduleEnd || '').replace(/[^0-9]/g, ''),
+        actualHours: isAbs ? 0 : _calcNetH(rec, user),
+        pickupFlag: isAbs ? false : pickupFlagOf(rec, user),
+        mealFlag: isAbs ? false : mealFlagOf(rec, user),
+        remarks: isAbs ? '欠席時対応加算' : String(rec.notes || '').replace(/\s*<!--ADJ:.*?-->\s*/g, '').trim()
+      }));
     });
   } else {
     var userStats = [];
-    var totalUsersCount = 0;
-    var totalDaysCount = 0;
-    var totalUnits = 0;
-    var totalClaimAmount = 0;
-    var totalCopayAmount = 0;
-
-    var baseUnitPerDay = 604;
-    var unitPrice = 10.54;
-
+    var totalUsersCount = 0, totalDaysCount = 0, totalUnits = 0, totalClaimAmount = 0, totalCopayAmount = 0;
     us.forEach(function (user) {
-      var userRecs = validAtt.filter(function (a) { return String(a.userId) === String(user.id); });
-      if (userRecs.length === 0) return;
-
+      var userRecs = attendRecs.filter(function (a) { return String(a.userId) === String(user.id); });
+      var userAbs = absenceRecs.filter(function (a) { return String(a.userId) === String(user.id); });
+      if (userRecs.length === 0 && userAbs.length === 0) return;
       var days = userRecs.length;
-      var units = days * baseUnitPerDay;
-      var copay = 0;
-      var claim = Math.floor(units * unitPrice) - copay;
-
-      totalUsersCount++;
-      totalDaysCount += days;
-      totalUnits += units;
-      totalClaimAmount += claim;
-      totalCopayAmount += copay;
-
+      var pickupDays = userRecs.filter(function (r) { return pickupFlagOf(r, user); }).length;
+      var mealDays = userRecs.filter(function (r) { return mealFlagOf(r, user); }).length;
+      /* 単位数（送迎54・食事30・目標工賃達成指導員配置89）は固定値。本人確認事項として残す。 */
+      var units = days * (baseUnits + welfareUnits + (targetWageStaff === 'あり' ? 89 : 0))
+        + pickupDays * 54 + mealDays * 30
+        + userAbs.length * (Number(settings.kokuhoAbsenceAdditionUnits) || 0);
+      if (settings.staffShortage === 'あり') units = Math.floor(units * 0.7);
+      if (settings.bcpNotCreated === 'あり') units = Math.floor(units * 0.99);
+      if (settings.abuseNotPrevented === 'あり') units = Math.floor(units * 0.99);
+      var gross = Math.floor(units * unitPrice);
+      var copayLimit = parseInt(String(user.copayAmount || '0').replace(/[,円]/g, ''), 10) || 0;
+      var copay = Math.min(copayLimit, Math.floor(gross * 0.1));
+      var claim = gross - copay;
+      totalUsersCount++; totalDaysCount += days; totalUnits += units;
+      totalClaimAmount += claim; totalCopayAmount += copay;
       userStats.push({
-        recipientNumber: user.recipientNumber || user.recipientNo || user.id || '',
+        recipientNumber: recipientOf(user),
         userName: user.name || '',
         serviceType: '46',
         targetYm: targetYm,
@@ -1898,29 +2041,19 @@ async function _generateKokuhoReceiptCSV(ym, dataType, kokuhoOpts) {
         claimAmount: claim
       });
     });
-
     if (dt === 'J11' || dt === 'J11_J21') {
-      var invObj = {
-        facilityNumber: facilityNumber,
-        targetYm: targetYm,
-        serviceType: '46',
-        totalUsersCount: totalUsersCount,
-        totalDaysCount: totalDaysCount,
-        totalUnits: totalUnits,
-        totalClaimAmount: totalClaimAmount,
-        totalCopayAmount: totalCopayAmount
-      };
-      dataRows.push(generator.formatShuukouBClaimInvoiceRow(invObj));
+      dataRows.push(generator.formatShuukouBClaimInvoiceRow({
+        facilityNumber: facilityNumber, targetYm: targetYm, serviceType: '46',
+        totalUsersCount: totalUsersCount, totalDaysCount: totalDaysCount,
+        totalUnits: totalUnits, totalClaimAmount: totalClaimAmount, totalCopayAmount: totalCopayAmount
+      }));
     }
-
     if (dt === 'J21' || dt === 'J11_J21') {
-      userStats.forEach(function (stat) {
-        dataRows.push(generator.formatShuukouBClaimDetailRow(stat));
-      });
+      userStats.forEach(function (stat) { dataRows.push(generator.formatShuukouBClaimDetailRow(stat)); });
     }
   }
-
-  var csvText = generator.buildReceiptCsvText({
+  if (dataRows.length === 0) throw new Error('対象月の実績がないため、国保連CSVの出力を停止しました');
+  return generator.buildReceiptCsvText({
     dataType: (dt === 'J11_J21' ? 'J11' : dt),
     facilityNumber: facilityNumber,
     targetYm: targetYm,
@@ -1928,8 +2061,6 @@ async function _generateKokuhoReceiptCSV(ym, dataType, kokuhoOpts) {
     cityNumber: cityNumber,
     prefectureNumber: prefectureNumber
   });
-
-  return csvText;
 }
 
 // ================= SCHEDULE HISTORY & GENERATION HELPER =================

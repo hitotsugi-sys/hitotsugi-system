@@ -232,34 +232,62 @@
      * @param {string} str 
      * @returns {Uint8Array}
      */
+    _sjisReverseMap: null,
+    _buildSjisReverseMap: function () {
+      if (this._sjisReverseMap) return this._sjisReverseMap;
+      var map = {};
+      if (typeof TextDecoder !== 'undefined') {
+        var dec = null;
+        try { dec = new TextDecoder('shift-jis', { fatal: true }); } catch (e) { dec = null; }
+        if (dec) {
+          var leads = [];
+          var i, j;
+          for (i = 0x81; i <= 0x9F; i++) leads.push(i);
+          for (i = 0xE0; i <= 0xFC; i++) leads.push(i);
+          for (var li = 0; li < leads.length; li++) {
+            for (j = 0x40; j <= 0xFC; j++) {
+              if (j === 0x7F) continue;
+              try {
+                var ch = dec.decode(new Uint8Array([leads[li], j]));
+                if (ch && ch.length === 1 && !(ch in map)) map[ch] = [leads[li], j];
+              } catch (e) { /* 未定義コードは飛ばす */ }
+            }
+          }
+          for (i = 0xA1; i <= 0xDF; i++) {
+            try {
+              var hk = dec.decode(new Uint8Array([i]));
+              if (hk && hk.length === 1 && !(hk in map)) map[hk] = [i];
+            } catch (e) { }
+          }
+        }
+      }
+      this._sjisReverseMap = map;
+      return map;
+    },
+
     encodeShiftJIS: function (str) {
       if (typeof global.Encoding !== 'undefined' && global.Encoding.convert) {
-        // Encoding.js が読み込まれている場合
         var unicodeArray = global.Encoding.stringToCode(str);
-        var sjisBytes = global.Encoding.convert(unicodeArray, {
-          to: 'SJIS',
-          from: 'UNICODE'
-        });
+        var sjisBytes = global.Encoding.convert(unicodeArray, { to: 'SJIS', from: 'UNICODE' });
         return new Uint8Array(sjisBytes);
       }
-
-      // Browser API: TextEncoder (Shift-JIS support via polyfill / browser capabilities if available)
-      try {
-        if (typeof TextEncoder !== 'undefined') {
-          var encoder = new TextEncoder('shift-jis', { NONSTANDARD_allowLegacyEncoding: true });
-          return encoder.encode(str);
-        }
-      } catch (e) {
-        // Shift-JIS not directly built-in via TextEncoder
-      }
-
-      // ASCII / CP932 基本互換変換フォールバック
-      var buf = new Uint8Array(str.length);
+      var map = this._buildSjisReverseMap();
+      var bytes = [];
+      var unmappable = 0;
       for (var i = 0; i < str.length; i++) {
         var code = str.charCodeAt(i);
-        buf[i] = code < 128 ? code : 0x3F; // 非ASCII文字は'?'(0x3F)に変換
+        var ch = str.charAt(i);
+        if (code < 0x80) { bytes.push(code); continue; }
+        if (ch === '\u00A5') { bytes.push(0x5C); continue; }
+        if (ch === '\u203E') { bytes.push(0x7E); continue; }
+        var pair = map[ch];
+        if (pair) { for (var k = 0; k < pair.length; k++) bytes.push(pair[k]); }
+        else unmappable++;
       }
-      return buf;
+      if (unmappable > 0) {
+        throw new Error('Shift-JISに変換できない文字が' + unmappable + '文字あるため、CSVの出力を停止しました（文字化けしたまま提出しないため）');
+      }
+      return new Uint8Array(bytes);
     },
 
     /**
@@ -284,7 +312,7 @@
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
-          URL.revokeObjectURL(url);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
         }
       }
     }

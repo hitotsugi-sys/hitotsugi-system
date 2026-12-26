@@ -132,9 +132,9 @@
                 <p>新規注文へ</p>
             </div>
             <div class="card" onclick="openApp('regi2.html')">
-                <div class="icon-wrap"><img src="icon-pos2.png" alt="レジスキャナー"></div>
-                <h2>レジスキャナー</h2>
-                <p>スマホでバーコード<br>スキャン会計</p>
+                <div class="icon-wrap"><img src="icon-pos2.png" alt="客側表示"></div>
+                <h2>客側表示</h2>
+                <p>スキャナー会計の<br>お客さま向け表示</p>
             </div>
             <div class="card" onclick="openApp('admin.html')">
                 <div class="icon-wrap"><img src="icon-management.png" alt="売上管理"></div>
@@ -194,7 +194,7 @@
         }, { passive: false });
 
         function openApp(url) {
-            if(event) event.stopPropagation();
+            if (window.event) window.event.stopPropagation();
             location.href = url;
         }
     </script>

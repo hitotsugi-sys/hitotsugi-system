@@ -333,15 +333,27 @@ header{background:var(--pri);color:#fff;padding:12px 16px;border-radius:12px;mar
 // ─── 初期化 ─────────────────────────
 var SB = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 var ME = null, PATS = [], PL_USAGES = [], PL_GRANTS = [], PLR_LIST = [];
-var PLR_TYPE = '有給', SHIFT_YM = '', ATT_YM = '', TC_REC = null;
+var PLR_TYPE = '有給', SHIFT_YM = '', ATT_YM = '', TC_REC = null, TC_DATE = '';
 var ALL_STAFF = [], ADMIN_SHIFT_REQS = [], ADMIN_PAID_REQS = [], MY_SHIFT_REQS = [];
 
-function isTomoda(staff){
-  if(!staff) return false;
-  var n = String(staff.name || '');
-  var l = String(staff.loginId || '');
-  var r = String(staff.role || '');
-  return n.indexOf('友田') >= 0 || l.toLowerCase().indexOf('tomoda') >= 0 || r === '管理者' || r === 'サービス管理責任者' || l.toLowerCase() === 'administrator' || n.toLowerCase() === 'administrator';
+var AUTH_PROFILE = null;
+function isAdminUser(){
+  return !!(AUTH_PROFILE && AUTH_PROFILE.role === 'admin');
+}
+// 旧名のまま残すが、判定は氏名・役職文字列ではなくAuthプロフィールの役割で行う
+function isTomoda(staff){ return isAdminUser(); }
+async function verifyAuthProfile(expectedStaffId){
+  var prof = null;
+  try{ prof = await HitotsugiAuth.getCurrentProfile(); }catch(e){ prof = null; }
+  if(!prof || (prof.role !== 'staff' && prof.role !== 'admin')){
+    throw new Error('ログイン状態を確認できません。再度ログインしてください');
+  }
+  var pid = String(prof.staffId || prof.legacyStaffId || '');
+  if(expectedStaffId && pid !== String(expectedStaffId)){
+    throw new Error('ログイン中の職員と表示中の職員が一致しません。再度ログインしてください');
+  }
+  AUTH_PROFILE = prof;
+  return prof;
 }
 
 // ─── ユーティリティ ──────────────────
@@ -349,9 +361,14 @@ function pad(n){ return String(n).padStart(2,'0'); }
 function today(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
 function nowYM(){ var d=new Date(); return d.getFullYear()+'-'+pad(d.getMonth()+1); }
 function nowTime(){ var d=new Date(); return pad(d.getHours())+':'+pad(d.getMinutes()); }
-function fmtD(s){ if(!s)return'-'; var p=s.split('-'); return p[0]+'/'+p[1]+'/'+p[2]; }
+function fmtD(s){ if(!s)return'-'; var p=String(s).slice(0,10).replace(/\//g,'-').split('-'); if(p.length!==3)return esc(s); return p[0]+'/'+p[1]+'/'+p[2]; }
 function fmtYM(ym){ var p=ym.split('-'); return p[0]+'年'+parseInt(p[1])+'月'; }
-function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function escJs(s){ return esc(String(s==null?'':s).split('\\').join('\\\\').split("'").join("\\'")); }
+function isValidDateStr(v){ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(v||'')))return false; var p=String(v).split('-'); var d=new Date(+p[0],+p[1]-1,+p[2]); return d.getFullYear()===+p[0]&&d.getMonth()===+p[1]-1&&d.getDate()===+p[2]; }
+function parseDateLocal(v){ var p=String(v||'').slice(0,10).replace(/\//g,'-').split('-'); if(p.length!==3)return null; var d=new Date(+p[0],+p[1]-1,+p[2]); return isNaN(d.getTime())?null:d; }
+function fmtDateObj(d){ return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()); }
+function addMonthsClamped(d,months){ var day=d.getDate(); var r=new Date(d.getFullYear(),d.getMonth()+months,1); var last=new Date(r.getFullYear(),r.getMonth()+1,0).getDate(); r.setDate(Math.min(day,last)); return r; }
 function show(id){ document.getElementById(id).style.display='block'; }
 function hide(id){ document.getElementById(id).style.display='none'; }
 function flex(id){ document.getElementById(id).style.display='flex'; }
@@ -359,19 +376,25 @@ function el(id){ return document.getElementById(id); }
 function qsa(sel){ return document.querySelectorAll(sel); }
 var DOW = ['日','月','火','水','木','金','土'];
 
-// テーブルが存在しない場合も空配列で返す安全クエリ
+// 取得エラーは空扱いにしない（空表示のまま保存・承認させないため）
 async function safeQuery(promise){
-  try{ var r = await promise; return (r && r.data) ? r.data : []; }
-  catch(e){ return []; }
+  var r = await promise;
+  if(r && r.error) throw r.error;
+  return (r && r.data) ? r.data : [];
 }
+var DATA_INCOMPLETE = {};
 
 // 件数上限対策: 全件ページング取得。失敗時は空表示にせずエラー表示する
 async function safeQueryAll(makeQuery,label){
-  try{ return await HitotsugiAuth.fetchAllPages(makeQuery); }
+  try{ var rows = await HitotsugiAuth.fetchAllPages(makeQuery); if(label)DATA_INCOMPLETE[label]=false; return rows; }
   catch(e){
+    if(label)DATA_INCOMPLETE[label]=true;
     alert((label||'データ')+'の取得に失敗しました。表示は不完全な可能性があります: '+((e&&e.message)||e));
     return [];
   }
+}
+async function fetchAllStrict(makeQuery,label){
+  return await HitotsugiAuth.fetchAllPages(makeQuery);
 }
 
 // 更新・削除・登録の影響件数確認（0件は権限不足として失敗にする）
@@ -383,22 +406,12 @@ function mustAffected(res){
   return res;
 }
 
-// 不明カラム自動除外付き安全insert
+// insert（不明カラムを黙って捨てない。捨てるとgrantId等が欠けたまま成功表示になるため）
 async function safeInsert(table, obj){
-  var safe = Object.assign({}, obj);
-  for(var retry = 0; retry < 10; retry++){
-    var r = await SB.from(table).insert([safe]).select();
-    if(!r.error){ mustAffected(r); return r; }
-    if(r.error.message && r.error.message.indexOf('Could not find the') >= 0){
-      var m = r.error.message.match(/find the '([^']+)'/);
-      if(m){
-        delete safe[m[1]];
-        continue;
-      }
-    }
-    throw r.error;
-  }
-  throw new Error('Insert failed');
+  var r = await SB.from(table).insert([Object.assign({}, obj)]).select();
+  if(r.error) throw r.error;
+  mustAffected(r);
+  return r;
 }
 
 // ─── 有給計算 ────────────────────────
@@ -409,34 +422,55 @@ function grantDays(i,wd){ var w=Number(wd)||0; if(w>=1&&w<=4&&PL_PT[w])return PL
 
 function buildGrants(s){
   if(!s||!s.startDate)return[];
-  var res=[],steps=[6,18,30,42,54,66,78],sd=new Date(s.startDate),td=today();
+  var sd=parseDateLocal(s.startDate);
+  if(!sd)return[];
+  var res=[],steps=[6,18,30,42,54,66,78],td=today();
   for(var i=0;i<steps.length;i++){
-    var gd=new Date(sd); gd.setMonth(gd.getMonth()+steps[i]);
-    var gs=gd.getFullYear()+'-'+pad(gd.getMonth()+1)+'-'+pad(gd.getDate());
-    var ed=new Date(gd); ed.setFullYear(ed.getFullYear()+2);
-    var es=ed.getFullYear()+'-'+pad(ed.getMonth()+1)+'-'+pad(ed.getDate());
+    var gd=addMonthsClamped(sd,steps[i]);
+    var gs=fmtDateObj(gd);
+    var es=fmtDateObj(addMonthsClamped(gd,24));
     res.push({grantDate:gs,days:grantDays(i,s.weeklyDays),expDate:es,isFuture:gs>td,isExpired:es<td});
-    if(i===6){
-      for(var j=1;j<=5;j++){
-        var ng=new Date(gd); ng.setFullYear(ng.getFullYear()+j);
-        var ngs=ng.getFullYear()+'-'+pad(ng.getMonth()+1)+'-'+pad(ng.getDate());
-        var ne=new Date(ng); ne.setFullYear(ne.getFullYear()+2);
-        res.push({grantDate:ngs,days:20,expDate:ne.getFullYear()+'-'+pad(ne.getMonth()+1)+'-'+pad(ne.getDate()),isFuture:ngs>td,isExpired:false});
-      }
-      break;
-    }
+  }
+  // 6年6ヶ月以降は毎年付与（表示・残日数に必要な範囲まで生成する）
+  var base=addMonthsClamped(sd,78);
+  for(var j=1;j<=60;j++){
+    var ng=addMonthsClamped(base,j*12);
+    var ngs=fmtDateObj(ng);
+    var nes=fmtDateObj(addMonthsClamped(ng,24));
+    res.push({grantDate:ngs,days:grantDays(6,s.weeklyDays),expDate:nes,isFuture:ngs>td,isExpired:nes<td});
+    if(ngs>td)break;
   }
   return res;
 }
 
 function calcBal(grants,usages){
+  return calcBalAt(grants,usages,today());
+}
+// 指定日に有効な付与分だけを数える（取得日時点の残日数判定用）
+function calcBalAt(grants,usages,dateStr){
   var b=0;
   grants.forEach(function(g){
-    if(g.isFuture||g.isExpired)return;
+    if(g.grantDate>dateStr||g.expDate<dateStr)return;
     var u=usages.reduce(function(s,x){return x.grantId===g.grantDate?s+(Number(x.days)||0):s;},0);
     b+=Math.max(0,g.days-u);
   });
-  return b;
+  return Math.round(b*10)/10;
+}
+// 古い付与回から順に充当する計画を作る。足りなければ null
+function planGrantAllocation(grants,usages,dateStr,days){
+  var need=days,plan=[];
+  var sorted=grants.filter(function(g){return g.grantDate<=dateStr&&g.expDate>=dateStr;})
+    .sort(function(a,b){return a.grantDate<b.grantDate?-1:1;});
+  for(var i=0;i<sorted.length&&need>0;i++){
+    var g=sorted[i];
+    var used=usages.reduce(function(s,x){return x.grantId===g.grantDate?s+(Number(x.days)||0):s;},0);
+    var rem=Math.max(0,Math.round((g.days-used)*10)/10);
+    if(rem<=0)continue;
+    var take=Math.min(rem,need);
+    plan.push({grantId:g.grantDate,days:take});
+    need=Math.round((need-take)*10)/10;
+  }
+  return need<=0?plan:null;
 }
 
 // ─── 共通セッション管理（勤怠・タブレット・研修共通） ───
@@ -470,11 +504,13 @@ el('btn-login').onclick = async function(){
   btn.disabled=true; btn.textContent='確認中...';
   try{
     await HitotsugiAuth.signInStaff(id, pw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined);
+    await verifyAuthProfile(id);
     var res=await SB.rpc('list_staff_names');
+    if(res.error)throw res.error;
     var found=(res.data||[]).find(function(x){return String(x.id)===id;});
-    if(!found){err.textContent='スタッフが見つかりません';return;}
+    if(!found){try{await HitotsugiAuth.signOut();}catch(e2){} err.textContent='スタッフが見つかりません';return;}
     ME=found;
-    if(!isStaffActive(ME)){err.textContent='このアカウントは現在利用期間外です（入職日前または退職後）';return;}
+    if(!isStaffActive(ME)){try{await HitotsugiAuth.signOut();}catch(e2){} err.textContent='このアカウントは現在利用期間外です（入職日前または退職後）';return;}
     savePorteSession(ME);
     await boot();
   }catch(e){
@@ -529,7 +565,7 @@ function renderMpStaffCards(){
   grid.innerHTML = activeStaff.map(function(s){
     var initial = esc(s.name ? s.name.charAt(0) : '?');
     var role = esc(s.role || 'スタッフ');
-    return '<div class="mp-staff-card" onclick="selectMpStaff(\'' + s.id + '\')">' +
+    return '<div class="mp-staff-card" onclick="selectMpStaff(\'' + escJs(s.id) + '\')">' +
       '<div style="width:42px;height:42px;border-radius:50%;background:var(--pri);color:#fff;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 6px">' + initial + '</div>' +
       '<div style="font-size:13px;font-weight:700;color:var(--txt);margin-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(s.name) + '</div>' +
       '<div style="font-size:10px;color:var(--sub);background:#fff;padding:2px 6px;border-radius:8px;display:inline-block">' + role + '</div>' +
@@ -614,9 +650,10 @@ async function verifyMpPinInput(){
   var enteredPin = _mpPinInput;
   var errEl = el('mp-pin-err');
   var _authOk = false;
-  try { await HitotsugiAuth.signInStaff(s.id, enteredPin, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); _authOk = true; } catch (e) { _authOk = false; }
+  try { await HitotsugiAuth.signInStaff(s.id, enteredPin, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); await verifyAuthProfile(s.id); _authOk = true; } catch (e) { _authOk = false; }
   if (_authOk) {
     if (!isStaffActive(s)) {
+      try{ await HitotsugiAuth.signOut(); }catch(e2){}
       if (errEl) {
         errEl.style.display = 'block';
         errEl.textContent = '現在利用期間外のスタッフです（入職日前または退職後）';
@@ -670,23 +707,33 @@ async function saveNewPassword(){
     return;
   }
 
-  var _curOk = false;
-  try { await HitotsugiAuth.signInStaff(ME.id, curPw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); _curOk = true; } catch (e) { _curOk = false; }
-  if (!_curOk) {
+  if (!/^\d{4}$/.test(curPw)) {
     errEl.style.display = 'block';
-    errEl.textContent = '現在の暗証番号（パスワード）が正しくありません';
+    errEl.textContent = '現在の暗証番号は4桁の半角数字で入力してください';
     return;
   }
-
   if (newPw.length !== 4 || !/^\d{4}$/.test(newPw)) {
     errEl.style.display = 'block';
     errEl.textContent = '新しい暗証番号は4桁の半角数字で入力してください';
     return;
   }
-
   if (newPw !== confirmPw) {
     errEl.style.display = 'block';
     errEl.textContent = '新しい暗証番号と確認用入力が一致しません';
+    return;
+  }
+  if (newPw === curPw) {
+    errEl.style.display = 'block';
+    errEl.textContent = '現在の暗証番号と違う番号を入力してください';
+    return;
+  }
+  btn.disabled = true;
+  var _curOk = false;
+  try { await HitotsugiAuth.signInStaff(ME.id, curPw, el('chk-keep-login') ? el('chk-keep-login').checked : undefined); await verifyAuthProfile(ME.id); _curOk = true; } catch (e) { _curOk = false; }
+  if (!_curOk) {
+    btn.disabled = false;
+    errEl.style.display = 'block';
+    errEl.textContent = '現在の暗証番号（パスワード）が正しくありません';
     return;
   }
 
@@ -717,9 +764,19 @@ async function boot(){
   show('pg-loading');
   try{
     if(window.PorteAuth)await PorteAuth.ensureAuth(SB);
+    await verifyAuthProfile(ME && ME.id);
+    // 有給付与計算に必要な入職日・週勤務日数を本人分だけ取得する（修正SQL_14）
+    try{
+      var _pp=await SB.rpc('get_my_paid_leave_profile');
+      if(!_pp.error&&_pp.data&&_pp.data.length){
+        if(_pp.data[0].startDate)ME.startDate=_pp.data[0].startDate;
+        if(_pp.data[0].weeklyDays!==null&&_pp.data[0].weeklyDays!==undefined)ME.weeklyDays=_pp.data[0].weeklyDays;
+      }
+    }catch(e){}
     // 勤務パターン
     var r1=await SB.from('設定').select('value').eq('key','shiftPatterns').limit(1);
-    try{PATS=JSON.parse((r1.data&&r1.data[0]&&r1.data[0].value)||'[]');}catch(e){PATS=[];}
+    if(r1.error)throw r1.error;
+    try{PATS=JSON.parse((r1.data&&r1.data[0]&&r1.data[0].value)||'[]');if(!Array.isArray(PATS))PATS=[];}catch(e){PATS=[];alert('勤務パターンの設定を読み取れませんでした');}
     // GPS設定
     await loadGpsSettingsInMyPage();
     // 有給取得記録
@@ -742,8 +799,8 @@ async function boot(){
     var di=el('plr-date'); if(di)di.value=today();
     await checkAndRenderMissingAttendanceAlert();
 
-    // 友田アカウントチェック（管理者特権）
-    if(isTomoda(ME)){
+    // 管理者チェック（Authプロフィールの役割で判定）
+    if(isAdminUser()){
       el('tb-reqs').style.display='inline-block';
       await loadAdminReqs();
     }else{
@@ -759,13 +816,14 @@ async function boot(){
 (async function(){
   try{
     var sess=loadPorteSession();
-    if(sess&&(sess.id||sess.name)){
-      if(!sess.shiftPattern&&sess.id){
-        try{
-          var r=await SB.rpc('list_staff_names');
-          if(r&&r.data){var _f=r.data.find(function(x){return String(x.id)===String(sess.id)});if(_f)sess=Object.assign({},sess,_f);}
-        }catch(e2){}
-      }
+    if(sess&&sess.id){
+      // ローカル保存だけでは復元しない。Authセッションの本人と一致する場合のみ
+      await verifyAuthProfile(sess.id);
+      try{
+        var r=await SB.rpc('list_staff_names');
+        if(r&&r.data){var _f=r.data.find(function(x){return String(x.id)===String(sess.id)});if(_f)sess=Object.assign({},sess,_f);}
+      }catch(e2){}
+      if(!isStaffActive(sess)){clearPorteSession();return;}
       ME=sess;
       savePorteSession(ME);
       await boot();
@@ -789,11 +847,20 @@ function showTab(tab){
 // ─── タイムカード ─────────────────────
 async function loadTC(){
   var td=today(), dt=new Date();
+  TC_DATE=td;
   el('tc-date').textContent=dt.getFullYear()+'年'+(dt.getMonth()+1)+'月'+dt.getDate()+'日（'+DOW[dt.getDay()]+'）';
-  var r=await SB.from('スタッフ出欠').select('*').eq('staffId',ME.id).eq('date',td).limit(1);
+  var r=await SB.from('スタッフ出欠').select('*').eq('staffId',ME.id).eq('date',td);
+  if(r.error)throw r.error;
+  if(r.data&&r.data.length>1)alert('本日の勤怠記録が重複しています。管理者に確認してください');
   TC_REC=(r.data&&r.data.length)?r.data[0]:null;
   renderTC();
 }
+// 日付が変わったらタイムカード表示を当日に切り替える
+setInterval(function(){
+  if(ME&&TC_DATE&&TC_DATE!==today()&&el('pg-main').style.display!=='none'){
+    loadTC().catch(function(e){alert('日付切替時の読み込みに失敗しました: '+((e&&e.message)||e));});
+  }
+},30000);
 
 function renderTC(){
   var b=el('tc-body'); b.innerHTML='';
@@ -818,11 +885,15 @@ var GPS_SETTINGS = null;
 async function loadGpsSettingsInMyPage(){
   try {
     var r = await SB.from('設定').select('value').eq('key','gpsSettings').limit(1);
+    if (r.error) throw r.error;
     if (r.data && r.data.length > 0) {
       GPS_SETTINGS = JSON.parse(r.data[0].value || '{}');
+    } else {
+      GPS_SETTINGS = {};
     }
   } catch(e) {
-    GPS_SETTINGS = null;
+    // 取得できない場合は制限なしとして通さず、打刻時に止める
+    GPS_SETTINGS = { enabled: true, loadError: true };
   }
 }
 
@@ -841,13 +912,17 @@ async function verifyGpsLocationForClockIn(){
   if (!GPS_SETTINGS || !GPS_SETTINGS.enabled) {
     return true; // GPS制限無効時は許可
   }
-
+  if (GPS_SETTINGS.loadError) {
+    alert('⚠️ 位置情報の設定を取得できないため打刻できません。通信状態を確認して画面を更新してください。');
+    return false;
+  }
   var targetLat = parseFloat(GPS_SETTINGS.lat);
   var targetLng = parseFloat(GPS_SETTINGS.lng);
-  var allowedRadius = parseInt(GPS_SETTINGS.radius) || 200;
+  var allowedRadius = parseInt(GPS_SETTINGS.radius, 10);
 
-  if (isNaN(targetLat) || isNaN(targetLng)) {
-    return true; // 設定未登録時は許可
+  if (isNaN(targetLat) || isNaN(targetLng) || targetLat < -90 || targetLat > 90 || targetLng < -180 || targetLng > 180 || !(allowedRadius > 0)) {
+    alert('⚠️ 位置情報の設定が正しくありません。管理者に確認してください。');
+    return false;
   }
 
   if (!navigator.geolocation) {
@@ -880,33 +955,46 @@ async function verifyGpsLocationForClockIn(){
 
 async function clockIn(){
   var btn=el('btn-in'); if(btn)btn.disabled=true;
-  var isGpsOk = await verifyGpsLocationForClockIn();
-  if(!isGpsOk){ if(btn)btn.disabled=false; return; }
-
-  var t=nowTime(), td=today();
   try{
+    if(TC_DATE!==today()){await loadTC();alert('日付が変わったため表示を更新しました。もう一度打刻してください');return;}
+    var isGpsOk = await verifyGpsLocationForClockIn();
+    if(!isGpsOk){ if(btn)btn.disabled=false; return; }
+    var t=nowTime(), td=today();
+    if(TC_REC&&TC_REC.startTime){alert('すでに出勤打刻されています');await loadTC();return;}
     if(TC_REC){
-      mustAffected(await SB.from('スタッフ出欠').update({startTime:t}).eq('id',TC_REC.id).select());
+      var upd=await SB.from('スタッフ出欠').update({startTime:t}).eq('id',TC_REC.id).eq('staffId',ME.id).is('startTime',null).select();
+      if(upd.error)throw upd.error;
+      if(!upd.data||upd.data.length===0)throw new Error('すでに打刻されているか、記録が更新されました');
       TC_REC.startTime=t;
     }else{
-      var id='sa'+Date.now();
-      mustAffected(await SB.from('スタッフ出欠').insert({id:id,staffId:ME.id,date:td,startTime:t}).select());
+      var id='sa'+Date.now()+Math.random().toString(36).substr(2,5);
+      var ins=await SB.from('スタッフ出欠').insert({id:id,staffId:ME.id,date:td,startTime:t}).select();
+      if(ins.error){
+        if(ins.error.code==='23505'){await loadTC();alert('すでに出勤打刻されています');return;}
+        throw ins.error;
+      }
+      mustAffected(ins);
       TC_REC={id:id,staffId:ME.id,date:td,startTime:t,endTime:null};
     }
     renderTC();
-  }catch(e){alert('打刻できませんでした: '+(e.message||e)); if(btn)btn.disabled=false;}
+  }catch(e){alert('打刻できませんでした: '+((e&&e.message)||e)); if(btn)btn.disabled=false;}
 }
 
 async function clockOut(){
   var btn=el('btn-out'); if(btn)btn.disabled=true;
-  var isGpsOk = await verifyGpsLocationForClockIn();
-  if(!isGpsOk){ if(btn)btn.disabled=false; return; }
-
-  var t=nowTime();
   try{
-    mustAffected(await SB.from('スタッフ出欠').update({endTime:t}).eq('id',TC_REC.id).select());
+    if(TC_DATE!==today()){await loadTC();alert('日付が変わったため表示を更新しました。退勤打刻は管理者に確認してください');return;}
+    if(!TC_REC||!TC_REC.startTime){alert('出勤記録がありません');await loadTC();return;}
+    if(TC_REC.endTime){alert('すでに退勤打刻されています');await loadTC();return;}
+    var isGpsOk = await verifyGpsLocationForClockIn();
+    if(!isGpsOk){ if(btn)btn.disabled=false; return; }
+    var t=nowTime();
+    if(t<TC_REC.startTime){alert('退勤時刻が出勤時刻より前です。管理者に確認してください');if(btn)btn.disabled=false;return;}
+    var upd=await SB.from('スタッフ出欠').update({endTime:t}).eq('id',TC_REC.id).eq('staffId',ME.id).is('endTime',null).not('startTime','is',null).select();
+    if(upd.error)throw upd.error;
+    if(!upd.data||upd.data.length===0)throw new Error('すでに打刻されているか、記録が更新されました');
     TC_REC.endTime=t; renderTC();
-  }catch(e){alert('打刻できませんでした: '+(e.message||e)); if(btn)btn.disabled=false;}
+  }catch(e){alert('打刻できませんでした: '+((e&&e.message)||e)); if(btn)btn.disabled=false;}
 }
 
 // ─── シフト ──────────────────────────
@@ -914,17 +1002,20 @@ function shiftPrev(){var p=SHIFT_YM.split('-'),m=parseInt(p[1])-1,y=parseInt(p[0
 function shiftNext(){var p=SHIFT_YM.split('-'),m=parseInt(p[1])+1,y=parseInt(p[0]);if(m>12){m=1;y++;}SHIFT_YM=y+'-'+pad(m);renderShift();}
 function shiftNow(){SHIFT_YM=nowYM();renderShift();}
 
+var _shiftSeq=0,_attSeq=0;
 async function renderShift(){
+  var _seq=++_shiftSeq;
   el('shift-ym').textContent=fmtYM(SHIFT_YM);
   var b=el('shift-body'); b.innerHTML='<p style="color:var(--sub);text-align:center;padding:12px">読み込み中...</p>';
   var data=await safeQueryAll(function(){return SB.from('シフト').select('*').eq('staffId',ME.id).like('date',SHIFT_YM+'%').order('date',{ascending:true}).order('id',{ascending:true});},'シフト');
+  if(_seq!==_shiftSeq)return;
   var map={}; data.forEach(function(r){map[r.date]=r.pattern;});
   var p=SHIFT_YM.split('-'),y=parseInt(p[0]),m=parseInt(p[1]),dim=new Date(y,m,0).getDate(),td=today(),wdays=0,html='';
   for(var d=1;d<=dim;d++){
     var ds=SHIFT_YM+'-'+pad(d),di=new Date(y,m-1,d).getDay(),pat=map[ds]||'',isToday=ds===td;
     var po=PATS.find(function(x){return x.name===pat;});
     var ph='';
-    if(po){ph='<span class="pat" style="background:'+esc(po.color)+'">'+esc(po.name)+'</span> <span style="color:var(--sub);font-size:11px">'+esc(po.startTime)+'〜'+esc(po.endTime)+'</span>';wdays++;}
+    if(po){ph='<span class="pat" style="background:'+(/^[#a-zA-Z0-9(),. %]+$/.test(String(po.color||''))?esc(po.color):'#888')+'">'+esc(po.name)+'</span> <span style="color:var(--sub);font-size:11px">'+esc(po.startTime)+'〜'+esc(po.endTime)+'</span>';wdays++;}
     else if(pat==='有給'){ph='<span class="pat" style="background:#1565c0">有給</span>';wdays++;}
     else if(pat==='有給（午前半休）'){ph='<span class="pat" style="background:#1976d2">有給AM</span> <span style="color:var(--sub);font-size:11px">13:00〜18:00</span>';wdays++;}
     else if(pat==='有給（午後半休）'){ph='<span class="pat" style="background:#0288d1">有給PM</span> <span style="color:var(--sub);font-size:11px">09:00〜13:00</span>';wdays++;}
@@ -947,14 +1038,19 @@ function attNext(){var p=ATT_YM.split('-'),m=parseInt(p[1])+1,y=parseInt(p[0]);i
 function attNow(){ATT_YM=nowYM();renderAtt();}
 
 async function renderAtt(){
+  var _seq=++_attSeq;
   el('att-ym').textContent=fmtYM(ATT_YM);
   var data=await safeQueryAll(function(){return SB.from('スタッフ出欠').select('*').eq('staffId',ME.id).like('date',ATT_YM+'%').order('date',{ascending:true}).order('id',{ascending:true});},'出勤実績');
+  if(_seq!==_attSeq)return;
   var recs=data.filter(function(r){return r.startTime;});
   var tmin=0;
   recs.forEach(function(r){
     var sp=r.startTime.split(':'),ep=(r.endTime||'').split(':');
-    if(ep.length<2)return;
-    tmin+=Math.max(0,parseInt(ep[0])*60+parseInt(ep[1])-parseInt(sp[0])*60-parseInt(sp[1])-(r.breakMin!==undefined&&r.breakMin!==null&&r.breakMin!==''?parseInt(r.breakMin):60));
+    if(ep.length<2||sp.length<2)return;
+    var brk=(r.breakMin!==undefined&&r.breakMin!==null&&r.breakMin!=='')?parseInt(r.breakMin,10):60;
+    if(isNaN(brk)||brk<0)brk=60;
+    var dur=parseInt(ep[0])*60+parseInt(ep[1])-parseInt(sp[0])*60-parseInt(sp[1])-brk;
+    if(dur>0)tmin+=dur;
   });
   var plD=PL_USAGES.filter(function(u){return(u.date||'').indexOf(ATT_YM)===0;}).reduce(function(s,u){return s+(Number(u.days)||0);},0);
   el('att-sum').innerHTML=
@@ -963,7 +1059,7 @@ async function renderAtt(){
     '<div class="sum-i"><div class="v">'+plD+'</div><div class="l">有給取得</div></div>';
   var html='';
   recs.forEach(function(r){
-    var di=new Date(r.date).getDay();
+    var _rd=parseDateLocal(r.date); var di=_rd?_rd.getDay():0;
     var recData=JSON.stringify({date:r.date,startTime:r.startTime,endTime:r.endTime||'',breakMin:(r.breakMin!==undefined&&r.breakMin!==null&&r.breakMin!==''?r.breakMin:60)});
     var shift=r.shift||'';
     var timeDisp='';
@@ -1017,26 +1113,35 @@ function renderPaid(){
   PL_USAGES.slice().sort(function(a,b){return(b.date||'').localeCompare(a.date||'');}).forEach(function(u){
     uh+='<div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0ebe5">'
       +'<span style="color:var(--sub);font-size:12px">'+fmtD(u.date)+'<br>'+esc(u.reason||'-')+'</span>'
-      +'<span style="font-weight:700;color:var(--paid)">'+u.days+'日</span></div>';
+      +'<span style="font-weight:700;color:var(--paid)">'+esc(u.days)+'日</span></div>';
   });
+  var unalloc=PL_USAGES.filter(function(u){return !u.grantId;});
+  if(unalloc.length)uh+='<p style="color:#c62828;font-size:11px;padding:8px 0">※付与回が未設定の取得記録が'+unalloc.length+'件あります。残日数に反映されていないため管理者に確認してください</p>';
+  if(!PL_GRANTS.length)uh+='<p style="color:#c62828;font-size:11px;padding:8px 0">※入職日が未登録のため付与履歴を計算できません</p>';
   el('pl-used').innerHTML=uh||'<p style="color:var(--sub);text-align:center;padding:12px">取得履歴がありません</p>';
 }
 
 // 有給申請
 el('btn-plr').onclick=async function(){
-  var date=el('plr-date').value, reason=el('plr-reason').value, btn=this;
-  if(!date){alert('取得日を選択してください');return;}
+  var date=el('plr-date').value, reason=el('plr-reason').value.trim(), btn=this;
+  if(!isValidDateStr(date)){alert('取得日を正しく選択してください');return;}
+  if(reason.length>200){alert('理由は200文字以内で入力してください');return;}
   var days=PLR_TYPE==='有給'?1:0.5;
-  if(calcBal(PL_GRANTS,PL_USAGES)<days){alert('有給残日数が不足しています');return;}
-  var dup=PLR_LIST.find(function(r){return r.date===date&&r.status==='pending';});
-  if(dup){alert('同じ日付で承認待ちの申請があります');return;}
+  if(date<today()&&!confirm('過去の日付です。この日付で申請しますか？'))return;
   btn.disabled=true; btn.textContent='申請中...';
   try{
-    var r=await safeInsert('有給申請',{id:'plr'+Date.now(),staffId:ME.id,date:date,type:PLR_TYPE,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
+    // 申請直前に最新データで残日数・重複を確認する
+    var usages=await fetchAllStrict(function(){return SB.from('有給取得記録').select('*').eq('staffId',ME.id).order('date',{ascending:true}).order('id',{ascending:true});},'有給取得記録');
+    var reqs=await fetchAllStrict(function(){return SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'有給申請');
+    PL_USAGES=usages; PLR_LIST=reqs;
+    if(!planGrantAllocation(PL_GRANTS,usages,date,days)){alert('取得日時点で充当できる有給残日数が不足しています（残'+calcBalAt(PL_GRANTS,usages,date)+'日）');return;}
+    if(reqs.find(function(r){return r.date===date&&(r.status==='pending'||r.status==='approved');})){alert('同じ日付で申請済み（承認待ち・承認済み）です');return;}
+    if(usages.find(function(u){return u.date===date;})){alert('同じ日付の有給取得記録がすでにあります');return;}
+    await safeInsert('有給申請',{id:'plr'+Date.now()+Math.random().toString(36).substr(2,5),staffId:ME.id,date:date,type:PLR_TYPE,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
     el('plr-date').value=today(); el('plr-reason').value='';
     PLR_LIST=await safeQueryAll(function(){return SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'有給申請');
-    renderPLRList(); alert('✅ 申請しました');
-  }catch(e){alert('申請失敗: '+(e.message||e));}
+    renderPLRList(); renderPaid(); alert('✅ 申請しました');
+  }catch(e){alert('申請失敗: '+((e&&e.message)||e));}
   finally{btn.disabled=false;btn.textContent='申請する';}
 };
 
@@ -1044,14 +1149,15 @@ function renderPLRList(){
   if(!PLR_LIST.length){el('plr-list').innerHTML='<p style="color:var(--sub);text-align:center;padding:12px">申請履歴がありません</p>';return;}
   var h='';
   PLR_LIST.forEach(function(r){
-    var sl=r.status==='pending'?'承認待ち':r.status==='approved'?'承認済み':'却下';
+    var sl=r.status==='pending'?'承認待ち':r.status==='approved'?'承認済み':r.status==='cancelled'?'取消済み':'却下';
+    var stCls=['pending','approved','rejected','cancelled'].indexOf(r.status)>=0?r.status:'rejected';
     var tl=r.type==='有給'?'全日':r.type==='午前半休'?'午前半休':'午後半休';
-    h+='<div class="plr-i '+r.status+'">'
+    h+='<div class="plr-i '+stCls+'">'
       +'<div style="display:flex;justify-content:space-between;align-items:center">'
       +'<b>'+fmtD(r.date)+' '+tl+'</b><span class="badge '+r.status+'">'+sl+'</span></div>'
       +(r.reason?'<div style="font-size:11px;color:var(--sub);margin-top:4px">'+esc(r.reason)+'</div>':'')
       +(r.comment?'<div style="font-size:11px;color:#c62828;margin-top:2px">'+esc(r.comment)+'</div>':'')
-      +(r.status==='pending'?'<div style="margin-top:6px"><button onclick="cancelPLR(\''+r.id+'\')" style="background:none;border:1px solid #ccc;border-radius:6px;padding:3px 10px;font-size:11px;color:var(--sub);cursor:pointer">取り消す</button></div>':'')
+      +(r.status==='pending'?'<div style="margin-top:6px"><button onclick="cancelPLR(\''+escJs(r.id)+'\')" style="background:none;border:1px solid #ccc;border-radius:6px;padding:3px 10px;font-size:11px;color:var(--sub);cursor:pointer">取り消す</button></div>':'')
       +'</div>';
   });
   el('plr-list').innerHTML=h;
@@ -1060,7 +1166,9 @@ function renderPLRList(){
 async function cancelPLR(id){
   if(!confirm('申請を取り消しますか？'))return;
   try{
-    mustAffected(await SB.from('有給申請').delete().eq('id',id).select());
+    var upd=await SB.from('有給申請').update({status:'cancelled'}).eq('id',id).eq('staffId',ME.id).eq('status','pending').select();
+    if(upd.error)throw upd.error;
+    if(!upd.data||upd.data.length===0)throw new Error('すでに処理済みの申請です。画面を更新してください');
     PLR_LIST=await safeQueryAll(function(){return SB.from('有給申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'有給申請');
     renderPLRList();
   }catch(e){alert('失敗: '+e.message);}
@@ -1080,26 +1188,30 @@ function openModal(title,bodyHtml){
 function openShiftCR(row){
   var date=row.getAttribute('data-date');
   var cur=row.getAttribute('data-pat')||'';
-  var dow=DOW[new Date(date).getDay()];
+  var _od=parseDateLocal(date); var dow=_od?DOW[_od.getDay()]:'';
   var opts='';
   PATS.forEach(function(p){opts+='<option value="'+esc(p.name)+'"'+(p.name===cur?' selected':'')+'>'+esc(p.name)+' ('+esc(p.startTime)+'〜'+esc(p.endTime)+')</option>';});
   opts+='<option value="休"'+(cur==='休'?' selected':'')+'>休み</option>';
   openModal('シフト変更申請',
     '<p style="font-size:12px;color:var(--sub);margin-bottom:10px">'+fmtD(date)+'（'+dow+'）</p>'
-    +'<div style="background:#f5f0ea;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px">現在: <b>'+(cur||'未設定')+'</b></div>'
+    +'<div style="background:#f5f0ea;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px">現在: <b>'+esc(cur||'未設定')+'</b></div>'
     +'<label>希望するシフト</label><select id="cr-pat" style="margin-top:4px">'+opts+'</select>'
     +'<label style="margin-top:10px">理由・備考</label><textarea id="cr-reason" rows="3" placeholder="理由を入力"></textarea>'
     +'<button class="sub-btn" id="cr-submit" style="margin-top:12px">申請する</button>'
   );
   el('cr-submit').onclick=async function(){
-    var pat=el('cr-pat').value, reason=el('cr-reason').value, btn=this;
+    var pat=el('cr-pat').value, reason=el('cr-reason').value.trim(), btn=this;
+    if(!pat){alert('希望するシフトを選択してください');return;}
+    if(reason.length>500){alert('理由は500文字以内で入力してください');return;}
     btn.disabled=true; btn.textContent='送信中...';
     try{
+      var _dup=await fetchAllStrict(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).eq('type','shift').eq('date',date).eq('status','pending').order('id',{ascending:true});},'変更申請');
+      if(_dup.length){alert('同じ日付で承認待ちのシフト変更申請があります');return;}
       var reqData = JSON.stringify({requestedPattern:pat, reason:reason});
       var r=await safeInsert('変更申請',{id:'cr'+Date.now(),staffId:ME.id,type:'shift',date:date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
       MY_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請');
       renderMyShiftReqs();
-      if(isTomoda(ME)) await loadAdminReqs();
+      if(isAdminUser()) await loadAdminReqs();
       hide('modal'); alert('✅ シフト変更申請を送信しました');
     }catch(e){alert('送信失敗: '+(e.message||e));}
     finally{btn.disabled=false;btn.textContent='申請する';}
@@ -1114,14 +1226,20 @@ async function checkAndRenderMissingAttendanceAlert(){
 
   var td=today();
   // 過去35日間のスタッフ出欠レコードを取得（前月〜当日の前日まで）
-  var pastRecords=await safeQuery(
+  var pastRecords;
+  try{
+    pastRecords=await safeQuery(
     SB.from('スタッフ出欠')
       .select('*')
       .eq('staffId', ME.id)
       .lt('date', td)
       .order('date', { ascending: false })
       .limit(35)
-  );
+    );
+  }catch(e){
+    c.innerHTML='<div class="card" style="color:#c62828;font-weight:700">打刻漏れの確認に失敗しました。画面を更新してください</div>';
+    return;
+  }
 
   // 未退勤レコード（出勤はあるが退勤がない過去日）
   var missingOutList=pastRecords.filter(function(r){
@@ -1158,7 +1276,7 @@ async function checkAndRenderMissingAttendanceAlert(){
 
   // 未申請の日付
   unappliedList.forEach(function(r){
-    var di=new Date(r.date).getDay();
+    var _rd=parseDateLocal(r.date); var di=_rd?_rd.getDay():0;
     var recData=JSON.stringify({
       date: r.date,
       startTime: r.startTime,
@@ -1177,7 +1295,7 @@ async function checkAndRenderMissingAttendanceAlert(){
   // 申請中の日付
   pendingList.forEach(function(item){
     var r=item.rec;
-    var di=new Date(r.date).getDay();
+    var _rd=parseDateLocal(r.date); var di=_rd?_rd.getDay():0;
     html += '<div style="margin-top:6px;background:#fefce8;border-radius:8px;padding:9px 12px;border:1px solid #fef08a;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">'
       + '  <div>'
       + '    <span style="font-weight:700;font-size:13px;color:#333">' + fmtD(r.date) + '（' + DOW[di] + '）</span>'
@@ -1194,7 +1312,7 @@ async function checkAndRenderMissingAttendanceAlert(){
   if(unappliedList.length > 0 && !window._missingAttAlertShown){
     window._missingAttAlertShown = true;
     var datesStr = unappliedList.map(function(r){
-      var di = new Date(r.date).getDay();
+      var _md2=parseDateLocal(r.date); var di=_md2?_md2.getDay():0;
       return fmtD(r.date) + '（' + DOW[di] + '）出勤: ' + r.startTime + '〜 (退勤未打刻)';
     }).join('\n');
     setTimeout(function(){
@@ -1222,12 +1340,12 @@ function openAttCR(target){
     rec=target;
   }
   if(!rec || !rec.date) return;
-  var dow=DOW[new Date(rec.date).getDay()];
-  var curDisp = (rec.startTime || '未出勤') + '〜' + (rec.endTime ? esc(rec.endTime) : '<span style="color:#dc2626;font-weight:700">退勤未打刻</span>');
+  var _ad=parseDateLocal(rec.date); var dow=_ad?DOW[_ad.getDay()]:'';
+  var curDisp = esc(rec.startTime || '未出勤') + '〜' + (rec.endTime ? esc(rec.endTime) : '<span style="color:#dc2626;font-weight:700">退勤未打刻</span>');
   var bMin = (rec.breakMin!==undefined&&rec.breakMin!==null&&rec.breakMin!=='')?rec.breakMin:60;
   openModal('勤怠修正申請',
     '<p style="font-size:12px;color:var(--sub);margin-bottom:10px">'+fmtD(rec.date)+'（'+dow+'）</p>'
-    +'<div style="background:#f5f0ea;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px">現在: <b>'+curDisp+'</b>（休憩'+bMin+'分）</div>'
+    +'<div style="background:#f5f0ea;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:13px">現在: <b>'+curDisp+'</b>（休憩'+esc(bMin)+'分）</div>'
     +'<div class="grid2"><div><label>出勤時刻</label><input type="time" id="cr-in" value="'+esc(rec.startTime||'')+'"></div>'
     +'<div><label>退勤時刻</label><input type="time" id="cr-out" value="'+esc(rec.endTime||'')+'"></div></div>'
     +'<label style="margin-top:10px">休憩（分）</label><input type="number" id="cr-brk" value="'+bMin+'" style="width:100px">'
@@ -1235,17 +1353,25 @@ function openAttCR(target){
     +'<button class="sub-btn" id="cr-submit" style="margin-top:12px">申請する</button>'
   );
   el('cr-submit').onclick=async function(){
-    var st=el('cr-in').value,et=el('cr-out').value,brk=el('cr-brk').value,reason=el('cr-reason').value,btn=this;
+    var st=el('cr-in').value,et=el('cr-out').value,brk=el('cr-brk').value,reason=el('cr-reason').value.trim(),btn=this;
     if(!st||!et){alert('出退勤時刻を入力してください');return;}
+    if(et<=st){alert('退勤時刻は出勤時刻より後にしてください');return;}
+    var brkNum=parseInt(brk,10);
+    if(isNaN(brkNum)||brkNum<0||brkNum>720){alert('休憩時間は0〜720分で入力してください');return;}
+    brk=String(brkNum);
+    if(rec.date>today()){alert('未来日の勤怠修正は申請できません');return;}
     if(!reason){alert('修正理由を入力してください');return;}
+    if(reason.length>500){alert('修正理由は500文字以内で入力してください');return;}
     btn.disabled=true; btn.textContent='送信中...';
     try{
+      var _dup2=await fetchAllStrict(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).eq('type','attendance').eq('date',rec.date).eq('status','pending').order('id',{ascending:true});},'変更申請');
+      if(_dup2.length){alert('同じ日付で承認待ちの勤怠修正申請があります');return;}
       var reqData = JSON.stringify({startTime:st,endTime:et,breakMin:brk,reason:reason});
       var r=await safeInsert('変更申請',{id:'cr'+Date.now(),staffId:ME.id,type:'attendance',date:rec.date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
       MY_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請');
       renderMyShiftReqs();
       await checkAndRenderMissingAttendanceAlert();
-      if(isTomoda(ME)) await loadAdminReqs();
+      if(isAdminUser()) await loadAdminReqs();
       hide('modal'); alert('✅ 勤怠修正申請を送信しました');
     }catch(e){alert('送信失敗: '+(e.message||e));}
     finally{btn.disabled=false;btn.textContent='申請する';}
@@ -1289,7 +1415,7 @@ function isStaffActive(s, targetDate){
 
 // ─── 管理者・全申請履歴処理（友田専用） ──────────────────
 async function loadAdminReqs(){
-  if(!isTomoda(ME)) return;
+  if(!isAdminUser()) return;
   var sRes=await safeQuery(SB.rpc('list_staff_names'));
   ALL_STAFF=sRes||[];
   var sel=el('req-filter-staff');
@@ -1306,13 +1432,13 @@ async function loadAdminReqs(){
 
     var opts = '<option value="">全スタッフ（在籍中）</option>';
     activeStaff.forEach(function(s){
-      opts += '<option value="'+s.id+'">'+esc(s.name)+'</option>';
+      opts += '<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>';
     });
     if(inactiveStaff.length > 0){
       opts += '<option value="" disabled>── 入職前・退職済 ──</option>';
       inactiveStaff.forEach(function(s){
         var note = (s.startDate && s.startDate > today()) ? ' (入職前)' : ' (退職)';
-        opts += '<option value="'+s.id+'">'+esc(s.name)+note+'</option>';
+        opts += '<option value="'+esc(s.id)+'">'+esc(s.name)+esc(note)+'</option>';
       });
     }
     sel.innerHTML=opts;
@@ -1331,7 +1457,7 @@ function staffNameById(staffId){
 }
 
 function renderAdminReqs(){
-  if(!isTomoda(ME)) return;
+  if(!isAdminUser()) return;
   var filterStaff=el('req-filter-staff')?el('req-filter-staff').value:'';
   var filterType=el('req-filter-type')?el('req-filter-type').value:'all';
   var filterStatus=el('req-filter-status')?el('req-filter-status').value:'pending';
@@ -1405,7 +1531,7 @@ function renderAdminReqs(){
   var html='';
   list.forEach(function(r){
     var sName=staffNameById(r.staffId);
-    var sl=r.status==='pending'?'承認待ち':r.status==='approved'?'承認済み':'却下';
+    var sl=r.status==='pending'?'承認待ち':r.status==='approved'?'承認済み':r.status==='cancelled'?'取消済み':'却下';
     var typeTitle='', typeBadgeBg='#3d5a3e';
     var detailText='';
 
@@ -1444,20 +1570,21 @@ function renderAdminReqs(){
 
     var createdFmt = r.createdAt ? new Date(r.createdAt).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
 
-    html+='<div class="plr-i '+r.status+'" style="margin-bottom:10px;padding:12px;">'+
+    var _stCls=['pending','approved','rejected','cancelled'].indexOf(r.status)>=0?r.status:'rejected';
+    html+='<div class="plr-i '+_stCls+'" style="margin-bottom:10px;padding:12px;">'+
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'+
         '<div><span class="pat" style="background:'+typeBadgeBg+';margin-right:6px;">'+typeTitle+'</span><b>'+esc(sName)+'</b></div>'+
-        '<span class="badge '+r.status+'">'+sl+'</span>'+
+        '<span class="badge '+stCls+'">'+sl+'</span>'+
       '</div>'+
       '<div style="font-size:13px;margin:4px 0;">対象日: <b>'+fmtD(r.date)+'</b> ｜ '+detailText+'</div>'+
       (reqReason?'<div style="font-size:12px;color:#333;margin-top:6px;background:#f5f0ea;padding:6px 10px;border-radius:6px;">💬 <b>申請メッセージ:</b> '+esc(reqReason)+'</div>':'')+
       (r.comment?'<div style="font-size:12px;color:#c62828;margin-top:4px;background:rgba(0,0,0,0.03);padding:4px 8px;border-radius:4px;">コメント: '+esc(r.comment)+'</div>':'')+
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:6px;border-top:1px dashed #eee;font-size:11px;color:#999;">'+
         '<span>申請日時: '+createdFmt+'</span>'+
-        (r.status==='pending'?
+        ((r.status==='pending'||(r.status==='approved'&&r.source==='paid_request'))?
           '<div>'+
-            '<button onclick="approveAdminReq(\''+r.source+'\',\''+r.id+'\')" style="background:var(--grn);color:#fff;border:none;border-radius:6px;padding:4px 12px;font-size:11px;font-weight:700;cursor:pointer;margin-right:6px;">✅ 承認</button>'+
-            '<button onclick="rejectAdminReq(\''+r.source+'\',\''+r.id+'\')" style="background:#c62828;color:#fff;border:none;border-radius:6px;padding:4px 12px;font-size:11px;font-weight:700;cursor:pointer;">❌ 却下</button>'+
+            '<button onclick="approveAdminReq(\''+escJs(r.source)+'\',\''+escJs(r.id)+'\')" style="background:var(--grn);color:#fff;border:none;border-radius:6px;padding:4px 12px;font-size:11px;font-weight:700;cursor:pointer;margin-right:6px;">✅ '+(r.status==='approved'?'反映を再試行':'承認')+'</button>'+
+            (r.status==='pending'?'<button onclick="rejectAdminReq(\''+escJs(r.source)+'\',\''+escJs(r.id)+'\')" style="background:#c62828;color:#fff;border:none;border-radius:6px;padding:4px 12px;font-size:11px;font-weight:700;cursor:pointer;">❌ 却下</button>':'')+
           '</div>':''
         )+
       '</div>'+
@@ -1468,63 +1595,134 @@ function renderAdminReqs(){
 }
 
 // 承認処理
+var _adminReqBusy = {};
+async function _claimRequest(table,id,comment){
+  var upd=await SB.from(table).update({status:'approved',comment:comment}).eq('id',id).eq('status','pending').select();
+  if(upd.error)throw upd.error;
+  if(!upd.data||upd.data.length===0)throw new Error('すでに処理済みの申請です。画面を更新してください');
+  return upd.data[0];
+}
+async function _upsertShiftPattern(staffId,date,pattern){
+  var ex=await SB.from('シフト').select('id').eq('staffId',staffId).eq('date',date);
+  if(ex.error)throw ex.error;
+  if(ex.data&&ex.data.length>1)throw new Error('シフト記録が重複しています（'+date+'）');
+  if(ex.data&&ex.data.length===1){
+    var upd=await SB.from('シフト').update({pattern:pattern}).eq('id',ex.data[0].id).select();
+    if(upd.error)throw upd.error;
+    mustAffected(upd);
+  }else{
+    var ins=await SB.from('シフト').insert([{id:'sh'+Date.now()+Math.random().toString(36).substr(2,5),staffId:staffId,date:date,pattern:pattern}]).select();
+    if(ins.error){
+      if(ins.error.code==='23505'){
+        var re=await SB.from('シフト').select('id').eq('staffId',staffId).eq('date',date).limit(1);
+        if(re.error||!re.data||!re.data.length)throw ins.error;
+        var upd2=await SB.from('シフト').update({pattern:pattern}).eq('id',re.data[0].id).select();
+        if(upd2.error)throw upd2.error;
+        mustAffected(upd2);
+        return;
+      }
+      throw ins.error;
+    }
+    mustAffected(ins);
+  }
+}
 async function approveAdminReq(source, id){
-  var comment = prompt('承認コメント（任意）:') || '';
+  if(!isAdminUser()){alert('管理者だけが承認できます');return;}
+  var busyKey=source+':'+id;
+  if(_adminReqBusy[busyKey])return;
+  var comment = prompt('承認コメント（任意）:');
+  if(comment===null)return; // キャンセル時は実行しない
+  _adminReqBusy[busyKey]=true;
+  var claimedTable=null, partialNote='';
   try{
     if(source==='paid_request'){
-      var req = ADMIN_PAID_REQS.find(function(x){return x.id===id;});
-      if(!req) return;
-      mustAffected(await SB.from('有給申請').update({status:'approved', comment:comment}).eq('id',id).select());
+      // 最新の申請・取得記録・スタッフ情報で事前確認してから承認を確定する
+      var reqRows=await fetchAllStrict(function(){return SB.from('有給申請').select('*').eq('id',id).order('id',{ascending:true});},'有給申請');
+      var req=reqRows[0];
+      if(!req)throw new Error('申請が見つかりません');
+      var _resumeApproved=(req.status==='approved');
+      if(req.status!=='pending'&&!_resumeApproved)throw new Error('すでに処理済みの申請です。画面を更新してください');
+      if(!isValidDateStr(req.date))throw new Error('申請日が正しくありません');
       var days = req.type==='有給'?1:0.5;
-      await safeInsert('有給取得記録',{id:'pl'+Date.now(), staffId:req.staffId, date:req.date, days:days, reason:req.reason||'有給申請承認'});
-      var shiftPat = req.type==='有給'?'有給':req.type==='午前半休'?'有給（午前半休）':'有給（午後半休）';
-      var sEx = await SB.from('シフト').select('id').eq('staffId',req.staffId).eq('date',req.date).limit(1);
-      if(sEx.data && sEx.data.length>0){
-        mustAffected(await SB.from('シフト').update({pattern:shiftPat}).eq('id',sEx.data[0].id).select());
-      }else{
-        await safeInsert('シフト',{id:'sh'+Date.now(), staffId:req.staffId, date:req.date, pattern:shiftPat});
+      var staffRows=await fetchAllStrict(function(){return SB.from('スタッフ').select('id,startDate,weeklyDays').eq('id',req.staffId).order('id',{ascending:true});},'スタッフ');
+      if(!staffRows.length||!staffRows[0].startDate)throw new Error('対象スタッフの入職日が未登録のため承認できません');
+      var usages=await fetchAllStrict(function(){return SB.from('有給取得記録').select('*').eq('staffId',req.staffId).order('date',{ascending:true}).order('id',{ascending:true});},'有給取得記録');
+      // この申請分が途中まで入っている場合は二重に引かない
+      var already=usages.filter(function(u){return String(u.id).indexOf('pl-'+id)===0;});
+      var alreadyDays=already.reduce(function(sum,u){return sum+(Number(u.days)||0);},0);
+      var otherUsages=usages.filter(function(u){return String(u.id).indexOf('pl-'+id)!==0;});
+      if(otherUsages.find(function(u){return u.date===req.date;}))throw new Error('同じ日付の有給取得記録がすでにあります');
+      var plan=null;
+      if(alreadyDays<days){
+        plan=planGrantAllocation(buildGrants(staffRows[0]),usages,req.date,Math.round((days-alreadyDays)*10)/10);
+        if(!plan)throw new Error('取得日時点で充当できる有給残日数が不足しています');
       }
-    }else{
-      var req2 = ADMIN_SHIFT_REQS.find(function(x){return x.id===id;});
-      if(!req2) return;
-      mustAffected(await SB.from('変更申請').update({status:'approved', comment:comment}).eq('id',id).select());
-      if(req2.type==='shift'){
-        var reqPattern='';
-        try{
-          var d=typeof req2.requestData==='string'?JSON.parse(req2.requestData):req2.requestData;
-          reqPattern=d.requestedPattern||'';
-        }catch(e){}
-        if(reqPattern){
-          var sEx2 = await SB.from('シフト').select('id').eq('staffId',req2.staffId).eq('date',req2.date).limit(1);
-          if(sEx2.data && sEx2.data.length>0){
-            mustAffected(await SB.from('シフト').update({pattern:reqPattern}).eq('id',sEx2.data[0].id).select());
-          }else{
-            await safeInsert('シフト',{id:'sh'+Date.now(), staffId:req2.staffId, date:req2.date, pattern:reqPattern});
+      claimedTable='有給申請';
+      if(!_resumeApproved)await _claimRequest('有給申請',id,comment);
+      try{
+        if(plan){
+          for(var i=0;i<plan.length;i++){
+            var usageId='pl-'+id+(plan.length>1||already.length?'-'+(already.length+i+1):'');
+            var ins=await SB.from('有給取得記録').insert([{id:usageId,staffId:req.staffId,date:req.date,days:plan[i].days,reason:req.reason||'有給申請承認',grantId:plan[i].grantId}]).select();
+            if(ins.error&&ins.error.code!=='23505')throw ins.error;
+            if(!ins.error)mustAffected(ins);
           }
         }
+        var shiftPat = req.type==='有給'?'有給':req.type==='午前半休'?'有給（午前半休）':'有給（午後半休）';
+        await _upsertShiftPattern(req.staffId,req.date,shiftPat);
+      }catch(inner){
+        partialNote='申請は承認済みになりましたが、反映の一部が失敗しました。申請履歴の絞り込みを「承認済み」にして再度承認を押すと、不足分だけ再試行します。\n';
+        throw inner;
+      }
+    }else{
+      var reqRows2=await fetchAllStrict(function(){return SB.from('変更申請').select('*').eq('id',id).order('id',{ascending:true});},'変更申請');
+      var req2=reqRows2[0];
+      if(!req2)throw new Error('申請が見つかりません');
+      if(req2.status!=='pending')throw new Error('すでに処理済みの申請です。画面を更新してください');
+      // 反映内容を先に検証する（承認だけ進んで反映できない状態を防ぐ）
+      var reqPattern='', attUpd=null, attInsert=null;
+      if(req2.type==='shift'){
+        try{
+          var d=typeof req2.requestData==='string'?JSON.parse(req2.requestData):req2.requestData;
+          reqPattern=(d&&d.requestedPattern)||'';
+        }catch(e){}
+        if(!reqPattern)throw new Error('希望シフトが読み取れないため承認できません');
       }else if(req2.type==='attendance'){
         var st='', et='', brk=60;
         try{
           var dObj = typeof req2.requestData==='string'?JSON.parse(req2.requestData):req2.requestData;
-          st = dObj.startTime || '';
-          et = dObj.endTime || '';
-          if(dObj.breakMin !== undefined && dObj.breakMin !== null && dObj.breakMin !== '') brk = Number(dObj.breakMin);
+          st = (dObj&&dObj.startTime) || '';
+          et = (dObj&&dObj.endTime) || '';
+          if(dObj&&dObj.breakMin !== undefined && dObj.breakMin !== null && dObj.breakMin !== '') brk = Number(dObj.breakMin);
         }catch(e){}
-        var saEx = await SB.from('スタッフ出欠').select('id,startTime,endTime,breakMin').eq('staffId',req2.staffId).eq('date',req2.date).limit(1);
-        if(saEx.data && saEx.data.length>0){
-          var upd = { endTime: et, breakMin: brk };
-          if(st) upd.startTime = st;
-          mustAffected(await SB.from('スタッフ出欠').update(upd).eq('id',saEx.data[0].id).select());
-        }else{
-          await safeInsert('スタッフ出欠',{
-            id: 'sa'+Date.now(),
-            staffId: req2.staffId,
-            date: req2.date,
-            startTime: st || '09:00',
-            endTime: et || '18:00',
-            breakMin: brk
-          });
+        if(!st||!et||et<=st)throw new Error('修正時刻が正しくないため承認できません');
+        if(isNaN(brk)||brk<0||brk>720)throw new Error('休憩時間が正しくないため承認できません');
+        attUpd={startTime:st,endTime:et,breakMin:brk};
+      }else{
+        throw new Error('不明な申請種別のため承認できません');
+      }
+      claimedTable='変更申請';
+      await _claimRequest('変更申請',id,comment);
+      try{
+        if(req2.type==='shift'){
+          await _upsertShiftPattern(req2.staffId,req2.date,reqPattern);
+        }else if(req2.type==='attendance'){
+          var saEx = await SB.from('スタッフ出欠').select('id').eq('staffId',req2.staffId).eq('date',req2.date);
+          if(saEx.error)throw saEx.error;
+          if(saEx.data&&saEx.data.length>1)throw new Error('勤怠記録が重複しています');
+          if(saEx.data&&saEx.data.length===1){
+            var upd=await SB.from('スタッフ出欠').update(attUpd).eq('id',saEx.data[0].id).select();
+            if(upd.error)throw upd.error;
+            mustAffected(upd);
+          }else{
+            var ins2=await SB.from('スタッフ出欠').insert([{id:'sa'+Date.now()+Math.random().toString(36).substr(2,5),staffId:req2.staffId,date:req2.date,startTime:attUpd.startTime,endTime:attUpd.endTime,breakMin:attUpd.breakMin}]).select();
+            if(ins2.error)throw ins2.error;
+            mustAffected(ins2);
+          }
         }
+      }catch(inner2){
+        partialNote='申請は承認済みになりましたが、反映が失敗しました。内容を確認して手動で反映してください。\n';
+        throw inner2;
       }
     }
     alert('✅ 承認しました。出欠・シフトデータに反映しました');
@@ -1532,24 +1730,37 @@ async function approveAdminReq(source, id){
     await renderShift();
     await checkAndRenderMissingAttendanceAlert();
     await renderAtt();
+    if(source==='paid_request'){
+      PL_USAGES=await safeQueryAll(function(){return SB.from('有給取得記録').select('*').eq('staffId',ME.id).order('date',{ascending:true}).order('id',{ascending:true});},'有給取得記録');
+      renderPaid();
+    }
   }catch(e){
-    alert('承認エラー: '+(e.message||e));
+    alert('承認エラー: '+partialNote+((e&&e.message)||e));
+    try{await loadAdminReqs();}catch(e2){}
+  }finally{
+    delete _adminReqBusy[busyKey];
   }
 }
 
 // 却下処理
 async function rejectAdminReq(source, id){
-  var comment = prompt('却下理由・コメント（任意）:') || '';
+  if(!isAdminUser()){alert('管理者だけが却下できます');return;}
+  var busyKey=source+':'+id;
+  if(_adminReqBusy[busyKey])return;
+  var comment = prompt('却下理由・コメント（任意）:');
+  if(comment===null)return; // キャンセル時は実行しない
+  _adminReqBusy[busyKey]=true;
   try{
-    if(source==='paid_request'){
-      mustAffected(await SB.from('有給申請').update({status:'rejected', comment:comment}).eq('id',id).select());
-    }else{
-      mustAffected(await SB.from('変更申請').update({status:'rejected', comment:comment}).eq('id',id).select());
-    }
+    var table=source==='paid_request'?'有給申請':'変更申請';
+    var upd=await SB.from(table).update({status:'rejected',comment:comment}).eq('id',id).eq('status','pending').select();
+    if(upd.error)throw upd.error;
+    if(!upd.data||upd.data.length===0)throw new Error('すでに処理済みの申請です。画面を更新してください');
     alert('❌ 却下しました');
     await loadAdminReqs();
   }catch(e){
-    alert('却下エラー: '+(e.message||e));
+    alert('却下エラー: '+((e&&e.message)||e));
+  }finally{
+    delete _adminReqBusy[busyKey];
   }
 }
 
@@ -1563,7 +1774,7 @@ function renderMyShiftReqs(){
   }
   var html='';
   MY_SHIFT_REQS.forEach(function(r){
-    var sl=r.status==='pending'?'承認待ち':r.status==='approved'?'承認済み':'却下';
+    var sl=r.status==='pending'?'承認待ち':r.status==='approved'?'承認済み':r.status==='cancelled'?'取消済み':'却下';
     var tLabel=r.type==='shift'?'シフト変更':'勤怠修正';
     var info='';
     var reqReason=r.reason||'';
@@ -1573,10 +1784,10 @@ function renderMyShiftReqs(){
       else info='修正: <b>'+esc(d.startTime||'')+'〜'+esc(d.endTime||'')+'</b>';
       if(!reqReason && d && d.reason) reqReason = d.reason;
     }catch(e){}
-    html+='<div class="plr-i '+r.status+'" style="padding:8px 10px;margin-bottom:6px;">'+
+    html+='<div class="plr-i '+_cls+'" style="padding:8px 10px;margin-bottom:6px;">'+
       '<div style="display:flex;justify-content:space-between;align-items:center;">'+
         '<span><b>'+fmtD(r.date)+'</b> <span style="font-size:11px;color:var(--sub);">('+tLabel+')</span></span>'+
-        '<span class="badge '+r.status+'">'+sl+'</span>'+
+        '<span class="badge '+stCls+'">'+sl+'</span>'+
       '</div>'+
       '<div style="font-size:12px;margin-top:2px;">'+info+'</div>'+
       (reqReason?'<div style="font-size:11px;color:#333;margin-top:4px;background:#f9f6f0;padding:4px 8px;border-radius:4px;">💬 <b>申請メッセージ:</b> '+esc(reqReason)+'</div>':'')+

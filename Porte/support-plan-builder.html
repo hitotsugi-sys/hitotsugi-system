@@ -925,6 +925,11 @@
     let shortGoalSources = [];
     let generationInProgress = false;
     let isSavingPlan = false;
+    let selectedUserId = '';
+    let selectedUserName = '';
+    let usersLoadFailed = false;
+    let savedPlanId = '';
+    let savedPlanFingerprint = '';
     // 権限状態: isAdmin=Auth管理者（AI生成可）、isPlanCreator=管理者または役職が
     // サービス管理責任者／管理者の職員（計画作成・保存可）。判定できない場合は不可。
     let authState = {
@@ -940,7 +945,7 @@
     document.addEventListener('DOMContentLoaded', async () => {
       try { history.replaceState({ step: 0 }, '', location.href); } catch(e){}
       renderStepper();
-      document.getElementById('sheetCreateDate').value = new Date().toISOString().split('T')[0];
+      document.getElementById('sheetCreateDate').value = localTodayStr();
       setPlanCreationEnabled(false);
       await initSupabaseConnection();
       const state = await resolveAuthState();
@@ -955,6 +960,10 @@
           if (sel) sel.value = targetUserId;
           handlePorteUserSelected();
           showToast('👥 選択された利用者の個別支援計画を作成します');
+        } else {
+          // 退所・削除済み等で一覧にいない利用者は選択させない
+          targetUserId = '';
+          alert('指定された利用者は現在の在籍一覧にいません（退所・削除の可能性があります）。利用者を選び直してください。');
         }
       }
       // 利用者未指定時は空欄のまま（デモ氏名・主訴の初期入力はしない）
@@ -1322,47 +1331,115 @@ ${supportPlanCommonRulesText()}
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    // Load Users from Porte Supabase
+    function localTodayStr() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function normalizePersonName(v) {
+      return String(v || '').replace(/\s*様\s*$/, '').replace(/[\s　]+/g, '').trim();
+    }
+    // 退所者を選択できない判定（Porte本体・お弁当と同じ基準）
+    function isActivePorteUser(u) {
+      if (!u) return false;
+      const today = localTodayStr();
+      if (u.enrollDate && String(u.enrollDate).slice(0, 10) > today) return false;
+      if (u.endDate && String(u.endDate).slice(0, 10) < today) return false;
+      const st = String(u.userStatus || u.status || '').trim();
+      if (!u.endDate && ['利用終了', '退所', '終了', '契約終了', '非アクティブ', '無効', '削除'].includes(st)) return false;
+      return true;
+    }
+    function planContentExists() {
+      const v = id => { const e = document.getElementById(id); return e ? String(e.value || '').trim() : ''; };
+      return !!(v('inputWish') || v('inputPolicy') || selectedLongGoalText || selectedShortGoalText ||
+        generatedDetailItems.length || v('sheetPolicy') || v('sheetLongGoal') || v('sheetShortGoal'));
+    }
+    function clearPlanContent() {
+      ['inputWish', 'inputPolicy', 'sheetUserName', 'sheetPolicy', 'sheetLongGoal', 'sheetShortGoal'].forEach(id => {
+        const e = document.getElementById(id); if (e) e.value = '';
+      });
+      const rows = document.getElementById('sheetTaskRows'); if (rows) rows.innerHTML = '';
+      savedPlanId = '';
+      savedPlanFingerprint = '';
+      resetAllSteps();
+    }
+
+    // Load Users from Porte Supabase（全件ページング・在籍中のみ）
     async function loadPorteUsersFromSupabase() {
       if (!authState.isPlanCreator) return;
       if (!supabaseClient) {
-        showToast('⚠️ Supabase設定が見つかりません。手動入力をご利用ください。');
+        usersLoadFailed = true;
+        showToast('⚠️ Supabase設定が見つかりません。利用者一覧を取得できないため保存はできません。');
         return;
       }
       try {
         showToast('⏳ Porteから利用者一覧を取得中...');
-        const { data, error } = await supabaseClient
-          .from('利用者')
-          .select('id, name, furigana, serviceType, userStatus')
-          .order('name');
-        
-        if (error) throw error;
-        porteUsersList = data || [];
-        
+        let all = [];
+        const pageSize = 1000;
+        for (let from = 0; ; from += pageSize) {
+          const { data, error } = await supabaseClient
+            .from('利用者')
+            .select('id, name, furigana, serviceType, userStatus, enrollDate, endDate')
+            .order('name')
+            .range(from, from + pageSize - 1);
+          if (error) throw error;
+          const rows = data || [];
+          all = all.concat(rows);
+          if (rows.length < pageSize) break;
+        }
+        porteUsersList = all.filter(isActivePorteUser);
+        usersLoadFailed = false;
+
         const sel = document.getElementById('porteUserSelect');
-        sel.innerHTML = '<option value="">-- 手動入力（新規利用者） --</option>' + 
+        sel.innerHTML = '<option value="">-- 手動入力（新規利用者） --</option>' +
           porteUsersList.map(u => `<option value="${escHtml(u.id)}">${escHtml(u.name)} (${escHtml(u.serviceType || 'B型')})</option>`).join('');
-        
-        if (targetUserId) {
+
+        if (selectedUserId && porteUsersList.some(u => String(u.id) === String(selectedUserId))) {
+          sel.value = selectedUserId;
+        } else if (targetUserId) {
           sel.value = targetUserId;
         }
 
         showToast(`✅ Porteから ${porteUsersList.length} 名の利用者を読み込みました！`);
       } catch (err) {
-        alert('Porteデータ取得エラー: ' + err.message);
+        usersLoadFailed = true;
+        porteUsersList = [];
+        alert('Porteデータ取得エラー: ' + err.message + '\n利用者一覧を取得できないため、氏名と利用者の照合ができず保存はできません。再読み込みしてください。');
       }
     }
 
     function handlePorteUserSelected() {
-      const uid = document.getElementById('porteUserSelect').value;
-      targetUserId = uid || '';
-      if (!uid) return;
-      const user = porteUsersList.find(u => u.id === uid);
-      if (user) {
-        document.getElementById('inputUserName').value = user.name;
-        if (user.serviceType) document.getElementById('inputServiceType').value = user.serviceType;
-        showToast('👥 利用者を選択しました');
+      const sel = document.getElementById('porteUserSelect');
+      const uid = sel.value;
+      if (String(uid) === String(selectedUserId)) return;
+      // 利用者を変えたら前の人の内容を持ち越さない
+      if (planContentExists()) {
+        if (!confirm('利用者を変更しますか？\n入力中の主訴・方針・目標・具体的計画は消えます（保存済みの計画は消えません）。')) {
+          sel.value = selectedUserId;
+          return;
+        }
+        clearPlanContent();
       }
+      selectedUserId = uid || '';
+      targetUserId = uid || '';
+      savedPlanId = '';
+      savedPlanFingerprint = '';
+      if (!uid) {
+        selectedUserName = '';
+        document.getElementById('inputUserName').value = '';
+        return;
+      }
+      const user = porteUsersList.find(u => String(u.id) === String(uid));
+      if (!user) {
+        selectedUserId = '';
+        targetUserId = '';
+        sel.value = '';
+        alert('選択された利用者が現在の在籍一覧にいません。選び直してください。');
+        return;
+      }
+      selectedUserName = user.name;
+      document.getElementById('inputUserName').value = user.name;
+      if (user.serviceType) document.getElementById('inputServiceType').value = user.serviceType;
+      showToast('👥 利用者を選択しました');
     }
 
     function setRethinkChip(stepId, text) {
@@ -1625,6 +1702,16 @@ ${supportPlanCommonRulesText()}
     // Step 1: Generate Long-term Goals (5 items)
     async function generateLongTermGoals(isReload = false, rethinkFocus = '') {
       if (!(await ensurePlanCreator())) return;
+      if (selectedUserId && normalizePersonName(document.getElementById('inputUserName').value) !== normalizePersonName(selectedUserName)) {
+        alert('氏名が選択中の利用者と一致しません。利用者を選び直すか、氏名を元に戻してください。');
+        goToStep(0);
+        return;
+      }
+      if (!selectedUserId && !document.getElementById('inputUserName').value.trim()) {
+        alert('利用者を選択するか、氏名を入力してください。');
+        goToStep(0);
+        return;
+      }
       const wish = document.getElementById('inputWish').value.trim();
       const policy = document.getElementById('inputPolicy').value.trim();
       const inputVal = document.getElementById('rethinkInputStep1') ? document.getElementById('rethinkInputStep1').value.trim() : '';
@@ -2347,7 +2434,7 @@ ${supportPlanCommonRulesText()}
 
     // Step 4: Build Final Summary Sheet
     function buildSummary() {
-      const summaryName = document.getElementById('inputUserName').value.trim();
+      const summaryName = selectedUserId ? selectedUserName : document.getElementById('inputUserName').value.trim();
       document.getElementById('sheetUserName').value = summaryName ? summaryName + ' 様' : '';
       document.getElementById('sheetServiceType').value = document.getElementById('inputServiceType').value;
       document.getElementById('sheetPolicy').value = document.getElementById('inputPolicy').value;
@@ -2395,6 +2482,62 @@ ${supportPlanCommonRulesText()}
         document.getElementById('sheetUserName').focus();
         return;
       }
+      // 氏名と利用者IDの不一致・退所者・一覧取得失敗では保存しない
+      if (usersLoadFailed) {
+        alert('利用者一覧を取得できていないため、氏名と利用者の照合ができず保存できません。再読み込みしてください。');
+        return;
+      }
+      const inputName = document.getElementById('inputUserName').value.trim();
+      let resolvedUserId = selectedUserId || document.getElementById('porteUserSelect').value || '';
+      if (resolvedUserId) {
+        if (normalizePersonName(userName) !== normalizePersonName(selectedUserName) ||
+            normalizePersonName(inputName) !== normalizePersonName(selectedUserName)) {
+          alert('氏名が選択中の利用者と一致しません。利用者を選び直すか、氏名を元に戻してください。保存はしていません。');
+          return;
+        }
+        // 保存直前にDBで在籍・氏名を再確認する
+        const chk = await supabaseClient.from('利用者')
+          .select('id, name, userStatus, enrollDate, endDate')
+          .eq('id', resolvedUserId).maybeSingle();
+        if (chk.error) {
+          alert('利用者情報を確認できないため保存を止めました: ' + chk.error.message);
+          return;
+        }
+        if (!chk.data) {
+          alert('選択中の利用者が見つかりません（削除の可能性があります）。保存はしていません。');
+          return;
+        }
+        if (!isActivePorteUser(chk.data)) {
+          alert('選択中の利用者は退所・利用終了のため保存できません。');
+          return;
+        }
+        if (normalizePersonName(chk.data.name) !== normalizePersonName(userName)) {
+          alert('氏名が利用者マスタと一致しません。利用者を選び直してください。保存はしていません。');
+          return;
+        }
+      } else {
+        // 手動入力: 同名の在籍者がいたら一覧から選ばせる（別人のIDに付けない）
+        const sameName = porteUsersList.filter(u => normalizePersonName(u.name) === normalizePersonName(userName));
+        if (sameName.length > 0) {
+          alert('同じ氏名の利用者が一覧にいます。上の利用者選択から選んでください（手動入力のままでは保存できません）。');
+          return;
+        }
+        if (!confirm('利用者一覧にない氏名で、利用者IDなしの計画として保存しますか？\n新規利用者の場合だけ「OK」を押してください。')) return;
+      }
+      const createDate = document.getElementById('sheetCreateDate').value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(createDate) || isNaN(new Date(createDate + 'T00:00:00').getTime())) {
+        alert('作成日を確認してください。');
+        return;
+      }
+      if (createDate > localTodayStr()) {
+        if (!confirm('作成日が未来の日付です。このまま保存しますか？')) return;
+      }
+      if (!document.getElementById('sheetPolicy').value.trim() ||
+          !document.getElementById('sheetLongGoal').value.trim() ||
+          !document.getElementById('sheetShortGoal').value.trim()) {
+        alert('総合方針・長期目標・短期目標のいずれかが空欄です。入力してから保存してください。');
+        return;
+      }
       const mgrName = String(state.displayName || '').trim();
       if (!mgrName) {
         alert('サービス管理責任者名がログイン情報から取得できませんでした。保存を中止します。管理者に確認してください。');
@@ -2414,19 +2557,7 @@ ${supportPlanCommonRulesText()}
 
       try {
         showToast('⏳ Porteのデータベースに保存中...');
-        const newId = 'sp' + Date.now() + Math.random().toString(36).substring(2, 6);
-
-        let resolvedUserId = targetUserId || document.getElementById('porteUserSelect').value;
-        if (!resolvedUserId && userName && porteUsersList.length > 0) {
-          const found = porteUsersList.find(u =>
-            u.name === userName ||
-            String(u.name || '').replace(/\s+/g, '') === userName.replace(/\s+/g, '')
-          );
-          if (found) {
-            resolvedUserId = found.id;
-            targetUserId = found.id;
-          }
-        }
+        const newId = 'sp' + Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
 
         const period = document.getElementById('sheetPeriod').value.trim();
         const row = {
@@ -2454,10 +2585,21 @@ ${supportPlanCommonRulesText()}
           }
         });
 
+        const fingerprint = JSON.stringify(Object.assign({}, row, { id: '' }));
+        if (savedPlanId && fingerprint === savedPlanFingerprint) {
+          showToast('✅ この内容は既に保存済みです（二重登録はしていません）');
+          showSaveSuccessDialog(userName, resolvedUserId);
+          return;
+        }
+        if (savedPlanId && fingerprint !== savedPlanFingerprint) {
+          if (!confirm('保存後に内容が変更されています。\n変更分を新しい計画として追加保存しますか？\n（既に保存した計画は上書きされません）')) return;
+        }
         const { data: inserted, error } = await supabaseClient.from('個別支援計画').insert([row]).select();
         if (error) throw error;
         if (!inserted || inserted.length === 0) throw new Error('権限がないため保存できませんでした');
 
+        savedPlanId = newId;
+        savedPlanFingerprint = fingerprint;
         showToast('🎉 Porteのデータベースに正常に保存されました！');
         showSaveSuccessDialog(userName, resolvedUserId);
       } catch (err) {
@@ -2483,7 +2625,7 @@ ${supportPlanCommonRulesText()}
               Porteの個別支援計画画面に戻って内容を確認しますか？
             </p>
             <div style="display:flex; flex-direction:column; gap:10px;">
-              <button class="btn btn-primary" onclick="goToPortePlan('${escHtml(uid || '')}')" style="width:100%; font-size:14px; padding:12px;">
+              <button class="btn btn-primary" id="btnGoPortePlan" style="width:100%; font-size:14px; padding:12px;">
                 📋 Porteの個別支援計画画面を開く
               </button>
               <button class="btn btn-secondary" onclick="document.getElementById('save-success-modal').remove()" style="width:100%; font-size:13px;">
@@ -2494,6 +2636,8 @@ ${supportPlanCommonRulesText()}
         </div>
       `;
       document.body.insertAdjacentHTML('beforeend', modalHtml);
+      const goBtn = document.getElementById('btnGoPortePlan');
+      if (goBtn) goBtn.addEventListener('click', function () { goToPortePlan(uid || ''); });
     }
 
     function goToPortePlan(uid) {
@@ -2551,6 +2695,8 @@ ${detailLines.length > 0 ? detailLines.join('\n\n') : '（具体的計画は未�
     }
 
     function resetAllSteps() {
+      savedPlanId = '';
+      savedPlanFingerprint = '';
       selectedLongGoalText = '';
       selectedShortGoalText = '';
       customLongGoalText = '';

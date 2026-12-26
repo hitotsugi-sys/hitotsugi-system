@@ -1999,7 +1999,8 @@
 
     // ─── ユーティリティ ─────────────────────────────────────
     function el(id) { return document.getElementById(id); }
-    function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+    function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+    function jsq(s) { return JSON.stringify(String(s == null ? '' : s)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
     function todayStr() {
       var d = new Date();
       var m = String(d.getMonth() + 1).padStart(2, '0');
@@ -2800,6 +2801,31 @@
     }
 
     // ─── Supabase / localStorage データ同期 ───────────────
+    // 表示用の補完（開いただけでは保存しない）。競合比較でも同じ補完を通す。
+    function normalizeLoadedCourses(list) {
+      (list || []).forEach(function (tc) {
+
+          if (tc.category === '身体拘束適正化') tc.category = '身体拘束廃止・防止';
+          var defMatch = DEFAULT_COURSES.find(function (dc) { return dc.id === tc.id; });
+          if (defMatch && (!tc.quizzes || tc.quizzes.length === 0) && defMatch.quizzes && defMatch.quizzes.length > 0) {
+            tc.quizzes = JSON.parse(JSON.stringify(defMatch.quizzes));
+            tc.keypoints = defMatch.keypoints.slice();
+          }
+          if ((!tc.checklist || tc.checklist.length === 0) && defMatch && defMatch.checklist) {
+            tc.checklist = defMatch.checklist.slice();
+          }
+          syncCourseSeqInContent(tc);
+          var tcCat = String(tc.category || '');
+          var isRightsCat = tcCat.indexOf('虐待') >= 0 || tcCat.indexOf('拘束') >= 0 || tcCat.indexOf('人権') >= 0 || tcCat.indexOf('接遇') >= 0;
+          if (!isRightsCat && Array.isArray(tc.caseSlides) && tc.caseSlides.some(function (s) {
+            return s && typeof s.body === 'string' && s.body.indexOf('「いま忙しいからちょっと待ってて！」「勝手に触らないで！」と強い口調で制止する。') >= 0;
+          })) {
+            tc.caseSlides = buildFallbackCaseSlides(tc.category, tc.title, tc.caseSlides.length >= 5);
+          }
+      });
+      return list;
+    }
+
     async function loadAllTrainingData() {
       _loadErrors = {};
       _staffLoadFailed = false;
@@ -2849,26 +2875,7 @@
         if (Array.isArray(savedCourses)) {
           TRAINING_COURSES = savedCourses;
           _coursesFromDb = true;
-          // 表示用の補完だけ行い、開いただけでは保存しない
-          TRAINING_COURSES.forEach(function (tc) {
-            if (tc.category === '身体拘束適正化') tc.category = '身体拘束廃止・防止';
-            var defMatch = DEFAULT_COURSES.find(function (dc) { return dc.id === tc.id; });
-            if (defMatch && (!tc.quizzes || tc.quizzes.length === 0) && defMatch.quizzes && defMatch.quizzes.length > 0) {
-              tc.quizzes = JSON.parse(JSON.stringify(defMatch.quizzes));
-              tc.keypoints = defMatch.keypoints.slice();
-            }
-            if ((!tc.checklist || tc.checklist.length === 0) && defMatch && defMatch.checklist) {
-              tc.checklist = defMatch.checklist.slice();
-            }
-            syncCourseSeqInContent(tc);
-            var tcCat = String(tc.category || '');
-            var isRightsCat = tcCat.indexOf('虐待') >= 0 || tcCat.indexOf('拘束') >= 0 || tcCat.indexOf('人権') >= 0 || tcCat.indexOf('接遇') >= 0;
-            if (!isRightsCat && Array.isArray(tc.caseSlides) && tc.caseSlides.some(function (s) {
-              return s && typeof s.body === 'string' && s.body.indexOf('「いま忙しいからちょっと待ってて！」「勝手に触らないで！」と強い口調で制止する。') >= 0;
-            })) {
-              tc.caseSlides = buildFallbackCaseSlides(tc.category, tc.title, tc.caseSlides.length >= 5);
-            }
-          });
+          normalizeLoadedCourses(TRAINING_COURSES);
         } else if (_loadErrors.courses) {
           // 取得失敗時は初期コースを無言表示しない
           TRAINING_COURSES = [];
@@ -2958,16 +2965,25 @@
 
     async function upsertSettingSafe(sb, key, val) {
       var jsonStr = JSON.stringify(val);
-      var chk = await sb.from('設定').select('key').eq('key', key).limit(1);
+      var chk = await sb.from('設定').select('key,value').eq('key', key).limit(1);
       if (chk.error) throw chk.error;
       var res;
       if (chk.data && chk.data.length > 0) {
-        res = await sb.from('設定').update({ value: jsonStr }).eq('key', key).select();
+        // 読み取った値のままの場合だけ更新する（他端末の保存を上書きしない）
+        var q = sb.from('設定').update({ value: jsonStr }).eq('key', key);
+        if (typeof chk.data[0].value === 'string') q = q.eq('value', chk.data[0].value);
+        res = await q.select();
       } else {
         res = await sb.from('設定').insert([{ key: key, value: jsonStr }]).select();
       }
       if (res.error) throw res.error;
-      if (!res.data || res.data.length === 0) throw new Error('権限がないため保存できませんでした');
+      if (!res.data || res.data.length === 0) {
+        throw new Error('保存できませんでした（他の端末で先に変更されたか、権限がありません）。再読み込みして確認してください');
+      }
+    }
+    // 同じ行を両方が変更していたら競合として止める
+    function throwIfTrainingConflict(label) {
+      throw new Error(label + 'が他の端末で先に変更されています。再読み込みして内容を確認してからやり直してください（保存はしていません）');
     }
 
     async function upsertTrainingRecordsToTable(sb, arr) {
@@ -3145,20 +3161,35 @@
           var baseByKey = {};
           baseRecs.forEach(function (r) { baseByKey[recordKey(r)] = JSON.stringify(r); });
           var mergedMap = {};
-          (latestRecs || []).forEach(function (r) { mergedMap[recordKey(r)] = r; });
+          var latestByKey = {};
+          (latestRecs || []).forEach(function (r) { mergedMap[recordKey(r)] = r; latestByKey[recordKey(r)] = JSON.stringify(r); });
+          var changedRecs = [];
           toSave.forEach(function (r) {
             var k = recordKey(r);
             // 読み込み時から変わった行（今回の提出・修正）だけ上書きする
-            if (!baseByKey[k] || baseByKey[k] !== JSON.stringify(r)) mergedMap[k] = r;
+            if (!baseByKey[k] || baseByKey[k] !== JSON.stringify(r)) {
+              // 他端末も同じ行を変更していたら競合（黙って上書きしない）
+              if (baseByKey[k] && latestByKey[k] && latestByKey[k] !== baseByKey[k] && latestByKey[k] !== JSON.stringify(r)) {
+                throwIfTrainingConflict('同じ受講記録');
+              }
+              mergedMap[k] = r;
+              changedRecs.push(r);
+            }
           });
-          // 読み込み時にあって今回消えた行は削除意図として除く
+          // 読み込み時にあって今回消えた行は削除意図として除く。
+          // 他端末で変更されていた行は削除せず競合として止める。
           var saveKeys = {};
           toSave.forEach(function (r) { saveKeys[recordKey(r)] = true; });
           baseRecs.forEach(function (r) {
-            if (!saveKeys[recordKey(r)]) delete mergedMap[recordKey(r)];
+            var k = recordKey(r);
+            if (!saveKeys[k]) {
+              if (latestByKey[k] && latestByKey[k] !== JSON.stringify(r)) throwIfTrainingConflict('削除しようとした受講記録');
+              delete mergedMap[k];
+            }
           });
           var mergedRecs = dedupeLatestRecords(Object.keys(mergedMap).map(function (k) { return mergedMap[k]; }));
-          await upsertTrainingRecordsToTable(sb, mergedRecs);
+          // 全件ではなく変更分だけ書く（再取得後に他端末が保存した行を巻き戻さない）
+          await upsertTrainingRecordsToTable(sb, dedupeLatestRecords(changedRecs));
           var keepIds = {};
           mergedRecs.forEach(function (r) { if (r.id) keepIds[String(r.id)] = true; });
           var deleteIds = Object.keys(_knownRecordIds).filter(function (id) { return !keepIds[id]; });
@@ -3169,22 +3200,38 @@
           toSave = mergedRecs;
         } else if (key === 'porte_committee_minutes' && Array.isArray(toSave)) {
           var latestMins = await getStorageData('porte_committee_minutes', []);
+          (latestMins || []).forEach(function (m) {
+            if (m.category === '身体拘束適正化委員会') m.category = '身体拘束廃止・防止委員会';
+          });
           if (_loadErrors['委員会議事録']) throw new Error('最新の議事録を取得できないため保存を止めました。再読み込みしてください');
           var baseMins = _baselineMinutesJson ? JSON.parse(_baselineMinutesJson) : [];
           var baseMinById = {};
           baseMins.forEach(function (m) { if (m.id) baseMinById[String(m.id)] = JSON.stringify(m); });
           var mergedMinMap = {};
-          (latestMins || []).forEach(function (m) { if (m.id) mergedMinMap[String(m.id)] = m; });
+          var latestMinById = {};
+          (latestMins || []).forEach(function (m) { if (m.id) { mergedMinMap[String(m.id)] = m; latestMinById[String(m.id)] = JSON.stringify(m); } });
+          var changedMins = [];
           toSave.forEach(function (m) {
             if (!m.id) return;
             if (!baseMinById[String(m.id)] || baseMinById[String(m.id)] !== JSON.stringify(m)) {
+              if (baseMinById[String(m.id)] && latestMinById[String(m.id)] &&
+                  latestMinById[String(m.id)] !== baseMinById[String(m.id)] &&
+                  latestMinById[String(m.id)] !== JSON.stringify(m)) {
+                throwIfTrainingConflict('同じ委員会議事録');
+              }
               mergedMinMap[String(m.id)] = m;
+              changedMins.push(m);
             }
           });
           var saveMinIds = {};
           toSave.forEach(function (m) { if (m.id) saveMinIds[String(m.id)] = true; });
           baseMins.forEach(function (m) {
-            if (m.id && !saveMinIds[String(m.id)]) delete mergedMinMap[String(m.id)];
+            if (m.id && !saveMinIds[String(m.id)]) {
+              if (latestMinById[String(m.id)] && latestMinById[String(m.id)] !== JSON.stringify(m)) {
+                throwIfTrainingConflict('削除しようとした委員会議事録');
+              }
+              delete mergedMinMap[String(m.id)];
+            }
           });
           var mergedMins = Object.keys(mergedMinMap).map(function (k) { return mergedMinMap[k]; });
           // 並びは今回の配列順を優先し、他人の新規分は後ろに残す
@@ -3193,7 +3240,7 @@
             var ib = toSave.findIndex(function (m) { return String(m.id) === String(b.id); });
             return (ia < 0 ? 9999 : ia) - (ib < 0 ? 9999 : ib);
           });
-          await upsertCommitteeMinutesToTable(sb, mergedMins);
+          await upsertCommitteeMinutesToTable(sb, changedMins);
           var keepMinIds = {};
           mergedMins.forEach(function (m) { if (m.id) keepMinIds[String(m.id)] = true; });
           var deleteMinIds = Object.keys(_knownMinuteIds).filter(function (id) { return !keepMinIds[id]; });
@@ -3206,23 +3253,38 @@
           if (_loadErrors.courses) throw new Error('研修コースを取得できていないため保存を止めました。再読み込みしてください');
           // 最新コースを再取得し、読み込み時から変わったコースだけ反映する
           var latestCourses = await getStorageData('porte_training_courses', null);
+          if (Array.isArray(latestCourses)) latestCourses = normalizeLoadedCourses(JSON.parse(JSON.stringify(latestCourses)));
           if (_loadErrors.courses) throw new Error('最新の研修コースを取得できないため保存を止めました。再読み込みしてください');
+          if (!Array.isArray(latestCourses) && _baselineCoursesJson && JSON.parse(_baselineCoursesJson).length > 0 && _coursesFromDb) {
+            throwIfTrainingConflict('研修コース');
+          }
           if (Array.isArray(latestCourses) && _baselineCoursesJson) {
             var baseCourses = JSON.parse(_baselineCoursesJson);
             var baseCourseById = {};
             baseCourses.forEach(function (c) { if (c.id) baseCourseById[String(c.id)] = JSON.stringify(c); });
             var mergedCourseMap = {};
-            latestCourses.forEach(function (c) { if (c.id) mergedCourseMap[String(c.id)] = c; });
+            var latestCourseById = {};
+            latestCourses.forEach(function (c) { if (c.id) { mergedCourseMap[String(c.id)] = c; latestCourseById[String(c.id)] = JSON.stringify(c); } });
             toSave.forEach(function (c) {
               if (!c.id) return;
               if (!baseCourseById[String(c.id)] || baseCourseById[String(c.id)] !== JSON.stringify(c)) {
+                if (baseCourseById[String(c.id)] && latestCourseById[String(c.id)] &&
+                    latestCourseById[String(c.id)] !== baseCourseById[String(c.id)] &&
+                    latestCourseById[String(c.id)] !== JSON.stringify(c)) {
+                  throwIfTrainingConflict('同じ研修コース');
+                }
                 mergedCourseMap[String(c.id)] = c;
               }
             });
             var saveCourseIds = {};
             toSave.forEach(function (c) { if (c.id) saveCourseIds[String(c.id)] = true; });
             baseCourses.forEach(function (c) {
-              if (c.id && !saveCourseIds[String(c.id)]) delete mergedCourseMap[String(c.id)];
+              if (c.id && !saveCourseIds[String(c.id)]) {
+                if (latestCourseById[String(c.id)] && latestCourseById[String(c.id)] !== JSON.stringify(c)) {
+                  throwIfTrainingConflict('削除しようとした研修コース');
+                }
+                delete mergedCourseMap[String(c.id)];
+              }
             });
             var mergedCourses = Object.keys(mergedCourseMap).map(function (k) { return mergedCourseMap[k]; });
             mergedCourses.sort(function (a, b) {
@@ -3350,7 +3412,7 @@
         var initial = esc(s.name ? s.name.charAt(0) : '?');
         var role = esc(s.role || 'スタッフ');
 
-        return '<div onclick="selectTrLoginStaff(\'' + s.id + '\')" style="background:#f8fbf9;border:1.5px solid var(--bdr);border-radius:14px;padding:14px 8px;text-align:center;cursor:pointer;transition:all .18s;" onmouseover="this.style.borderColor=\'var(--pri)\';this.style.transform=\'translateY(-2px)\'" onmouseout="this.style.borderColor=\'var(--bdr)\';this.style.transform=\'none\'">' +
+        return '<div onclick="selectTrLoginStaff(' + jsq(s.id) + ')" style="background:#f8fbf9;border:1.5px solid var(--bdr);border-radius:14px;padding:14px 8px;text-align:center;cursor:pointer;transition:all .18s;" onmouseover="this.style.borderColor=\'var(--pri)\';this.style.transform=\'translateY(-2px)\'" onmouseout="this.style.borderColor=\'var(--bdr)\';this.style.transform=\'none\'">' +
           '<div style="width:46px;height:46px;border-radius:50%;background:var(--pri);color:#fff;font-size:18px;font-weight:700;display:flex;align-items:center;justify-content:center;margin:0 auto 8px;">' + initial + '</div>' +
           '<div style="font-size:14px;font-weight:700;color:var(--pri-dark);margin-bottom:2px;">' + esc(s.name) + '</div>' +
           '<div style="font-size:10.5px;color:var(--sub);">' + role + '</div>' +
@@ -3674,13 +3736,13 @@
       var btnHtml = '';
 
       if (isDone) {
-        btnHtml = '<button type="button" class="training-start-btn completed" onclick="openTrainingModal(\'' + tc.id + '\')" style="background:#e8f5e9;color:#1b5e20;border:1.5px solid #81c784;">' +
+        btnHtml = '<button type="button" class="training-start-btn completed" onclick="openTrainingModal(' + jsq(tc.id) + ')" style="background:#e8f5e9;color:#1b5e20;border:1.5px solid #81c784;">' +
           '↻ もう一度教材とクイズを復習する（' + safeDateStr(rec.completedDate) + ' 合格 ' + safeScore(rec.score) + '点）</button>';
       } else if (tc.isCurrent) {
-        btnHtml = '<button type="button" class="training-start-btn" onclick="openTrainingModal(\'' + tc.id + '\')">' +
+        btnHtml = '<button type="button" class="training-start-btn" onclick="openTrainingModal(' + jsq(tc.id) + ')">' +
           '▶ 今すぐ受講する（' + matLabel + ' ＋ ' + qCount + '問クイズ / 約10〜15分）</button>';
       } else {
-        btnHtml = '<button type="button" class="training-start-btn" onclick="openTrainingModal(\'' + tc.id + '\')" style="background:linear-gradient(135deg, #386641 0%, #2d5a3a 100%);">' +
+        btnHtml = '<button type="button" class="training-start-btn" onclick="openTrainingModal(' + jsq(tc.id) + ')" style="background:linear-gradient(135deg, #386641 0%, #2d5a3a 100%);">' +
           '▶ この研修を受講する（' + matLabel + ' ＋ ' + qCount + '問クイズ）</button>';
       }
 
@@ -3804,7 +3866,7 @@
           '<div style="margin-top:10px;padding-top:10px;border-top:1px dashed ' + bd + ';">' +
           '<div style="background:#fff;border:1px solid #eee;border-radius:10px;padding:12px;line-height:1.6;">' + bodyHtml + '</div>' +
           '<div style="display:flex;justify-content:flex-end;margin-top:8px;">' +
-          '<button type="button" onclick="printCommitteeMinutes(\'' + cm.id + '\')" style="font-size:12px;padding:6px 14px;border-radius:8px;border:none;background:' + pri + ';color:#fff;font-weight:700;cursor:pointer;">🖨️ A4印刷</button>' +
+          '<button type="button" onclick="printCommitteeMinutes(' + jsq(cm.id) + ')" style="font-size:12px;padding:6px 14px;border-radius:8px;border:none;background:' + pri + ';color:#fff;font-weight:700;cursor:pointer;">🖨️ A4印刷</button>' +
           '</div>' +
           '</div>' +
           '</details>';
@@ -4621,9 +4683,9 @@
         var isOk = it.cur >= it.min;
         var hitCourse = fyCourses.find(function (c) { return c.category === it.cat; });
         var clickJs = hitCourse
-          ? ('openCourseForEditFromCalendar(\'' + hitCourse.month + '\', \'' + hitCourse.id + '\')')
+          ? ('openCourseForEditFromCalendar(' + jsq(hitCourse.month) + ',' + jsq(hitCourse.id) + ')')
           : ('_wizFilterCat=\'' + it.cat + '\';openMonthAssignModal(currentMonthLabel(), \'kenshu\')');
-        h += '<div class="req-check-item ' + (isOk ? 'ok' : 'warn') + '" style="cursor:pointer;transition:transform .15s;" onclick="' + clickJs + '" title="クリックして「' + it.cat + '」の詳細・作成を開く">' +
+        h += '<div class="req-check-item ' + (isOk ? 'ok' : 'warn') + '" style="cursor:pointer;transition:transform .15s;" onclick="' + clickJs + '" title="クリックして「' + esc(it.cat) + '」の詳細・作成を開く">' +
           '<div style="font-weight:700;color:var(--pri-dark);">' + it.label + '</div>' +
           '<div style="font-size:11px;color:var(--sub);margin:2px 0;">基準: ' + it.req + '</div>' +
           '<div style="font-weight:700;font-size:13px;color:' + (isOk ? 'var(--grn)' : 'var(--warn)') + ';">' +
@@ -4678,9 +4740,9 @@
         var isOk = it.cur >= it.min;
         var hitCm = fyCommittees.find(function (cm) { return String(cm.category || '').indexOf(it.kw) >= 0; });
         var cmClickJs = hitCm
-          ? ('openCommitteeForEditFromCalendar(\'' + getCommitteeMonthLabel(hitCm) + '\', \'' + hitCm.id + '\')')
+          ? ('openCommitteeForEditFromCalendar(' + jsq(getCommitteeMonthLabel(hitCm)) + ',' + jsq(hitCm.id) + ')')
           : ('openMonthAssignModal(currentMonthLabel(), \'iinkai\')');
-        h += '<div class="req-check-item ' + (isOk ? 'ok' : 'warn') + '" style="cursor:pointer;transition:transform .15s;" onclick="' + cmClickJs + '" title="クリックして「' + it.cat + '」の詳細・作成を開く">' +
+        h += '<div class="req-check-item ' + (isOk ? 'ok' : 'warn') + '" style="cursor:pointer;transition:transform .15s;" onclick="' + cmClickJs + '" title="クリックして「' + esc(it.cat) + '」の詳細・作成を開く">' +
           '<div style="font-weight:700;color:var(--pri-dark);">' + it.label + '</div>' +
           '<div style="font-size:11px;color:var(--sub);margin:2px 0;">基準: ' + it.req + '</div>' +
           '<div style="font-weight:700;font-size:13px;color:' + (isOk ? 'var(--grn)' : 'var(--warn)') + ';">' +
@@ -4705,14 +4767,14 @@
         var isCurMonth = (_calFY === getCurrentFiscalYear() && mLabel === curM) || mCourses.some(function (c) { return c.isCurrent; });
         var hint = MONTH_SEASONAL_HINTS[mLabel] || '';
 
-        h += '<div class="fy-month-cell' + (isCurMonth ? ' current-m' : '') + '" onclick="openMonthCellWithAutoEdit(\'' + mLabel + '\')" style="cursor:pointer;">';
+        h += '<div class="fy-month-cell' + (isCurMonth ? ' current-m' : '') + '" onclick="openMonthCellWithAutoEdit(' + jsq(mLabel) + ')" style="cursor:pointer;">';
         h += '  <div style="min-width:0;width:100%;overflow:hidden;">';
         h += '    <div class="fy-month-hd">';
         h += '      <div style="min-width:0;overflow:hidden;">';
         h += '        <span class="fy-month-num">' + mLabel + '</span>';
         if (hint) h += '<div style="font-size:10px;color:var(--sub);font-weight:700;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(hint) + '</div>';
         h += '      </div>';
-        h += '      <button type="button" class="fy-month-add-btn" onclick="event.stopPropagation();openMonthAssignModal(\'' + mLabel + '\', \'kenshu\', true)">＋ 作成・追加</button>';
+        h += '      <button type="button" class="fy-month-add-btn" onclick="event.stopPropagation();openMonthAssignModal(' + jsq(mLabel) + ',\'kenshu\',true)">＋ 作成・追加</button>';
         h += '    </div>';
 
         if (mCourses.length === 0 && mCommittees.length === 0) {
@@ -4723,7 +4785,7 @@
             var doneCnt = STAFF.filter(function (s) {
               return !!findStaffRecord(s, tc.id);
             }).length;
-            h += '    <div class="fy-ev-pill kenshu" onclick="event.stopPropagation();openCourseForEditFromCalendar(\'' + mLabel + '\', \'' + tc.id + '\')" title="クリックして受講状況・記録簿印刷・編集を開く：' + esc(tc.title) + '">';
+            h += '    <div class="fy-ev-pill kenshu" onclick="event.stopPropagation();openCourseForEditFromCalendar(' + jsq(mLabel) + ',' + jsq(tc.id) + ')" title="クリックして受講状況・記録簿印刷・編集を開く：' + esc(tc.title) + '">';
             h += '      <span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + (tc.isCurrent ? '🔥 ' : '📖 ') + esc(shortTitle) + '</span>';
             h += '      <span style="font-size:10px;background:rgba(255,255,255,0.75);padding:1px 5px;border-radius:4px;flex-shrink:0;font-weight:700;">' + doneCnt + '/' + STAFF.length + '</span>';
             h += '    </div>';
@@ -4733,7 +4795,7 @@
             var isCaseCal = String(cm.category || '').indexOf('事例検討会') >= 0;
             var pillStyle = isCaseCal ? ' style="background:#fff3e0;color:#e65100;border-color:#ffcc80;"' : '';
             var pillIcon = isCaseCal ? '💬 ' : '🏛️ ';
-            h += '    <div class="fy-ev-pill iinkai"' + pillStyle + ' onclick="event.stopPropagation();openCommitteeForEditFromCalendar(\'' + mLabel + '\', \'' + cm.id + '\')" title="クリックして議事録・報告書を確認・印刷：' + esc(cm.title) + '">';
+            h += '    <div class="fy-ev-pill iinkai"' + pillStyle + ' onclick="event.stopPropagation();openCommitteeForEditFromCalendar(' + jsq(mLabel) + ',' + jsq(cm.id) + ')" title="クリックして議事録・報告書を確認・印刷：' + esc(cm.title) + '">';
             h += '      <span style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + pillIcon + dayStr + esc(cm.title) + '</span>';
             h += '    </div>';
           });
@@ -4962,7 +5024,7 @@
       h += '  <div style="display:flex;gap:5px;flex-wrap:wrap;">';
       FISCAL_MONTHS.forEach(function (fm) {
         var isAct = (fm === mLabel);
-        h += '<button type="button" onclick="switchWizardMonth(\'' + fm + '\')" style="padding:5px 10px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;border:1.5px solid ' + (isAct ? 'var(--pri)' : 'var(--bdr)') + ';background:' + (isAct ? 'var(--pri)' : '#fff') + ';color:' + (isAct ? '#fff' : 'var(--pri-dark)') + ';">' + fm + '</button>';
+        h += '<button type="button" onclick="switchWizardMonth(' + jsq(fm) + ')" style="padding:5px 10px;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;border:1.5px solid ' + (isAct ? 'var(--pri)' : 'var(--bdr)') + ';background:' + (isAct ? 'var(--pri)' : '#fff') + ';color:' + (isAct ? '#fff' : 'var(--pri-dark)') + ';">' + fm + '</button>';
       });
       h += '  </div>';
       h += '</div>';
@@ -4996,11 +5058,11 @@
           h += '  </summary>';
           h += '  <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #90caf9;">';
           h += '  <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">';
-          h += '    <button type="button" onclick="printTrainingOfficialReport(\'' + tc.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#1565c0;color:#fff;font-weight:600;cursor:pointer;">🖨️ A4実施記録簿を印刷</button>';
-          h += '    <button type="button" onclick="loadCourseIntoWizardEditor(\'' + tc.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid #1565c0;background:#fff;color:#1565c0;font-weight:600;cursor:pointer;">✏️ 編集</button>';
-          h += '    <button type="button" onclick="duplicateCourseToCurrentMonth(\'' + tc.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1.5px solid #2e7d32;background:#f1f8e9;color:#1b5e20;font-weight:600;cursor:pointer;">再受講</button>';
-          h += '    <select onchange="moveCourseToMonth(\'' + tc.id + '\', this.value).then(function(){renderMonthAssignModalBody();});" style="font-size:11.5px;padding:4px 8px;border-radius:8px;border:1px solid #90caf9;background:#fff;font-weight:700;cursor:pointer;">' + moveOpts + '</select>';
-          h += '    <button type="button" onclick="deleteCourse(\'' + tc.id + '\').then(function(){renderMonthAssignModalBody();});" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
+          h += '    <button type="button" onclick="printTrainingOfficialReport(' + jsq(tc.id) + ')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#1565c0;color:#fff;font-weight:600;cursor:pointer;">🖨️ A4実施記録簿を印刷</button>';
+          h += '    <button type="button" onclick="loadCourseIntoWizardEditor(' + jsq(tc.id) + ')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid #1565c0;background:#fff;color:#1565c0;font-weight:600;cursor:pointer;">✏️ 編集</button>';
+          h += '    <button type="button" onclick="duplicateCourseToCurrentMonth(' + jsq(tc.id) + ')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1.5px solid #2e7d32;background:#f1f8e9;color:#1b5e20;font-weight:600;cursor:pointer;">再受講</button>';
+          h += '    <select onchange="moveCourseToMonth(' + jsq(tc.id) + ',this.value).then(function(){renderMonthAssignModalBody();});" style="font-size:11.5px;padding:4px 8px;border-radius:8px;border:1px solid #90caf9;background:#fff;font-weight:700;cursor:pointer;">' + moveOpts + '</select>';
+          h += '    <button type="button" onclick="deleteCourse(' + jsq(tc.id) + ').then(function(){renderMonthAssignModalBody();});" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
           h += '  </div>';
 
           // スタッフ5名の受講状況・点数・所感一覧テーブル（常時表示）
@@ -5016,12 +5078,12 @@
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><span class="badge-ok">✅ ' + safeScore(r.score) + '点</span></td>';
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;">' + esc(r.completedDate) + '</td>';
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;">' + esc(r.reflection) + '</td>';
-              h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><button type="button" onclick="markStaffCompleteByAdmin(\'' + tc.id + '\', \'' + s.id + '\')" style="font-size:10.5px;padding:2px 6px;border-radius:6px;border:1px solid #ccc;background:#f9f9f9;cursor:pointer;">所感修正</button></td>';
+              h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><button type="button" onclick="markStaffCompleteByAdmin(' + jsq(tc.id) + ',' + jsq(s.id) + ')" style="font-size:10.5px;padding:2px 6px;border-radius:6px;border:1px solid #ccc;background:#f9f9f9;cursor:pointer;">所感修正</button></td>';
             } else {
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><span class="badge-no">⏳ 未受講</span></td>';
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;color:#999;">-</td>';
               h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;color:#999;">未提出</td>';
-              h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><button type="button" onclick="markStaffCompleteByAdmin(\'' + tc.id + '\', \'' + s.id + '\')" style="font-size:10.5px;padding:2px 6px;border-radius:6px;border:1px solid #1565c0;color:#1565c0;background:#fff;cursor:pointer;font-weight:700;">手動記録</button></td>';
+              h += '        <td style="border:1px solid #cfe2f3;padding:5px 8px;text-align:center;"><button type="button" onclick="markStaffCompleteByAdmin(' + jsq(tc.id) + ',' + jsq(s.id) + ')" style="font-size:10.5px;padding:2px 6px;border-radius:6px;border:1px solid #1565c0;color:#1565c0;background:#fff;cursor:pointer;font-weight:700;">手動記録</button></td>';
             }
             h += '      </tr>';
           });
@@ -5119,9 +5181,9 @@
           h += '    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">';
           h += '      <div style="font-size:12px;color:' + cSub + ';">出席者: ' + esc(cm.attendees) + '</div>';
           h += '      <div style="display:flex;gap:6px;flex-wrap:wrap;">';
-          h += '        <button type="button" onclick="printCommitteeMinutes(\'' + cm.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:' + cPri + ';color:#fff;font-weight:600;cursor:pointer;">' + cPrintBtn + '</button>';
-          h += '        <button type="button" onclick="loadCommitteeIntoWizardEditor(\'' + cm.id + '\')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid ' + cPri + ';background:#fff;color:' + cDark + ';font-weight:600;cursor:pointer;">✏️ 編集</button>';
-          h += '        <button type="button" onclick="deleteCommitteeMinutes(\'' + cm.id + '\').then(function(){renderMonthAssignModalBody();renderFyCalendar();});" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
+          h += '        <button type="button" onclick="printCommitteeMinutes(' + jsq(cm.id) + ')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:' + cPri + ';color:#fff;font-weight:600;cursor:pointer;">' + cPrintBtn + '</button>';
+          h += '        <button type="button" onclick="loadCommitteeIntoWizardEditor(' + jsq(cm.id) + ')" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:1px solid ' + cPri + ';background:#fff;color:' + cDark + ';font-weight:600;cursor:pointer;">✏️ 編集</button>';
+          h += '        <button type="button" onclick="deleteCommitteeMinutes(' + jsq(cm.id) + ').then(function(){renderMonthAssignModalBody();renderFyCalendar();});" style="font-size:11.5px;padding:5px 10px;border-radius:8px;border:none;background:#ffebee;color:#c62828;font-weight:600;cursor:pointer;">🗑️ 削除</button>';
           h += '      </div>';
           h += '    </div>';
           h += '    <div style="display:flex;flex-direction:column;gap:6px;">';
@@ -5185,7 +5247,7 @@
           h += '    <div style="display:flex;gap:6px;flex-wrap:wrap;">';
           MANDATORY_CATEGORIES.forEach(function (mc) {
             var isAct = (_wizFilterCat === mc.cat);
-            h += '<button type="button" onclick="selectWizardCategory(\'' + mc.cat + '\')" style="padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;border:1.5px solid ' + (isAct ? '#1565c0' : '#bbdefb') + ';background:' + (isAct ? '#1565c0' : '#f5faff') + ';color:' + (isAct ? '#fff' : '#0d47a1') + ';transition:all .15s;">' + mc.label + '</button>';
+            h += '<button type="button" onclick="selectWizardCategory(' + jsq(mc.cat) + ')" style="padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;border:1.5px solid ' + (isAct ? '#1565c0' : '#bbdefb') + ';background:' + (isAct ? '#1565c0' : '#f5faff') + ';color:' + (isAct ? '#fff' : '#0d47a1') + ';transition:all .15s;">' + mc.label + '</button>';
           });
           h += '    </div>';
           h += '  </div>';
@@ -5196,7 +5258,7 @@
           h += '    <div style="display:flex;gap:6px;flex-wrap:wrap;">';
           RECOMMENDED_CATEGORIES.forEach(function (rc) {
             var isAct = (_wizFilterCat === rc.cat);
-            h += '<button type="button" onclick="selectWizardCategory(\'' + rc.cat + '\')" style="padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;border:1.5px solid ' + (isAct ? 'var(--pri)' : 'var(--bdr)') + ';background:' + (isAct ? 'var(--pri)' : '#f8fbf9') + ';color:' + (isAct ? '#fff' : 'var(--pri-dark)') + ';transition:all .15s;">' + rc.label + '</button>';
+            h += '<button type="button" onclick="selectWizardCategory(' + jsq(rc.cat) + ')" style="padding:6px 12px;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer;border:1.5px solid ' + (isAct ? 'var(--pri)' : 'var(--bdr)') + ';background:' + (isAct ? 'var(--pri)' : '#f8fbf9') + ';color:' + (isAct ? '#fff' : 'var(--pri-dark)') + ';transition:all .15s;">' + rc.label + '</button>';
           });
           h += '    </div>';
           h += '  </div>';
@@ -5362,7 +5424,7 @@
           h += '    <div style="font-size:12px;font-weight:600;color:#2e7d32;margin-bottom:6px;">⚡ 1クリックで「' + mLabel + '」に定例委員会（標準議事録付）を即時追加：</div>';
           h += '    <div style="display:flex;flex-wrap:wrap;gap:6px;">';
           ['身体拘束廃止・防止委員会', '虐待防止委員会', '感染症対策委員会', 'BCP（業務継続計画）委員会', '安全衛生・HACCP委員会'].forEach(function (catName) {
-            h += '      <button type="button" onclick="quickAssignCommitteeToMonth(\'' + mLabel + '\', \'' + catName + '\')" style="background:#fff;border:1.5px solid #2e7d32;color:#1b5e20;border-radius:10px;padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;">＋ ' + catName + 'を即追加</button>';
+            h += '      <button type="button" onclick="quickAssignCommitteeToMonth(' + jsq(mLabel) + ',' + jsq(catName) + ')" style="background:#fff;border:1.5px solid #2e7d32;color:#1b5e20;border-radius:10px;padding:5px 10px;font-size:11.5px;font-weight:600;cursor:pointer;">＋ ' + catName + 'を即追加</button>';
           });
           h += '    </div>';
           h += '  </div>';
@@ -5544,7 +5606,7 @@
 
         return '<div style="background:#fff;border:2px solid ' + (isSelected ? '#2e7d32' : 'var(--bdr)') + ';border-radius:12px;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 2px 6px rgba(0,0,0,0.04);">' +
           '<div>' +
-          '  <div style="position:relative;padding-bottom:52%;background:#111;overflow:hidden;cursor:pointer;" onclick="previewWizardVideoInline(\'' + v.id + '\')">' +
+          '  <div style="position:relative;padding-bottom:52%;background:#111;overflow:hidden;cursor:pointer;" onclick="previewWizardVideoInline(' + jsq(v.id) + ')">' +
           '    <img src="' + esc(thumb) + '" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;">' +
           '    <span style="position:absolute;top:6px;left:6px;font-size:10px;font-weight:700;padding:2px 6px;border-radius:6px;' + badgeBg + '">' + esc(v.badge || '🎬 参考動画') + '</span>' +
           '    <span style="position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,0.75);color:#fff;font-size:10.5px;font-weight:600;padding:3px 8px;border-radius:6px;">▶ プレビュー</span>' +
@@ -5555,8 +5617,8 @@
           '  </div>' +
           '</div>' +
           '<div style="padding:0 10px 10px;display:flex;gap:6px;">' +
-          '  <button type="button" onclick="previewWizardVideoInline(\'' + v.id + '\')" style="flex:1;background:#f0f4f1;color:var(--pri-dark);border:1px solid var(--bdr);border-radius:8px;padding:5px 0;font-size:11px;font-weight:600;cursor:pointer;">▶ その場で再生</button>' +
-          '  <button type="button" onclick="adoptWizardVideo(\'' + v.id + '\', \'' + safeTitle + '\')" style="flex:1.2;background:' + (isSelected ? '#2e7d32' : 'var(--pri)') + ';color:#fff;border:none;border-radius:8px;padding:5px 0;font-size:11px;font-weight:700;cursor:pointer;">' + (isSelected ? '✓ 採用中' : '✅ この動画を採用') + '</button>' +
+          '  <button type="button" onclick="previewWizardVideoInline(' + jsq(v.id) + ')" style="flex:1;background:#f0f4f1;color:var(--pri-dark);border:1px solid var(--bdr);border-radius:8px;padding:5px 0;font-size:11px;font-weight:600;cursor:pointer;">▶ その場で再生</button>' +
+          '  <button type="button" onclick="adoptWizardVideo(' + jsq(v.id) + ',' + jsq(safeTitle) + ')" style="flex:1.2;background:' + (isSelected ? '#2e7d32' : 'var(--pri)') + ';color:#fff;border:none;border-radius:8px;padding:5px 0;font-size:11px;font-weight:700;cursor:pointer;">' + (isSelected ? '✓ 採用中' : '✅ この動画を採用') + '</button>' +
           '</div>' +
           '</div>';
       }).join('');
@@ -5984,7 +6046,7 @@
       h += '<th style="width:105px;">役職</th>';
       fyCourses.forEach(function (tc) {
         h += '<th>' + esc(tc.month) + '<br><span style="font-size:11px;font-weight:normal;">' + esc(tc.category) + '</span>' +
-          '<div class="no-print" style="margin-top:4px;"><button type="button" onclick="printTrainingOfficialReport(\'' + tc.id + '\')" style="font-size:10px;padding:2px 6px;border-radius:6px;border:1px solid var(--bdr);background:#fff;color:var(--pri);cursor:pointer;font-weight:600;">🖨️記録簿</button></div>' +
+          '<div class="no-print" style="margin-top:4px;"><button type="button" onclick="printTrainingOfficialReport(' + jsq(tc.id) + ')" style="font-size:10px;padding:2px 6px;border-radius:6px;border:1px solid var(--bdr);background:#fff;color:var(--pri);cursor:pointer;font-weight:600;">🖨️記録簿</button></div>' +
           '</th>';
       });
       h += '<th style="width:90px;">年間進捗</th>';
@@ -6837,7 +6899,7 @@
           '</div>' +
           '<div style="display:flex;gap:6px;align-items:center;">' +
           '<a href="https://www.youtube.com/watch?v=' + v.id + '" target="_blank" rel="noopener noreferrer" style="text-decoration:none;font-size:11.5px;font-weight:600;padding:6px 10px;border-radius:8px;border:1.5px solid var(--pri);color:var(--pri);background:#fff;">▶ YouTubeで視聴 ↗</a>' +
-          '<button type="button" onclick="useCatalogVideoInCreator(\'' + v.id + '\')" style="font-size:11.5px;font-weight:600;padding:6px 12px;border-radius:8px;border:none;background:var(--pri);color:#fff;cursor:pointer;">＋ この動画で研修作成</button>' +
+          '<button type="button" onclick="useCatalogVideoInCreator(' + jsq(v.id) + ')" style="font-size:11.5px;font-weight:600;padding:6px 12px;border-radius:8px;border:none;background:var(--pri);color:#fff;cursor:pointer;">＋ この動画で研修作成</button>' +
           '</div>' +
           '</div>';
       }).join('');
@@ -7876,7 +7938,7 @@
             '<div style="font-size:12px;color:var(--sub);margin-top:4px;">期限: ' + esc(tc.dueText || '-') + ' ｜ クイズ: ' + qLen + '問 ｜ 受講完了: <b style="color:#1565c0;">' + doneCnt + '/' + STAFF.length + '名</b></div>' +
             '</div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-            '<button type="button" class="btn-print" style="font-size:11.5px;padding:6px 14px;background:#fff;color:#1565c0;border:1.5px solid #1565c0;" onclick="openCourseForEditFromCalendar(\'' + tc.month + '\', \'' + tc.id + '\')">👥 詳細</button>' +
+            '<button type="button" class="btn-print" style="font-size:11.5px;padding:6px 14px;background:#fff;color:#1565c0;border:1.5px solid #1565c0;" onclick="openCourseForEditFromCalendar(' + jsq(tc.month) + ',' + jsq(tc.id) + ')">👥 詳細</button>' +
             '</div>' +
             '</div>';
         } else {
@@ -7898,7 +7960,7 @@
             '<div style="font-size:12px;color:var(--sub);margin-top:4px;">開催日: ' + esc(cm.date || '-') + ' ｜ 出席者: ' + esc(cm.attendees || '-') + '</div>' +
             '</div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-            '<button type="button" class="btn-print" style="font-size:11.5px;padding:6px 14px;background:#fff;color:' + lPri + ';border:1.5px solid ' + lPri + ';" onclick="openCommitteeForEditFromCalendar(\'' + mLabel + '\', \'' + cm.id + '\')">👥 詳細</button>' +
+            '<button type="button" class="btn-print" style="font-size:11.5px;padding:6px 14px;background:#fff;color:' + lPri + ';border:1.5px solid ' + lPri + ';" onclick="openCommitteeForEditFromCalendar(' + jsq(mLabel) + ',' + jsq(cm.id) + ')">👥 詳細</button>' +
             '</div>' +
             '</div>';
         }
@@ -8155,8 +8217,8 @@
           '<div style="font-size:12px;color:var(--sub);margin-top:4px;">開催日: ' + safeDateStr(cm.date) + ' | 出席者: ' + esc(cm.attendees) + '</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;">' +
-          '<button type="button" class="btn-print" style="font-size:12px;padding:6px 12px;" onclick="printCommitteeMinutes(\'' + cm.id + '\')">🖨️ 議事録を印刷</button>' +
-          '<button type="button" class="btn-print" style="font-size:12px;padding:6px 10px;background:#c62828;" onclick="deleteCommitteeMinutes(\'' + cm.id + '\')">🗑️</button>' +
+          '<button type="button" class="btn-print" style="font-size:12px;padding:6px 12px;" onclick="printCommitteeMinutes(' + jsq(cm.id) + ')">🖨️ 議事録を印刷</button>' +
+          '<button type="button" class="btn-print" style="font-size:12px;padding:6px 10px;background:#c62828;" onclick="deleteCommitteeMinutes(' + jsq(cm.id) + ')">🗑️</button>' +
           '</div>' +
           '</div>';
       }).join('');
