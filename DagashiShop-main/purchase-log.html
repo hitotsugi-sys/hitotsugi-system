@@ -952,6 +952,24 @@
       margin-top: 2px;
     }
 
+    .prod-item-meta {
+      font-size: 10px;
+      color: var(--t3);
+      margin-top: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .modal-empty {
+      grid-column: 1 / -1;
+      text-align: center;
+      color: var(--t2);
+      font-size: 13px;
+      padding: 24px 12px;
+      line-height: 1.7;
+    }
+
     /* Shopping List Checkable Items */
     .shop-item {
       display: flex;
@@ -1335,7 +1353,7 @@
     <div id="expTab" class="tab-content">
       <div class="toolbar">
         <div class="search-box">
-          <input type="text" id="expSearch" class="inp" placeholder="🔍 商品名・店舗名で検索..." oninput="renderExpiryList()">
+          <input type="text" id="expSearch" class="inp" placeholder="🔍 商品名・かな・店舗名で検索..." oninput="renderExpiryList()">
         </div>
         <select id="expCategoryFilter" class="select" style="width: auto; min-width: 130px; font-weight: 700;"
           onchange="renderExpiryList()">
@@ -1590,7 +1608,7 @@
           </div>
           <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <input type="text" id="priceSearch" class="inp"
-              style="max-width: 170px; font-size: 13px; padding: 6px 10px;" placeholder="🔍 商品名で絞り込み..."
+              style="max-width: 170px; font-size: 13px; padding: 6px 10px;" placeholder="🔍 商品名・かな・店舗で絞り込み..."
               oninput="renderPriceComparison()">
             <select id="priceCatFilter" class="select"
               style="max-width: 130px; font-size: 13px; padding: 6px 8px; border-color: var(--bd);"
@@ -3689,7 +3707,8 @@ var IS_STOCK_RESETTING = false;
       if (catEl) catEl.value = '';
       if (typeof CURRENT_KANA_FILTER !== 'undefined') {
         CURRENT_KANA_FILTER = '';
-        document.querySelectorAll('#expKanaFilterBar .kana-btn').forEach(function (b) {
+        // 期限・台帳で共用のため、両方のバーの見た目を同期して戻す
+        document.querySelectorAll('.kana-btn').forEach(function (b) {
           b.classList.toggle('active', (b.getAttribute('data-kana') || '') === '');
         });
       }
@@ -3895,6 +3914,96 @@ var IS_STOCK_RESETTING = false;
       'ﾜ': 'ワ', 'ｦ': 'ヲ', 'ﾝ': 'ン'
     };
 
+    // ================= 検索正規化（全検索箇所で共通） =================
+    // 入力と対象の両方に同じ寄せを掛けることで、読み未登録でも
+    // ひらがな入力でカタカナ・半角カナの商品名に当たるようにする。
+    // NFKC: 半角カナ→全角、全角英数字→半角。カタカナ→ひらがな統一。
+    // 空白除去、長音「ー」除去（こひ⇔コーヒー）、小さい文字→大きい文字。
+    var SMALL_KANA_MAP = {
+      'ぁ': 'あ', 'ぃ': 'い', 'ぅ': 'う', 'ぇ': 'え', 'ぉ': 'お',
+      'っ': 'つ', 'ゃ': 'や', 'ゅ': 'ゆ', 'ょ': 'よ', 'ゎ': 'わ',
+      'ゕ': 'か', 'ゖ': 'け'
+    };
+
+    function normalizeSearchText(text) {
+      var s = String(text || '').normalize('NFKC').toLowerCase().replace(/[\s　]+/g, '');
+      var out = '';
+      for (var i = 0; i < s.length; i++) {
+        var ch = s.charAt(i);
+        var code = ch.charCodeAt(0);
+        if (code >= 0x30A1 && code <= 0x30F6) ch = String.fromCharCode(code - 0x60);
+        if (ch === 'ー') continue; // 長音の有無を同一視
+        if (ch === 'ゔ') ch = 'う';
+        if (SMALL_KANA_MAP[ch]) ch = SMALL_KANA_MAP[ch];
+        out += ch;
+      }
+      return out;
+    }
+
+    // バーコードは数字4桁以上の入力のときだけ部分一致で照合する。
+    // 数字2〜3桁でバーコードが大量に当たるノイズを防ぐ
+    // （商品名に含まれる数字は名前側で通常通り当たる）。
+    function barcodeMatchesSearch(barcode, queryNorm) {
+      if (!queryNorm || !/^[0-9]{4,}$/.test(queryNorm)) return false;
+      var digits = String(barcode || '').replace(/[^0-9]/g, '');
+      return !!digits && digits.includes(queryNorm);
+    }
+
+    // 商品の名前検索（商品名・読み・バーコード＋追加フィールド）。
+    // 検索4か所（モーダル仕入れ用/買い物用・期限一覧・価格台帳）で共通に使う。
+    // 正規化結果は商品オブジェクトにキャッシュし、入力のたびの再計算を避ける
+    // （名前・読み・バーコードが変わったら作り直す）。
+    function productMatchesSearch(prod, queryNorm, extraFields) {
+      if (!queryNorm) return true;
+      var cache = prod._searchCache;
+      if (!cache || cache.name !== prod.name || cache.kana !== prod.name_kana || cache.barcode !== prod.barcode) {
+        cache = prod._searchCache = {
+          name: prod.name,
+          kana: prod.name_kana,
+          barcode: prod.barcode,
+          nameNorm: normalizeSearchText(prod.name),
+          kanaNorm: normalizeSearchText(prod.name_kana)
+        };
+      }
+      if (cache.nameNorm.includes(queryNorm) || cache.kanaNorm.includes(queryNorm)) return true;
+      if (extraFields) {
+        for (var i = 0; i < extraFields.length; i++) {
+          if (extraFields[i] && normalizeSearchText(extraFields[i]).includes(queryNorm)) return true;
+        }
+      }
+      return barcodeMatchesSearch(prod.barcode, queryNorm);
+    }
+
+    // 同名商品の区別用に、カードへカテゴリとバーコード下4桁を併記する
+    function productCardMetaHtml(prod) {
+      var parts = [];
+      if (prod.cat) parts.push(escapeHtml(prod.cat));
+      var digits = String(prod.barcode || '').replace(/[^0-9]/g, '');
+      if (digits.length >= 4) parts.push('JAN…' + digits.slice(-4));
+      if (!parts.length) return '';
+      return '<div class="prod-item-meta">' + parts.join(' / ') + '</div>';
+    }
+
+    // モーダルで0件のとき、理由が分かる表示を出す
+    function renderModalEmpty(grid, showDisc) {
+      var div = document.createElement('div');
+      div.className = 'modal-empty';
+      div.innerHTML = '🔍 該当する商品がありません<br>' +
+        '<span style="font-size:11px;">検索語を変えるか、' +
+        (showDisc ? '新規追加から登録してください' : '「一時販売終了・販売終了の商品も表示する」にチェックを入れてみてください') +
+        '</span>';
+      grid.appendChild(div);
+    }
+
+    // モーダルを開くときに前回の検索語・終売チェックをリセットし、検索欄へフォーカスする
+    function resetProductModalSearch() {
+      var searchEl = document.getElementById('modalSearch');
+      if (searchEl) searchEl.value = '';
+      var discEl = document.getElementById('modalShowDiscontinued');
+      if (discEl) discEl.checked = false;
+      setTimeout(function () { if (searchEl) searchEl.focus(); }, 30);
+    }
+
     var KANJI_READING_MAP = {
       '不': 'ふ', '青': 'あ', '平': 'ひ', '三': 'さ', '人': 'じ',
       '仮': 'か', '元': 'が', '共': 'き', '完': 'か', '月': 'つ',
@@ -4058,7 +4167,7 @@ var IS_STOCK_RESETTING = false;
       var container = document.getElementById('expContainer');
       container.innerHTML = '';
 
-      var query = document.getElementById('expSearch').value.toLowerCase().trim();
+      var query = normalizeSearchText(document.getElementById('expSearch').value);
       var filter = document.getElementById('expFilter').value;
       var selectedCat = (document.getElementById('expCategoryFilter') ? document.getElementById('expCategoryFilter').value : '').trim();
 
@@ -4086,12 +4195,8 @@ var IS_STOCK_RESETTING = false;
         // 3. キーワード検索（商品名・カナ・ロット店舗名など）
         var allLots = getLotsForProduct(prod);
         if (query) {
-          var pName = (prod.name || '').toLowerCase();
-          var pKana = (prod.name_kana || '').toLowerCase();
-          var matchQuery = pName.includes(query) || pKana.includes(query) || allLots.some(function (r) {
-            return (r.nm || '').toLowerCase().includes(query);
-          });
-          if (!matchQuery) return;
+          var lotNames = allLots.map(function (r) { return r.nm || ''; });
+          if (!productMatchesSearch(prod, query, lotNames)) return;
         }
 
         // ロットの分類（未消費ロットは期限切れが7日以上経過しても一覧・期限切れフィルタに表示し、完売/削除まで隠さない）
@@ -5281,6 +5386,7 @@ var SAVING_LOT_EDITS = {};
 
     function openProductSelectModal() {
       setProductModalMode('purchase');
+      resetProductModalSearch();
       document.getElementById('productModal').classList.add('open');
       filterModalProducts();
     }
@@ -5290,16 +5396,20 @@ var SAVING_LOT_EDITS = {};
         filterModalProductsForShop();
         return;
       }
-      var query = document.getElementById('modalSearch').value.toLowerCase().trim();
+      var query = normalizeSearchText(document.getElementById('modalSearch').value);
       var showDisc = document.getElementById('modalShowDiscontinued') ? document.getElementById('modalShowDiscontinued').checked : false;
       var grid = document.getElementById('modalProdGrid');
       grid.innerHTML = '';
 
       var filtered = ALL_PRODUCTS.filter(function (p) {
         if (!showDisc && (p.status === 'hidden' || p.status === 'discontinued' || p.status === 'temp_discontinued')) return false;
-        if (!query) return true;
-        return (p.name || '').toLowerCase().includes(query) || (p.name_kana || '').toLowerCase().includes(query) || (p.barcode || '').includes(query);
+        return productMatchesSearch(p, query);
       });
+
+      if (!filtered.length) {
+        renderModalEmpty(grid, showDisc);
+        return;
+      }
 
       filtered.forEach(function (p) {
         var statusBadge = '';
@@ -5315,6 +5425,7 @@ var SAVING_LOT_EDITS = {};
         card.innerHTML =
           (p.img_url ? '<img class="prod-item-img" src="' + escapeHtml(p.img_url) + '">' : '<div class="prod-item-img" style="display:flex;align-items:center;justify-content:center;font-size:18px;">🍬</div>') +
           '<div class="prod-item-name">' + escapeHtml(p.name) + '</div>' +
+          productCardMetaHtml(p) +
           '<div class="prod-item-price">売価 ' + (p.sell_price || p.price || 0) + '円</div>' +
           statusBadge;
         grid.appendChild(card);
@@ -5635,7 +5746,7 @@ var SAVING_LOT_EDITS = {};
       if (!tbody) return;
       tbody.innerHTML = '';
 
-      var query = (document.getElementById('priceSearch') ? document.getElementById('priceSearch').value : '').toLowerCase().trim();
+      var query = normalizeSearchText(document.getElementById('priceSearch') ? document.getElementById('priceSearch').value : '');
       var catFilter = (document.getElementById('priceCatFilter') ? document.getElementById('priceCatFilter').value : '');
       var statusFilter = (document.getElementById('priceStatusFilter') ? document.getElementById('priceStatusFilter').value : 'active');
 
@@ -5656,11 +5767,8 @@ var SAVING_LOT_EDITS = {};
           if (pStatus !== 'discontinued') return;
         }
 
-        if (query && !p.name.toLowerCase().includes(query)) return;
         if (catFilter && p.cat !== catFilter) return;
         if (CURRENT_KANA_FILTER && !matchesKanaFilter(p, CURRENT_KANA_FILTER)) return;
-
-        count++;
 
         // 1. 各店舗ごとの仕入れ情報を集約
         var storeMap = {};
@@ -5720,6 +5828,11 @@ var SAVING_LOT_EDITS = {};
         // 先頭店舗の値段として表示しない（根拠のない紐付けをしない）。
         var storeNames = Object.keys(storeMap);
         var hasStoreRecord = storeNames.length > 0;
+
+        // キーワード検索は他画面と揃えて商品名・読み・バーコード・店舗名で引く
+        if (query && !productMatchesSearch(p, query, storeNames)) return;
+
+        count++;
 
         // 2. 最安仕入れ先（最安取引店のみ）を特定
         var cheapestStore = '';
@@ -6190,21 +6303,22 @@ var IS_SAVING_PRICE_ALL = false;
 
 function openProductSelectForShopModal() {
       setProductModalMode('shop');
+      resetProductModalSearch();
       document.getElementById('productModal').classList.add('open');
       filterModalProductsForShop();
     }
 
     function filterModalProductsForShop() {
-      var query = document.getElementById('modalSearch').value.toLowerCase().trim();
+      var query = normalizeSearchText(document.getElementById('modalSearch').value);
       var showDisc = document.getElementById('modalShowDiscontinued') ? document.getElementById('modalShowDiscontinued').checked : false;
       var grid = document.getElementById('modalProdGrid');
       grid.innerHTML = '';
 
+      var shopRenderedCount = 0;
       ALL_PRODUCTS.forEach(function (p) {
         if (!showDisc && (p.status === 'hidden' || p.status === 'discontinued' || p.status === 'temp_discontinued')) return;
-        if (query && !(p.name || '').toLowerCase().includes(query) &&
-            !(p.name_kana || '').toLowerCase().includes(query) &&
-            !(p.barcode || '').includes(query)) return;
+        if (!productMatchesSearch(p, query)) return;
+        shopRenderedCount++;
         var card = document.createElement('div');
         card.className = 'prod-item-card';
         card.onclick = function () {
@@ -6234,9 +6348,14 @@ function openProductSelectForShopModal() {
         card.innerHTML =
           (p.img_url ? '<img class="prod-item-img" src="' + escapeHtml(p.img_url) + '">' : '<div class="prod-item-img" style="display:flex;align-items:center;justify-content:center;font-size:18px;">🍬</div>') +
           '<div class="prod-item-name">' + escapeHtml(p.name) + '</div>' +
-          '<div class="prod-item-price">タップして追加</div>';
+          productCardMetaHtml(p) +
+          '<div class="prod-item-price">' + ((p.sell_price || p.price) ? '売価 ' + (p.sell_price || p.price) + '円・' : '') + 'タップして追加</div>';
         grid.appendChild(card);
       });
+
+      if (!shopRenderedCount) {
+        renderModalEmpty(grid, showDisc);
+      }
     }
 
     function toggleShopCheck(idx) {
