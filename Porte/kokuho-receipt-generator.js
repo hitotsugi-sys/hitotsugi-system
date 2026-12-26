@@ -53,11 +53,117 @@
     escapeCsvCell: function (val) {
       if (val === null || val === undefined) return '';
       var s = String(val);
+      // 数式インジェクション対策: 先頭（空白・タブの後を含む）が = + - @ の文字列は
+      // 表計算ソフトで数式として解釈されないよう ' を前置する（純粋な数値は除く）
+      if (!/^-?\d+(\.\d+)?$/.test(s.trim()) && /^[ \t]*[=+\-@\t\r]/.test(s)) {
+        s = "'" + s;
+      }
       // カンマ、スペース、改行、ダブルクォーテーションを含む場合は囲む
       if (/[",\r\n\s]/.test(s) || /[\u3000-\u9FFF]/.test(s)) {
         return '"' + s.replace(/"/g, '""') + '"';
       }
       return s;
+    },
+
+    // 単位数設定の検証（正の整数のみ有効。未設定・負数・小数・非数値は null）
+    _parseUnitsSetting: function (val) {
+      if (val === null || val === undefined || String(val).trim() === '') return null;
+      var t = String(val).trim();
+      if (!/^\d+$/.test(t)) return null;
+      var n = Number(t);
+      return (n > 0 && n <= 99999) ? n : null;
+    },
+
+    /**
+     * 明細書(4620)・請求書(4610)行へ目標工賃達成加算を反映する。
+     * 明細の単位数へ 利用日数×加算単位数 を加え、単価と利用者負担上限から
+     * 負担額・請求額を再計算し、請求書行の合計も明細合計へ合わせる。
+     * 正確に再計算できない場合は理由付きで例外を投げ、出力させない。
+     */
+    _applyTargetWageAchieveToRows: function (dataRows, achieveUnits, unitPrice, copayLimits) {
+      var units = this._parseUnitsSetting(achieveUnits);
+      if (!units) {
+        throw new Error('目標工賃達成加算が「あり」ですが、その単位数（正の整数）が未設定または不正なため、国保連CSVの出力を停止しました。設定画面の「目標工賃達成加算（単位/日）」に単位数を登録してください');
+      }
+      var price = Number(unitPrice);
+      if (!(price > 0)) {
+        throw new Error('目標工賃達成加算を反映するための地域区分単価が未確定のため、国保連CSVの出力を停止しました');
+      }
+      var rows = (dataRows || []).map(function (r) { return (r || []).slice(); });
+      var details = rows.filter(function (r) { return String(r[0]) === '4620'; });
+      if (details.length === 0) {
+        throw new Error('対象月の請求明細（実績）がないため、国保連CSVの出力を停止しました（対象なし）');
+      }
+      details.forEach(function (r) {
+        var days = Number(r[5]) || 0;
+        var newUnits = (Number(r[6]) || 0) + days * units;
+        var gross = Math.floor(newUnits * price);
+        var recipient = String(r[1] || '');
+        if (!copayLimits || !(recipient in copayLimits)) {
+          throw new Error('目標工賃達成加算の反映に必要な利用者負担上限額を確認できない対象者がいるため、国保連CSVの出力を停止しました');
+        }
+        var limit = Number(copayLimits[recipient]) || 0;
+        var copay = Math.min(limit, Math.floor(gross * 0.1));
+        r[6] = newUnits;
+        r[7] = copay;
+        r[8] = gross - copay;
+      });
+      rows.forEach(function (r) {
+        if (String(r[0]) !== '4610') return;
+        r[4] = details.length;
+        r[5] = details.reduce(function (a, d) { return a + (Number(d[5]) || 0); }, 0);
+        r[6] = details.reduce(function (a, d) { return a + (Number(d[6]) || 0); }, 0);
+        r[7] = details.reduce(function (a, d) { return a + (Number(d[8]) || 0); }, 0);
+        r[8] = details.reduce(function (a, d) { return a + (Number(d[7]) || 0); }, 0);
+      });
+      return rows;
+    },
+
+    // CSVテキストを項目配列へ分解（引用符・改行入り項目対応）
+    _parseCsvText: function (text) {
+      var rows = [], row = [], cur = '', inQ = false, i, ch;
+      var t = String(text || '');
+      for (i = 0; i < t.length; i++) {
+        ch = t.charAt(i);
+        if (inQ) {
+          if (ch === '"') {
+            if (t.charAt(i + 1) === '"') { cur += '"'; i++; } else inQ = false;
+          } else cur += ch;
+        } else if (ch === '"' && cur === '') inQ = true;
+        else if (ch === ',') { row.push(cur); cur = ''; }
+        else if (ch === '\n') { row.push(cur); rows.push(row); row = []; cur = ''; }
+        else if (ch !== '\r') cur += ch;
+      }
+      if (cur !== '' || row.length > 0) { row.push(cur); rows.push(row); }
+      return rows.filter(function (r) { return r.length > 1 || (r[0] !== '' && r[0] !== undefined); });
+    },
+
+    /**
+     * 生成済み国保連CSVテキストへ目標工賃達成加算を反映して返す。
+     * opts: { achieveUnits, unitPrice, copayLimits, hasReduction }
+     * 減算設定がある場合は生成側の減算前単位数からでないと正確に反映できないため停止する。
+     */
+    applyTargetWageAchieveToCsv: function (csvText, opts) {
+      opts = opts || {};
+      if (opts.hasReduction) {
+        throw new Error('目標工賃達成加算が「あり」ですが、体制減算設定と併用されているため、この画面からは正確に反映できません。国保連CSVの出力を停止しました');
+      }
+      var parsed = this._parseCsvText(csvText);
+      var ctrl = parsed.find(function (r) { return String(r[0]) === '1'; });
+      var dataRows = parsed.filter(function (r) { return String(r[0]) === '2'; })
+        .map(function (r) { return r.slice(2); });
+      if (!ctrl || dataRows.length === 0) {
+        throw new Error('対象月の実績がないため、国保連CSVの出力を停止しました（対象なし）');
+      }
+      var adjusted = this._applyTargetWageAchieveToRows(dataRows, opts.achieveUnits, opts.unitPrice, opts.copayLimits);
+      return this.buildReceiptCsvText({
+        dataType: String(ctrl[4] || 'J11').trim() || 'J11',
+        facilityNumber: ctrl[6],
+        targetYm: ctrl[9],
+        dataRows: adjusted,
+        cityNumber: ctrl[5],
+        prefectureNumber: ctrl[7]
+      });
     },
 
     /**
@@ -135,7 +241,43 @@
      * @returns {string} CRLF改行のCSV文字列
      */
     buildReceiptCsvText: function (params) {
-      var dataRows = params.dataRows || [];
+      var dataRows = (params.dataRows || []).map(function (r) { return (r || []).slice(); });
+
+      // 実績0（利用日数0かつ単位数0）の明細行は請求対象ではないため行を作らない
+      var beforeCount = dataRows.length;
+      dataRows = dataRows.filter(function (r) {
+        return !(String(r[0]) === '4620' && (Number(r[5]) || 0) === 0 && (Number(r[6]) || 0) === 0);
+      });
+      var removedDetails = beforeCount - dataRows.length;
+      if (removedDetails > 0) {
+        dataRows.forEach(function (r) {
+          if (String(r[0]) === '4610') r[4] = Math.max(0, (Number(r[4]) || 0) - removedDetails);
+        });
+      }
+      // 請求書行だけ（請求人数0）・データ行なしは「対象なし」として出力しない
+      var hasDetail = dataRows.some(function (r) { return String(r[0]) === '4620'; });
+      var invoiceOnlyZero = dataRows.length > 0 && !hasDetail && dataRows.every(function (r) {
+        return String(r[0]) === '4610' && (Number(r[4]) || 0) === 0;
+      });
+      if (dataRows.length === 0 || invoiceOnlyZero) {
+        throw new Error('対象月の実績がないため、国保連CSVの出力を停止しました（対象なし）');
+      }
+
+      // 目標工賃達成加算「あり」は、単位数設定があれば反映し、無ければ理由付きで停止する
+      if (params.targetWageAchieve === 'あり') {
+        if (hasDetail) {
+          dataRows = this._applyTargetWageAchieveToRows(
+            dataRows, params.targetWageAchieveUnits, params.unitPrice, params.copayLimits);
+        } else if (dataRows.some(function (r) { return String(r[0]) === '4610'; })) {
+          throw new Error('目標工賃達成加算が「あり」ですが、明細行がない請求書のみのCSVへは反映できないため、国保連CSVの出力を停止しました。請求書・明細書一体型で出力してください');
+        } else if (!this._parseUnitsSetting(params.targetWageAchieveUnits)) {
+          throw new Error('目標工賃達成加算が「あり」ですが、その単位数（正の整数）が未設定または不正なため、国保連CSVの出力を停止しました。設定画面の「目標工賃達成加算（単位/日）」に単位数を登録してください');
+        }
+      } else if (params.targetWageAchieve !== undefined && params.targetWageAchieve !== null &&
+        params.targetWageAchieve !== '' && params.targetWageAchieve !== 'なし') {
+        throw new Error('目標工賃達成加算の選択値が不正なため、国保連CSVの出力を停止しました');
+      }
+
       var dataRecordCount = dataRows.length;
       
       var lines = [];
