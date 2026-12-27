@@ -435,9 +435,29 @@ async function _upsertByUserDate(table, obj, idPrefix) {
   if (!obj || !obj.userId || !/^\d{4}-\d{2}-\d{2}$/.test(String(obj.date || ''))) {
     throw new Error('利用者と日付（YYYY-MM-DD）が正しく指定されていないため保存できませんでした');
   }
+  /* 画面が取得時点の記録（__expectedBaseline）を渡した場合は競合検知する。
+     null=取得時に記録なし。渡さない既存画面の挙動は変えない。 */
+  var hasExpected = Object.prototype.hasOwnProperty.call(obj, '__expectedBaseline');
+  var expectedBaseline = hasExpected ? obj.__expectedBaseline : undefined;
+  if (hasExpected) delete obj.__expectedBaseline;
   var r = await supabase.from(table).select('*').eq('userId', obj.userId).eq('date', obj.date);
   if (r.error) _throwErr(r.error);
   var existing = r.data || [];
+  if (hasExpected) {
+    var conflictErr = new Error('他の端末で先に変更されています。画面を再読み込みして内容を確認してから保存してください');
+    if (!expectedBaseline && existing.length > 0) throw conflictErr;
+    if (expectedBaseline && existing.length === 0) throw conflictErr;
+    if (expectedBaseline && existing.length > 0) {
+      var curNorm = _padTimes(Object.assign({}, existing[0]));
+      var normVal = function (v) { return (v === undefined || v === null || v === '') ? '' : String(v); };
+      var keys = Object.keys(expectedBaseline).filter(function (k) {
+        return k !== '_dupConflict' && k !== 'in' && k !== 'out';
+      });
+      for (var ki = 0; ki < keys.length; ki++) {
+        if (normVal(curNorm[keys[ki]]) !== normVal(expectedBaseline[keys[ki]])) throw conflictErr;
+      }
+    }
+  }
   if (table === '出欠' && existing.length > 0) {
     var mergedExisting = _dedupAttendanceRows(existing.map(function (x) { return _padTimes(Object.assign({}, x)); }))[0] || {};
     ['actualHours', 'dailyBonus', 'transportationAllowance', 'mealRate'].forEach(function (kk) {
@@ -492,10 +512,16 @@ function _tryParseJson(v) { if (typeof v !== 'string') return undefined; try { r
 function _deepEq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
 function _mergeSettingValue(baseRaw, currentRaw, nextRaw) {
   if (currentRaw === undefined || currentRaw === baseRaw || currentRaw === nextRaw) return nextRaw;
+  /* 値がnull/空の行は「未設定」として扱う。画面側も未設定ならそのまま保存でき、
+     画面が値を持っていたのに他端末で空にされた場合は競合として止める。 */
+  if (currentRaw === null || currentRaw === '') {
+    if (baseRaw === undefined || baseRaw === null || baseRaw === '') return nextRaw;
+    throw new Error('他の画面で同じ設定が更新されています。画面を再読み込みしてから、もう一度保存してください');
+  }
   var base = _tryParseJson(baseRaw), cur = _tryParseJson(currentRaw), nxt = _tryParseJson(nextRaw);
   /* 画面が取得していないキー（他端末が新規作成／機密キー除外等）は、
      空を基準にして他端末分を残す。スカラーは基準不明のため競合として止める。 */
-  if (baseRaw === undefined && base === undefined) {
+  if ((baseRaw === undefined || baseRaw === null || baseRaw === '') && base === undefined) {
     var _isPlainObj = function (x) { return x && typeof x === 'object' && !Array.isArray(x); };
     if (_isPlainObj(cur) && _isPlainObj(nxt)) base = {};
     else if (Array.isArray(cur) && Array.isArray(nxt)) base = [];
@@ -511,6 +537,8 @@ function _mergeSettingValue(baseRaw, currentRaw, nextRaw) {
       var inBase = k in base, inNext = k in nxt, inCur = k in cur;
       if (inNext && (!inBase || !_deepEq(base[k], nxt[k]))) {
         if (inCur && inBase && !_deepEq(base[k], cur[k]) && !_deepEq(cur[k], nxt[k])) conflict();
+        /* 他端末が削除した項目を、自端末の編集で復活させない */
+        if (!inCur && inBase) conflict();
         out[k] = nxt[k];
       } else if (!inNext && inBase) {
         if (inCur && !_deepEq(base[k], cur[k])) conflict();
@@ -568,10 +596,19 @@ function _mergeSettingValue(baseRaw, currentRaw, nextRaw) {
   if (arrKeyField) {
     var byId = function (arr) { var m = {}; arr.forEach(function (it) { m[String(it[arrKeyField])] = it; }); return m; };
     var bM = byId(base), cM = byId(cur), nM = byId(nxt); var outArr = [];
+    var isTomb = function (x) { return !!(x && x._deleted); };
     cur.forEach(function (it) {
       var id = String(it[arrKeyField]);
       if (id in nM) {
-        if (id in bM && !_deepEq(bM[id], nM[id])) {
+        if (isTomb(it) && !isTomb(nM[id])) {
+          /* 他端末の削除墓標: 自端末が未編集なら墓標を残し、編集していたら競合として止める */
+          if (id in bM && !_deepEq(bM[id], nM[id])) conflict();
+          outArr.push(it);
+        } else if (isTomb(nM[id]) && !isTomb(it)) {
+          /* 自端末の削除墓標: 他端末が編集していたら競合、未編集なら墓標を残す */
+          if (id in bM && !_deepEq(bM[id], it)) conflict();
+          outArr.push(nM[id]);
+        } else if (id in bM && !_deepEq(bM[id], nM[id])) {
           if (!_deepEq(bM[id], it) && !_deepEq(it, nM[id])) conflict();
           outArr.push(nM[id]);
         } else outArr.push(it);
@@ -579,7 +616,16 @@ function _mergeSettingValue(baseRaw, currentRaw, nextRaw) {
         if (!_deepEq(bM[id], it)) conflict();
       } else outArr.push(it);
     });
-    nxt.forEach(function (it) { if (!(String(it[arrKeyField]) in cM)) outArr.push(it); });
+    nxt.forEach(function (it) {
+      var id = String(it[arrKeyField]);
+      if (id in cM) return;
+      if (id in bM) {
+        /* 他端末が削除した項目: 自端末が未編集なら復活させず、編集していたら競合として止める */
+        if (!_deepEq(bM[id], it)) conflict();
+        return;
+      }
+      outArr.push(it);
+    });
     return JSON.stringify(outArr);
   }
   conflict();
@@ -638,7 +684,10 @@ async function _updateSetting(key, value) {
   var currentRaw = (cur.data && cur.data.length > 0) ? cur.data[0].value : undefined;
   var finalValue = _mergeSettingValue(_settingsSnapshot[key], currentRaw, value);
   if (currentRaw !== undefined) {
-    var ur = await supabase.from('設定').update({ value: finalValue }).eq('key', key).eq('value', currentRaw).select();
+    var uq = supabase.from('設定').update({ value: finalValue }).eq('key', key);
+    /* valueがnullの行は eq('value', null) では一致しない（常に競合になる）ため is を使う */
+    uq = (currentRaw === null || currentRaw === undefined) ? uq.is('value', null) : uq.eq('value', currentRaw);
+    var ur = await uq.select();
     if (ur.error) _throwErr(ur.error);
     if (!ur.data || ur.data.length === 0) throw new Error('他の画面で同じ設定が更新されています。画面を再読み込みしてから、もう一度保存してください');
   } else {

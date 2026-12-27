@@ -1,14 +1,14 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'sales_admin'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="../Porte/supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'sales_admin'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>📊 売上管理システム</title>
   <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
   <link rel="apple-touch-icon" href="favicon-kuma.jpg">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
   <style>
     * {
@@ -2476,38 +2476,53 @@
       const btn = document.getElementById('save-btn');
       btn.disabled = true;
       try {
-        // 締め直前に必ず再取得（画面を開いた後の追加会計・無効化を反映）
+        // 締め直前に必ず再取得（画面を開いた後の追加会計・無効化を反映）。
+        // 確認ダイアログを開いている間に他端末で売上が変わることもあるため、
+        // 確認後にもう一度再取得し、変わっていたら新しい値で確認し直す
         g_currentDate = dateStr;
-        const fresh = await loadSalesForDate(dateStr);
-        if (fresh === null || !g_salesOk || g_salesDate !== dateStr) {
-          showNotify('売上を再取得できなかったため保存しませんでした', 'error');
-          return;
-        }
-        if (g_sales < 0) {
-          showNotify('売上合計がマイナスのため締められません。明細を確認してください', 'error');
-          return;
-        }
         const actual = parseInt(document.getElementById('total-actual').innerText.replace(/[¥,]/g, ''), 10);
         const fixed = parseInt(document.getElementById('in-fixed').value, 10);
         if (isNaN(actual) || actual < 0 || isNaN(fixed) || fixed < 0) {
           showNotify('金額の入力を確認してください', 'error');
           return;
         }
-        const closed = closedRowFor(dateStr);
         let allowOverwrite = false;
-        if (closed) {
-          const closedSales = Number(closed['今日の売上合計']) || 0;
-          if (!confirm('この日は既に締め済みです。\n締め済み売上: ¥' + closedSales.toLocaleString() +
-            '\n今回の明細合計: ¥' + g_sales.toLocaleString() +
-            '\n\n再締め（上書き）しますか？')) return;
-          allowOverwrite = true;
-        } else if (!confirm(dateStr + ' を締めます。\n売上合計: ¥' + g_sales.toLocaleString() +
-          '\nレジ内現金: ¥' + actual.toLocaleString() + '\nよろしいですか？')) {
-          return;
+        let confirmedSales = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const fresh = await loadSalesForDate(dateStr);
+          if (fresh === null || !g_salesOk || g_salesDate !== dateStr) {
+            showNotify('売上を再取得できなかったため保存しませんでした', 'error');
+            return;
+          }
+          if (g_sales < 0) {
+            showNotify('売上合計がマイナスのため締められません。明細を確認してください', 'error');
+            return;
+          }
+          if (confirmedSales !== null && g_sales === confirmedSales) break;
+          const changedNote = (confirmedSales !== null)
+            ? '確認中に売上合計が変わりました（¥' + confirmedSales.toLocaleString() + ' → ¥' + g_sales.toLocaleString() + '）。\n'
+            : '';
+          const closed = closedRowFor(dateStr);
+          if (closed) {
+            const closedSales = Number(closed['今日の売上合計']) || 0;
+            if (!confirm(changedNote + 'この日は既に締め済みです。\n締め済み売上: ¥' + closedSales.toLocaleString() +
+              '\n今回の明細合計: ¥' + g_sales.toLocaleString() +
+              '\n\n再締め（上書き）しますか？')) return;
+            allowOverwrite = true;
+          } else {
+            if (!confirm(changedNote + dateStr + ' を締めます。\n売上合計: ¥' + g_sales.toLocaleString() +
+              '\nレジ内現金: ¥' + actual.toLocaleString() + '\nよろしいですか？')) return;
+            allowOverwrite = false;
+          }
+          confirmedSales = g_sales;
+          if (attempt === 2) {
+            showNotify('売上が変わり続けているため保存しませんでした。少し待ってから締め直してください', 'error');
+            return;
+          }
         }
         const msg = await GAS.saveClosingData({
           date: dateStr,
-          salesTotal: g_sales,
+          salesTotal: confirmedSales,
           actualCash: actual,
           fixedCash: fixed,
           location: document.getElementById('in-location').value,
@@ -3327,7 +3342,24 @@
     }
 
     // ── アーカイブ ──────────────────────────────────
-    const g_archiveCsvDone = {}; // この画面で完全CSVを取得済みの年（削除の前提）
+    const g_archiveCsvDone = {}; // この画面で完全CSVを取得済みの年（削除の前提）。取得時点のID・指紋も控える
+    function archiveIdsMatch(a, b) {
+      if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+      const setB = new Set(b.map(String));
+      return a.every(id => setB.has(String(id)));
+    }
+    // 行内容の指紋（同じIDでも中身が変わっていたら検出する）
+    function archiveFingerprint(rows) {
+      const sorted = (rows || []).slice().sort((x, y) => String(x.id) < String(y.id) ? -1 : 1);
+      let h1 = 5381, h2 = 52711;
+      const text = sorted.map(r => Object.keys(r).sort().map(k => k + '=' + JSON.stringify(r[k])).join('|')).join('\n');
+      for (let i = 0; i < text.length; i++) {
+        const c = text.charCodeAt(i);
+        h1 = ((h1 * 33) ^ c) >>> 0;
+        h2 = ((h2 * 31) + c) >>> 0;
+      }
+      return sorted.length + ':' + h1.toString(16) + ':' + h2.toString(16) + ':' + text.length;
+    }
     function archiveYearCond(table, year) {
       // ISO形式と旧スラッシュ形式の両方を対象にする
       if (table === 'order_items') {
@@ -3383,7 +3415,16 @@
         (a === 'id' ? -1 : b === 'id' ? 1 : a < b ? -1 : 1));
       const lines = [cols.map(csvCell).join(',')];
       allRows.forEach(r => lines.push(cols.map(c => csvCell(r[c] == null ? '' : r[c])).join(',')));
-      return { csv: '\uFEFF' + lines.join('\n'), count: allRows.length };
+      // 削除対象行（小口現金のガソリンカード記録を除く）のIDと指紋を控え、削除前に再照合する
+      const deletableRows = t.table === 'petty_cash'
+        ? allRows.filter(r => r.type !== 'クレジットカード')
+        : allRows;
+      return {
+        csv: '\uFEFF' + lines.join('\n'),
+        count: allRows.length,
+        ids: deletableRows.map(r => r.id),
+        fingerprint: archiveFingerprint(deletableRows)
+      };
     }
 
     function downloadBlob(content, filename) {
@@ -3410,15 +3451,17 @@
           { table: 'order_items', year, filename: `明細管理_${year}.csv` },
           { table: 'petty_cash', year, filename: `小口現金_${year}.csv` }
         ];
-        const counts = {};
+        const counts = {}, ids = {}, fingerprints = {};
         for (const t of tables) {
           status.textContent = `${t.table} を取得中...`;
           const result = await fetchTableAsCSV(t);
           counts[t.table] = result.count;
+          ids[t.table] = result.ids;
+          fingerprints[t.table] = result.fingerprint;
           downloadBlob(result.csv, t.filename);
           await new Promise(r => setTimeout(r, 300));
         }
-        g_archiveCsvDone[year] = counts;
+        g_archiveCsvDone[year] = { counts: counts, ids: ids, fingerprints: fingerprints };
         status.textContent = `✅ 4ファイル（全列CSV）をダウンロードしました（${year}年）。この年の削除が可能になりました`;
         showNotify('アーカイブCSVをダウンロードしました', 'success');
       } catch (e) {
@@ -3436,7 +3479,7 @@
         showNotify('当年・将来年は削除できません（CSV取得のみ可能です）', 'error');
         return;
       }
-      if (!g_archiveCsvDone[year]) {
+      if (!g_archiveCsvDone[year] || !g_archiveCsvDone[year].ids) {
         showNotify('削除前に、この画面で' + year + '年の完全CSV（4ファイル）をダウンロードしてください', 'error');
         return;
       }
@@ -3523,6 +3566,21 @@
 
       try {
         baseHeaders = await HitotsugiAuth.sessionHeaders();
+        // CSV取得後に増えた・変わったデータはCSVに無いため、削除前に再照合して止める
+        status.textContent = 'CSV取得時点と再照合中...';
+        const csvSnapshot = g_archiveCsvDone[year];
+        for (const table of ['daily_summary', 'savings', 'order_items', 'petty_cash']) {
+          const currentRows = await fetchRows(
+            `${table}?${archiveYearCond(table, year)}&select=*&order=id.asc`, table);
+          const currentIds = currentRows.map(r => r.id);
+          if (!archiveIdsMatch(csvSnapshot.ids[table] || [], currentIds) ||
+              csvSnapshot.fingerprints[table] !== archiveFingerprint(currentRows)) {
+            delete g_archiveCsvDone[year];
+            throw new Error(table + ' のデータがCSV取得後に変わっています（CSV時点 ' +
+              (csvSnapshot.ids[table] || []).length + '件 → 現在 ' + currentIds.length +
+              '件）。もう一度CSVをダウンロードしてから削除してください（削除は実行していません）');
+          }
+        }
         // 最古年から順に消す（古い年が残っている間は削除不可）
         status.textContent = '最古年を確認中...';
         for (let y = 2024; y < parseInt(year, 10); y++) {
@@ -3562,7 +3620,8 @@
         ];
         for (const t of targets) {
           t.cond = archiveYearCond(t.table, year);
-          t.expected = await countRows(t.table, t.cond, t.label);
+          t.ids = (csvSnapshot.ids[t.table] || []).slice();
+          t.expected = t.ids.length;
           progress[t.label] = { expected: t.expected, deleted: 0 };
         }
         if (targets.every(t => t.expected === 0)) {
@@ -3608,13 +3667,9 @@
         try {
           for (const t of targets) {
             status.textContent = `${t.table} を削除中...`;
-            const idRows = await fetchRows(`${t.table}?${t.cond}&select=id&order=id.asc`, t.label);
-            if (idRows.length !== t.expected) {
-              throw new Error(t.label + 'の対象件数が変わっています（' +
-                idRows.length + '/' + t.expected + '件）。削除を中止しました');
-            }
-            for (let ci = 0; ci < idRows.length; ci += 500) {
-              const chunkIds = idRows.slice(ci, ci + 500).map(r => r.id);
+            // CSVに載っているIDだけを消す（再照合後に増えた行は残す）
+            for (let ci = 0; ci < t.ids.length; ci += 500) {
+              const chunkIds = t.ids.slice(ci, ci + 500);
               const res = await fetch(
                 `${SUPABASE_URL}/rest/v1/${t.table}?id=in.(${chunkIds.join(',')})`, {
                 method: 'DELETE',

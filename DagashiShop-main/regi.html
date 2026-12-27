@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'pos_register'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="../Porte/supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'pos_register'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -2024,13 +2024,20 @@ function processAndRenderPurchaseHistory(rows) {
 
 function filterPurchaseHistory() {
     var searchInput = document.getElementById('ph-search-input');
-    var query = searchInput ? (searchInput.value || '').toLowerCase().trim() : '';
+    var query = searchInput ? (searchInput.value || '').trim() : '';
 
     var filtered = g_phAllOrders.filter(function(o) {
         if (!query) return true;
-        if (o.orderCode.toLowerCase().includes(query)) return true;
+        if (window.HitotsugiAuth && HitotsugiAuth.matchesSearchText) {
+            if (HitotsugiAuth.matchesSearchText(query, o.orderCode)) return true;
+            return o.items.some(function(item) {
+                return HitotsugiAuth.matchesSearchText(query, item.label);
+            });
+        }
+        var q = query.toLowerCase();
+        if (o.orderCode.toLowerCase().includes(q)) return true;
         return o.items.some(function(item) {
-            return item.label.toLowerCase().includes(query);
+            return item.label.toLowerCase().includes(q);
         });
     });
 
@@ -2907,7 +2914,30 @@ function changeGroupQty(gid, delta) {
         const targets = g.indices.slice(-removeCount).sort((a, b) => b - a);
         targets.forEach(idx => cart.splice(idx, 1));
     }
+    // 割引行の＋や商品の－で割引上限（商品合計まで）を迂回できないようにする
+    if (clampDiscountsToGross() > 0) showRegiToast('割引は商品合計までしか使えません');
     updateDisplay(true);
+}
+// 割引合計が商品合計を超えていたら、後ろの割引から切り詰める（切り詰めた額を返す）
+function clampDiscountsToGross() {
+    var gross = cart.reduce(function(sum, i) {
+        return sum + (!i.isBreak && !i.isDiscount && !i.isFree && i.price > 0 ? i.price : 0);
+    }, 0);
+    var used = cart.reduce(function(sum, i) { return sum + (i.isDiscount ? -i.price : 0); }, 0);
+    var excess = used - gross;
+    if (excess <= 0) return 0;
+    var trimmed = 0;
+    for (var idx = cart.length - 1; idx >= 0 && excess > 0; idx--) {
+        var it = cart[idx];
+        if (!it.isDiscount) continue;
+        var cut = Math.min(excess, -it.price);
+        it.price += cut;
+        excess -= cut;
+        trimmed += cut;
+        if (it.price >= 0) cart.splice(idx, 1);
+        else it.label = '-' + (-it.price) + '円割引';
+    }
+    return trimmed;
 }
 function decrementGroup(gid) { changeGroupQty(gid, -1); }
 function incrementGroup(gid) { changeGroupQty(gid, 1); }
@@ -3036,6 +3066,7 @@ function closeModal() { document.getElementById('modal').classList.remove('show'
 let g_checkoutBusy = false;
 async function confirmCheckout() {
     if (g_checkoutBusy) return; // 連打防止
+    clampDiscountsToGross();
     const validCart = cart.filter(i => !i.isBreak);
     if (!validCart.length) return;
     const total    = Math.max(0, cart.reduce((s,i) => s + (i.isBreak ? 0 : i.price), 0));
@@ -3204,6 +3235,20 @@ function scheduleQueueRetry(ms) {
     if (_queueRetryTimer) clearTimeout(_queueRetryTimer);
     _queueRetryTimer = setTimeout(function() { sendQueueAsync(); }, ms);
 }
+function isAuthError(e) {
+    var msg = String((e && (e.message || e.code || e.status)) || e || '');
+    return /ログインの有効期限|再度ログイン|JWT|401|Unauthorized|invalid[^a-z]*token|session[^a-z]*expired/i.test(msg);
+}
+// ログイン完了前・セッション期限切れ後は送信しない。
+// 認証エラーで再送を繰り返すと試行回数を消費して要確認へ退避してしまうため。
+async function queueAuthReady() {
+    try {
+        if (!window.HitotsugiAuth || !HitotsugiAuth.profile) return false;
+        if (typeof HitotsugiAuth.isDummyMode === 'function' && HitotsugiAuth.isDummyMode()) return true;
+        if (typeof HitotsugiAuth.getAccessToken !== 'function') return false;
+        return !!(await HitotsugiAuth.getAccessToken());
+    } catch (e) { return false; }
+}
 function sendQueueAsync(force) {
     if (_queueSending) return;
     const q = loadQueue();
@@ -3220,11 +3265,27 @@ function sendQueueAsync(force) {
         scheduleQueueRetry(Math.min(item._nextRetryAt - Date.now(), 60000));
         return;
     }
+    _queueSending = true;
+    queueAuthReady().then(function(authOk) {
+        if (!authOk) {
+            _queueSending = false;
+            var badge = document.getElementById('queue-badge');
+            if (badge && loadQueue().length) {
+                badge.style.display = 'inline-flex';
+                badge.innerHTML = '⚠️ 未送信 ' + loadQueue().length + '件（ログイン確認待ち。再ログイン後に自動で再送します）';
+            }
+            scheduleQueueRetry(15000);
+            return;
+        }
+        sendQueueItem(item);
+    });
+}
+function sendQueueItem(item) {
     if (!acquireQueueLock()) {
+        _queueSending = false;
         scheduleQueueRetry(5000); // 別タブが送信中
         return;
     }
-    _queueSending = true;
     GAS.saveOrderFromRegi(JSON.stringify(item)).then(function() {
         _queueSending = false;
         releaseQueueLock();
@@ -3239,6 +3300,18 @@ function sendQueueAsync(force) {
         releaseQueueLock();
         const q2 = loadQueue();
         const idx = q2.findIndex(function(x) { return x.client_order_id === item.client_order_id; });
+        if (idx >= 0 && isAuthError(e)) {
+            q2[idx]._lastError = 'ログイン確認待ち';
+            q2[idx]._nextRetryAt = Date.now() + 60000;
+            try { saveQueue(q2); } catch (e2) {}
+            scheduleQueueRetry(60000);
+            var authBadge = document.getElementById('queue-badge');
+            if (authBadge && loadQueue().length) {
+                authBadge.style.display = 'inline-flex';
+                authBadge.innerHTML = '⚠️ 未送信 ' + loadQueue().length + '件（ログインの有効期限切れ。再ログイン後に自動で再送します）';
+            }
+            return;
+        }
         if (idx >= 0) {
             q2[idx]._attempts = (q2[idx]._attempts || 0) + 1;
             q2[idx]._lastError = String((e && e.message) || e).slice(0, 200);
@@ -3267,6 +3340,10 @@ function sendQueueAsync(force) {
     });
 }
 window.addEventListener('online', function() {
+    sendQueueAsync(true);
+    updateQueueBadge();
+});
+window.addEventListener('hitotsugi-auth-ready', function() {
     sendQueueAsync(true);
     updateQueueBadge();
 });

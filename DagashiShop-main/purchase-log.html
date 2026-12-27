@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'purchase_expiry'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="../Porte/supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'purchase_expiry'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -2306,14 +2306,17 @@
     // 危険操作の実行前確認。管理者と確定できなければ実行しない
     // （表示は隠さないが、実行は役割確認が取れてから）。
     async function ensureAdminRole(actionLabel) {
-      if (!CURRENT_ROLE) {
-        try {
-          if (window.HitotsugiAuth && typeof window.HitotsugiAuth.getCurrentProfile === 'function') {
-            var prof = await window.HitotsugiAuth.getCurrentProfile();
-            if (prof) setCurrentRole(prof.role || prof.profileRole);
-          }
-        } catch (e) { }
-      }
+      /* 前のログイン者の役割キャッシュで判定しない。毎回取得し直し、
+         取れなければキャッシュも消して止める。 */
+      try {
+        if (window.HitotsugiAuth && typeof window.HitotsugiAuth.getCurrentProfile === 'function') {
+          var prof = await window.HitotsugiAuth.getCurrentProfile();
+          CURRENT_ROLE = prof ? normalizeRoleValue(prof.role || prof.profileRole) : null;
+          applyAdminOnlyVisibility();
+        } else {
+          CURRENT_ROLE = null;
+        }
+      } catch (e) { CURRENT_ROLE = null; }
       if (CURRENT_ROLE === 'admin') return true;
       if (CURRENT_ROLE === 'staff' || CURRENT_ROLE === 'register') {
         showAlertModal((actionLabel || 'この操作') + 'は管理者だけができます。管理者でログインし直してください。');
@@ -2986,46 +2989,91 @@
       }
     }
 
-    // 既存の「総個数・総額」の組を検出する。前回ロットと金額・個数が
-    // 完全一致する組は、1箱分ではなく前回総量として表示中である可能性が高い。
+    // 既存の「総個数・総額」の組を検出する。
+    // 前回ロット（総個数・総額）と表示中の組が一致しても、前回が1箱なら
+    // それは正しい1箱分であり、自動で割り直すと誤判定になる。
+    // 1箱分の記録（仕入れ先マスタ／商品マスタ）が総量より小さい場合だけ
+    // 「前回総量」と確定して自動割り直しし、判別できない場合は
+    // 自動では触らず保存時に確認する。
     var FORM_LEGACY_TOTAL = null;
-    function detectLegacyTotalPair(prod, storeName, price, qty) {
-      FORM_LEGACY_TOTAL = null;
-      if (!prod || !storeName || !price || !qty) return false;
+    function legacyTotalPairInfo(prod, storeName, price, qty, sourceKind) {
+      if (!prod || !storeName || !price || !qty) return null;
+      price = Number(price); qty = Number(qty);
       var targetStore = normalizeStoreName(storeName);
       var lot = ALL_RESTOCK.find(function (r) {
         return String(r.productId || r.product_id || '') === String(prod.id) &&
-          normalizeStoreName(parseStoreFromNm(r.nm)) === targetStore;
+          normalizeStoreName(parseStoreFromNm(r.nm)) === targetStore &&
+          Number(r.price || r.buy_price) === price && Number(r.iri) === qty;
       });
-      if (lot && Number(lot.price || lot.buy_price) === Number(price) && Number(lot.iri) === Number(qty)) {
-        FORM_LEGACY_TOTAL = { qty: Number(qty), price: Number(price) };
-        return true;
+      if (!lot) return null;
+      // 1箱分の裏付けを探す
+      var perBoxQty = 0, perBoxPrice = 0;
+      var supObj = findSupplierByName(storeName);
+      var ps = supObj ? findProductSupplierRow(prod.id, supObj.id) : null;
+      if (ps && !(Number(ps.buy_qty) === qty && Number(ps.buy_price) === price)) {
+        perBoxQty = Number(ps.buy_qty) || 0;
+        perBoxPrice = Number(ps.buy_price) || 0;
       }
-      return false;
+      if (!perBoxQty && prod.buy_qty && !(Number(prod.buy_qty) === qty && Number(prod.buy_price) === price)) {
+        perBoxQty = Number(prod.buy_qty) || 0;
+        perBoxPrice = Number(prod.buy_price) || 0;
+      }
+      if (perBoxQty > 0 && perBoxQty < qty && qty % perBoxQty === 0 &&
+          perBoxPrice > 0 && perBoxPrice < price) {
+        return { qty: qty, price: price, confirmed: true, appliedPacks: 1 };
+      }
+      // 仕入れ先マスタの組が商品マスタの1箱分とも一致するなら1箱分として扱う
+      if ((sourceKind === 'ps' || sourceKind === '仕入れ先マスタ') &&
+          Number(prod.buy_qty) === qty && Number(prod.buy_price) === price) {
+        return null;
+      }
+      return { qty: qty, price: price, confirmed: false, appliedPacks: 1 };
+    }
+    function detectLegacyTotalPair(prod, storeName, price, qty, sourceKind) {
+      FORM_LEGACY_TOTAL = legacyTotalPairInfo(prod, storeName, price, qty, sourceKind);
+      return !!FORM_LEGACY_TOTAL;
     }
     function legacyTotalNoticeSuffix() {
-      return FORM_LEGACY_TOTAL
+      if (!FORM_LEGACY_TOTAL) return '';
+      return FORM_LEGACY_TOTAL.confirmed
         ? '（前回総個数 ' + FORM_LEGACY_TOTAL.qty + '個・総額として表示中。箱数を変えると入数を自動で割り直し、総個数・総額は増えません）'
-        : '';
+        : '（表示中の個数・金額は前回ロットの総量とも一致します。1箱分か前回総量か判別できないため、箱数を増やした場合は保存時に確認します）';
     }
-    // 箱数変更時: 前回総量表示中なら入数を割り直して膨張を防ぐ
+    // 箱数変更時: 前回総量と確定している場合だけ入数を割り直す。
+    // 2回目以降の箱数変更でも総個数から割り直し直す（膨張の迂回防止）。
     function handleFormPacksInput() {
       var packsEl = document.getElementById('formPacks');
       var iriEl = document.getElementById('formIri');
       var priceEl = document.getElementById('formBuyPrice');
       var packs = parsePositiveIntStrict(packsEl.value);
-      if (FORM_LEGACY_TOTAL && packs && packs > 1 &&
-          Number(iriEl.value) === FORM_LEGACY_TOTAL.qty &&
-          Number(priceEl.value) === FORM_LEGACY_TOTAL.price) {
-        if (FORM_LEGACY_TOTAL.qty % packs === 0) {
-          iriEl.value = FORM_LEGACY_TOTAL.qty / packs;
-          showFormPriceNotice('💡 前回総個数 ' + FORM_LEGACY_TOTAL.qty + '個を ' + packs + '箱に割り直しました（入数 ' + iriEl.value + '個・総額 ' + FORM_LEGACY_TOTAL.price + '円のまま）。今回の実態と違う場合は入数・金額を直してください', true);
+      var legacy = FORM_LEGACY_TOTAL;
+      if (legacy && legacy.confirmed && packs &&
+          Number(priceEl.value) === legacy.price &&
+          (Number(iriEl.value) === legacy.qty ||
+           (legacy.appliedPacks > 1 && Number(iriEl.value) === legacy.qty / legacy.appliedPacks))) {
+        if (legacy.qty % packs === 0) {
+          iriEl.value = legacy.qty / packs;
+          legacy.appliedPacks = packs;
+          if (packs > 1) {
+            showFormPriceNotice('💡 前回総個数 ' + legacy.qty + '個を ' + packs + '箱に割り直しました（入数 ' + iriEl.value + '個・総額 ' + legacy.price + '円のまま）。今回の実態と違う場合は入数・金額を直してください', true);
+          }
         } else {
-          packsEl.value = 1;
-          showFormPriceNotice('⚠️ 前回総個数 ' + FORM_LEGACY_TOTAL.qty + '個は ' + packs + '箱で割り切れません。膨らみ防止のため箱数を1に戻しました。1箱あたりの入数と総額を手で入力してください', true);
+          packsEl.value = legacy.appliedPacks || 1;
+          showFormPriceNotice('⚠️ 前回総個数 ' + legacy.qty + '個は ' + packs + '箱で割り切れません。膨らみ防止のため箱数を戻しました。1箱あたりの入数と総額を手で入力してください', true);
         }
       }
       calcTanka();
+    }
+    // 保存直前の最終確認（箱数・入数を手で書き換えての迂回もここで止める）
+    async function confirmLegacyTotalBeforeSave(packs, iri, totalInclTax) {
+      var legacy = FORM_LEGACY_TOTAL;
+      if (!legacy || packs <= 1) return true;
+      if (iri !== legacy.qty || totalInclTax !== legacy.price) return true;
+      if (legacy.confirmed) {
+        showAlertModal('入数が前回総個数（' + legacy.qty + '個）のままです。\nこのまま保存すると総個数が ' + (packs * iri) + '個に膨らみます。\n1箱あたりの入数と、今回の総額を入力し直してください。');
+        return false;
+      }
+      return showConfirmModal('入数・金額が前回ロットの総個数・総額と一致しています。\nこのまま保存すると「' + packs + '箱 × ' + iri + '個 = 総個数 ' + (packs * iri) + '個・総額 ' + totalInclTax + '円」として登録されます。\n1箱分として正しい場合だけ「OK」を押してください。前回総量の表示だった場合はキャンセルして入数・金額を直してください。');
     }
 
     function handleFormStoreChange() {
@@ -3095,7 +3143,7 @@
         document.getElementById('formBuyPrice').value = foundPrice;
         document.getElementById('formTaxMode').value = 'incl';
         if (foundIri) document.getElementById('formIri').value = foundIri;
-        detectLegacyTotalPair(prod, storeName, foundPrice, foundIri);
+        detectLegacyTotalPair(prod, storeName, foundPrice, foundIri, sourceDesc);
         showFormPriceNotice('🏬 ' + storeName + ' の' + sourceDesc + '（税込 ' + foundPrice + '円）を反映しました' + legacyTotalNoticeSuffix(), !!FORM_LEGACY_TOTAL);
       } else {
         FORM_LEGACY_TOTAL = null;
@@ -5460,14 +5508,14 @@ var SAVING_LOT_EDITS = {};
           document.getElementById('formBuyPrice').value = psRow.buy_price;
           if (psRow.buy_qty) document.getElementById('formIri').value = psRow.buy_qty;
           document.getElementById('formTaxMode').value = 'incl';
-          detectLegacyTotalPair(prod, latestSup.name, psRow.buy_price, psRow.buy_qty);
+          detectLegacyTotalPair(prod, latestSup.name, psRow.buy_price, psRow.buy_qty, 'ps');
           showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の仕入れ先マスタ（税込 ' + psRow.buy_price + '円）を反映しました' + legacyTotalNoticeSuffix(), !!FORM_LEGACY_TOTAL);
         } else if (latestLot && (latestLot.buy_price || latestLot.price)) {
           var lotPrice = latestLot.buy_price || latestLot.price;
           document.getElementById('formBuyPrice').value = lotPrice;
           if (latestLot.iri) document.getElementById('formIri').value = latestLot.iri;
           document.getElementById('formTaxMode').value = 'incl';
-          detectLegacyTotalPair(prod, latestSup.name, lotPrice, latestLot.iri);
+          detectLegacyTotalPair(prod, latestSup.name, lotPrice, latestLot.iri, 'lot');
           showFormPriceNotice('🏬 前回仕入れ店舗 ' + latestSup.name + ' の過去仕入れ実績（税込 ' + lotPrice + '円）を反映しました' + legacyTotalNoticeSuffix(), !!FORM_LEGACY_TOTAL);
         } else {
           FORM_LEGACY_TOTAL = null;
@@ -5553,6 +5601,8 @@ var SAVING_LOT_EDITS = {};
       var totalQty = packs * iri;
       var tanka = totalInclTax / totalQty;
       var perPackPrice = buyPricePerPack(totalInclTax, packs);
+
+      if (!(await confirmLegacyTotalBeforeSave(packs, iri, totalInclTax))) return;
 
       // 新規商品の事前チェック（保存開始前に済ませる）
       var inlineNewName = '';
@@ -6568,18 +6618,13 @@ function batchRegisterPurchased() {
             : (prod && prod.buy_price ? prod.buy_price * packs : 0));
         var sellPrice = item.sellPrice || (prod ? (prod.sell_price || prod.price) : 0) || 0;
 
-        // 既存の総個数・総額の組が買い物リストに入っていて箱数が2以上なら、
-        // 入数を割り直して膨張を防ぐ（割り切れなければ箱数を1に戻す）
-        if (packs > 1 && prod) {
-          var legacyLot = ALL_RESTOCK.find(function (r) {
-            return String(r.productId || r.product_id || '') === String(item.productId) &&
-              normalizeStoreName(parseStoreFromNm(r.nm)) === normalizeStoreName(storeName);
-          });
-          if (legacyLot && Number(legacyLot.iri) === Number(iri) &&
-              Number(legacyLot.price || legacyLot.buy_price) === Number(buyPrice)) {
-            if (iri % packs === 0) iri = iri / packs;
-            else packs = 1;
-          }
+        // 既存の総個数・総額の組が買い物リストに入っている場合:
+        // 前回総量と確定できる場合だけ割り直し、判別できない場合は
+        // 保存時に確認する（1箱分を誤って割り直さない）。
+        var legacyTotal = prod ? legacyTotalPairInfo(prod, storeName, buyPrice, iri, 'list') : null;
+        if (packs > 1 && legacyTotal && legacyTotal.confirmed) {
+          if (iri % packs === 0) { iri = iri / packs; legacyTotal.appliedPacks = packs; }
+          else packs = 1;
         }
 
         return {
@@ -6594,7 +6639,8 @@ function batchRegisterPurchased() {
           sellPrice: sellPrice,
           expDate: addMonthsToDate(todayJST(), 3),
           noExpiry: false,
-          memo: ''
+          memo: '',
+          legacyTotal: legacyTotal
         };
       });
 
@@ -6615,6 +6661,7 @@ function batchRegisterPurchased() {
     }
 
 function updateBatchInspField(field, val) {
+      if (typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       if (!INSPECT_ITEMS[INSPECT_INDEX]) return;
       var item = INSPECT_ITEMS[INSPECT_INDEX];
 
@@ -6671,6 +6718,7 @@ function updateBatchInspField(field, val) {
     }
 
     function toggleBatchNoExpiry() {
+      if (typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       var item = INSPECT_ITEMS[INSPECT_INDEX];
       if (!item) return;
       item.noExpiry = !item.noExpiry;
@@ -6684,6 +6732,7 @@ function updateBatchInspField(field, val) {
     }
 
     function batchInspAddMonths(months) {
+      if (typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       if (!INSPECT_ITEMS[INSPECT_INDEX]) return;
       INSPECT_ITEMS[INSPECT_INDEX].noExpiry = false;
       var current = document.getElementById('batchInspExpDate').value || todayJST();
@@ -6694,6 +6743,7 @@ function updateBatchInspField(field, val) {
     }
 
     function batchInspSetToEndOfMonth() {
+      if (typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       if (!INSPECT_ITEMS[INSPECT_INDEX]) return;
       INSPECT_ITEMS[INSPECT_INDEX].noExpiry = false;
       var current = document.getElementById('batchInspExpDate').value || todayJST();
@@ -6751,6 +6801,7 @@ function updateBatchInspField(field, val) {
     }
 
     function renderBatchInspectSlide(index) {
+      if (typeof IS_SAVING_BATCH !== 'undefined' && IS_SAVING_BATCH) return;
       if (index < 0) index = 0;
       if (index >= INSPECT_ITEMS.length) index = INSPECT_ITEMS.length - 1;
       INSPECT_INDEX = index;
@@ -6861,6 +6912,13 @@ var IS_SAVING_BATCH = false;
         var b = document.getElementById(id);
         if (b) b.disabled = disabled;
       });
+      /* 保存中は入力欄・選択・スライド移動も止める（保存内容との食い違い防止） */
+      var modal = document.getElementById('batchInspectModal');
+      if (modal) {
+        modal.querySelectorAll('input, select, textarea, button').forEach(function (el) {
+          el.disabled = disabled;
+        });
+      }
     }
 
     function validateBatchInspectItem(item) {
@@ -6894,6 +6952,21 @@ var IS_SAVING_BATCH = false;
         return;
       }
 
+      // 前回総量か1箱分か判別できない組は、膨張する形のまま保存しない
+      for (var li = 0; li < itemsToSave.length; li++) {
+        var lItem = itemsToSave[li];
+        var lLegacy = lItem.legacyTotal;
+        if (lLegacy && Number(lItem.packs) > 1 &&
+            Number(lItem.iri) === lLegacy.qty && Number(lItem.buyPrice) === lLegacy.price) {
+          if (lLegacy.confirmed) {
+            showAlertModal('「' + lItem.name + '」の入数が前回総個数（' + lLegacy.qty + '個）のままです。1箱あたりの入数と今回の総額を直してから保存してください。');
+            return;
+          }
+          var legacyOk = await showConfirmModal('「' + lItem.name + '」の入数・金額が前回ロットの総個数・総額と一致しています。\nこのまま保存すると総個数 ' + (Number(lItem.packs) * Number(lItem.iri)) + '個・総額 ' + lItem.buyPrice + '円として登録されます。\n1箱分として正しい場合だけ「OK」を押してください。');
+          if (!legacyOk) return;
+        }
+      }
+
       var msg = '「1商品目から ' + currentCount + '商品目 (' + INSPECT_ITEMS[INSPECT_INDEX].name + ')」までの ' + currentCount + ' 件を確定記帳し、' +
         (remainingCount > 0 ? ('未検品の残り ' + remainingCount + ' 件は買い物リストに残して一時中断しますか？') : '全件を保存して終了しますか？');
       if (!(await showConfirmModal(msg))) return;
@@ -6901,13 +6974,16 @@ var IS_SAVING_BATCH = false;
 
       IS_SAVING_BATCH = true;
       setBatchInspectButtonsDisabled(true);
+      /* 保存中に入力が変わっても保存内容へ混ざらないよう複製で保存する */
+      var savingItems = itemsToSave.map(function (it) { return JSON.parse(JSON.stringify(it)); });
       var results = [];
       var savedItems = [];
       try {
         // 並行実行せず1件ずつ保存する。成功した分は買い物リストと
         // 検品リストから除くので、再実行しても二重登録にならない。
-        for (var idx = 0; idx < itemsToSave.length; idx++) {
-          var item = itemsToSave[idx];
+        for (var idx = 0; idx < savingItems.length; idx++) {
+          var item = savingItems[idx];
+          var originalItem = itemsToSave[idx];
           try {
             var store = item.store;
             var taxMode = item.taxMode || 'incl';
@@ -6973,7 +7049,7 @@ var IS_SAVING_BATCH = false;
             if (!psResult.ok) warnings.push(psResult.error);
             else if (psResult.warnings && psResult.warnings.length) warnings = warnings.concat(psResult.warnings);
 
-            savedItems.push(item);
+            savedItems.push(originalItem);
             results.push({ item: item, ok: true, warnings: warnings });
           } catch (err) {
             results.push({ item: item, ok: false, error: (err.message || String(err)) + '（保存できたか不明な場合は、再読み込みして二重登録になっていないか確認してください）' });

@@ -138,7 +138,8 @@
   /* 画面アクセス判定。
      設定が読めた場合は menu_settings のON/OFFを優先する
      （レジ用でもONにした職員用画面は開け、OFFの画面は開けない）。
-     loaded=false（設定が読めない）ときは初期の権限判定に落とす。
+     loaded=false（設定が読めない）ときは fail-closed で開けない
+     （OFFにした画面が設定障害で開くのを防ぐ）。
      管理者は止めない。管理設定は管理者だけ。 */
   function canAccess(opts) {
     opts = opts || {};
@@ -150,7 +151,7 @@
     if (screen.menu === false) return false; /* 旧店舗TOPは直接URLでも戻す */
     if (DEVICES.indexOf(device) < 0) return false; /* 端末不明は止める */
     if (screen.devices.indexOf(device) < 0) return false;
-    if (!opts.loaded) return defaultVisible(screen, role);
+    if (!opts.loaded) return false; /* fail-closed */
     var rows = opts.rows || [];
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
@@ -183,7 +184,7 @@
 
   async function authUserId(client) {
     try {
-      var r = await client.auth.getSession();
+      var r = await withTimeout(client.auth.getSession(), 5000);
       var sess = r && r.data ? r.data.session : null;
       return sess && sess.user ? sess.user.id : null;
     } catch (e) { return null; }

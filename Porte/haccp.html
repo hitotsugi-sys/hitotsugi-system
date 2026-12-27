@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'coffee_haccp'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'coffee_haccp'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -14,7 +14,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap"
     rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase-lib.js"></script>
   <script src="supabase-config.js?v=20261227"></script>
   <script src="supabase-adapter.js?v=20261227"></script>
 
@@ -1651,7 +1651,7 @@
       var prev = BEAN_ORIGINS;
       BEAN_ORIGINS = list;
       try {
-        await saveHaccpJson('haccp_bean_origins', list);
+        BEAN_ORIGINS = await saveHaccpJson('haccp_bean_origins', list);
         return true;
       } catch (e) {
         BEAN_ORIGINS = prev;
@@ -1684,7 +1684,7 @@
       var prev = SUPPLIERS;
       SUPPLIERS = list;
       try {
-        await saveHaccpJson('haccp_suppliers', list);
+        SUPPLIERS = await saveHaccpJson('haccp_suppliers', list);
         return true;
       } catch (e) {
         SUPPLIERS = prev;
@@ -1772,11 +1772,12 @@
       var sb = haccpSb();
       var res = await sb.from('設定').select('value').eq('key', key).limit(1);
       if (res.error) throw new Error('データを取得できませんでした: ' + (res.error.message || res.error));
-      if (!res.data || res.data.length === 0) return { exists: false, value: null, raw: null };
+      if (!res.data || res.data.length === 0) return { exists: false, value: null, raw: null, rawStr: null };
       var val = res.data[0].value;
-      if (val == null || val === '') return { exists: true, value: null, raw: null };
+      if (val == null || val === '') return { exists: true, value: null, raw: null, rawStr: (val === '' ? '' : null) };
       var parsed = (typeof val === 'string') ? JSON.parse(val) : val;
-      return { exists: true, value: parsed, raw: JSON.stringify(parsed) };
+      /* rawStrは保存条件に使う元の文字列。rawは比較用の正規化文字列 */
+      return { exists: true, value: parsed, raw: JSON.stringify(parsed), rawStr: (typeof val === 'string' ? val : JSON.stringify(val)) };
     }
     async function getHaccpJson(key, defaultVal) {
       var row = await fetchHaccpRow(key);
@@ -1795,6 +1796,11 @@
       (latestArr || []).forEach(function (r) { var i = idOf(r); if (i) latestById[i] = r; });
       (mineArr || []).forEach(function (r) { var i = idOf(r); if (i) mineById[i] = r; });
       var hasIds = Object.keys(baseById).length + Object.keys(latestById).length + Object.keys(mineById).length > 0;
+      /* idの無い記録が混ざるとマージで黙って落ちるため、競合として止める */
+      var idless = function (arr) { return (arr || []).some(function (r) { return !idOf(r); }); };
+      if (idless(baseArr) || idless(latestArr) || idless(mineArr)) {
+        throw new Error('他の端末で先に変更されています。再読み込みしてからやり直してください');
+      }
       if (!hasIds) {
         throw new Error('他の端末で先に変更されています。再読み込みしてからやり直してください');
       }
@@ -1832,6 +1838,10 @@
       var baseRaw = Object.prototype.hasOwnProperty.call(_haccpBaseline, key) ? _haccpBaseline[key] : undefined;
       var row = await fetchHaccpRow(key); // 保存直前に再取得（失敗したら保存しない）
       var toSave = data;
+      /* 取得していないキーを上書きしない（競合検知の迂回防止） */
+      if (row.exists && baseRaw === undefined && row.raw !== JSON.stringify(data)) {
+        throw new Error('データを取得できていないため保存を中止しました。再読み込みしてからやり直してください');
+      }
       if (row.exists && baseRaw !== undefined && row.raw !== baseRaw && row.raw !== JSON.stringify(data)) {
         var baseVal = baseRaw ? JSON.parse(baseRaw) : null;
         if (Array.isArray(row.value) && Array.isArray(data)) {
@@ -1843,15 +1853,11 @@
       var valStr = JSON.stringify(toSave);
       var res;
       if (row.exists) {
-        // 取得した値のままであることを条件に更新する（間の変更を上書きしない）
+        /* 保存直前に取得した row の値そのものを条件にする。
+           ここで再取得した値を条件にすると、間の他端末変更まで
+           条件に取り込んで上書きしてしまい競合検知が無効になる。 */
         var q = sb.from('設定').update({ value: valStr }).eq('key', key);
-        if (row.raw != null) {
-          // value列は文字列保存。元の文字列と一致する場合だけ更新する
-          var rawCheck = await sb.from('設定').select('value').eq('key', key).limit(1);
-          if (rawCheck.error) throw rawCheck.error;
-          var curRawStr = (rawCheck.data && rawCheck.data.length) ? rawCheck.data[0].value : null;
-          if (typeof curRawStr === 'string') q = q.eq('value', curRawStr);
-        }
+        q = (row.rawStr === null || row.rawStr === undefined) ? q.is('value', null) : q.eq('value', row.rawStr);
         res = await q.select();
       } else {
         res = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
@@ -5145,7 +5151,7 @@
 
       html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px;">';
       html += '  <table class="meta-tbl" style="flex:1;">';
-      html += '    <tr><td class="meta-lbl">事業所名</td><td>就労継続支援B型 ひとつぎ豊中小曽根</td><td class="meta-lbl">作業場所</td><td>訓練・作業室内 コーヒー専用テーブル</td><td class="meta-lbl">衛生管理責任者</td><td>友田 篤賜</td></tr>';
+      html += '    <tr><td class="meta-lbl">事業所名</td><td>就労継続支援B型 ひとつぎ豊中小曽根</td><td class="meta-lbl">作業場所</td><td>訓練・作業室内 コーヒー専用テーブル</td><td class="meta-lbl">衛生管理責任者</td><td>' + esc((mRec && mRec.managerName) || '') + '</td></tr>';
       html += '    <tr><td class="meta-lbl">対象年月</td><td>' + year + '年 ' + month + '月分</td><td class="meta-lbl">運用ルール</td><td colspan="3">作業日ごとに1行記録（良／不良／該当なし）。異常時は対象品を保留し、下段「異常・是正記録」へ記入。</td></tr>';
       html += '  </table>';
       html += '  <table class="stamp-box"><tr><td>施設長</td><td>管理者</td><td>担当者</td></tr><tr><td></td><td></td><td></td></tr></table>';
@@ -5195,7 +5201,7 @@
         html += '  <td>' + esc(mRec.checkPestEquipment || '良') + '</td>';
         html += '  <td style="text-align:left;padding-left:4px;">' + esc(mRec.reviewNotes || '特記事項なし') + '</td>';
         html += '  <td>' + esc(mRec.checkDate || '-') + '</td>';
-        html += '  <td>' + esc(mRec.managerName || '友田 篤賜') + '</td>';
+        html += '  <td>' + esc(mRec.managerName || '') + '</td>';
         html += '</tr>';
       } else {
         html += '<tr><td>' + year + '年' + month + '月</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
@@ -5269,7 +5275,7 @@
 
       html += '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px;">';
       html += '  <table class="meta-tbl" style="flex:1;">';
-      html += '    <tr><td class="meta-lbl">事業所名</td><td>就労継続支援B型 ひとつぎ豊中小曽根</td><td class="meta-lbl">管理目的</td><td>生豆の受入から焙煎・包装・出荷までを1行で紐づけ、ロット追跡（トレーサビリティ）と品質を管理</td><td class="meta-lbl">責任者</td><td>友田 篤賜</td></tr>';
+      html += '    <tr><td class="meta-lbl">事業所名</td><td>就労継続支援B型 ひとつぎ豊中小曽根</td><td class="meta-lbl">管理目的</td><td>生豆の受入から焙煎・包装・出荷までを1行で紐づけ、ロット追跡（トレーサビリティ）と品質を管理</td><td class="meta-lbl">責任者</td><td></td></tr>';
       html += '    <tr><td class="meta-lbl">記録ルール</td><td colspan="5">・製造ロットID例：261113-01（年月日-連番）　・良否／確認欄は「良／不良」を入力　・異常時は備考欄に記録（担当者確認）</td></tr>';
       html += '  </table>';
       html += '  <table class="stamp-box"><tr><td>施設長</td><td>管理者</td><td>担当者</td></tr><tr><td></td><td></td><td></td></tr></table>';

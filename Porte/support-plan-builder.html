@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'support_plan'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'support_plan'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>個別支援計画 AI＆定型文作成アシスタント (Standalone & Porte Ready)</title>
@@ -10,8 +10,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   
   <!-- Supabase JS Library & Local Config if available -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-lib.js"></script>
   <script src="supabase-config.js"></script>
+  <script src="ai-privacy.js"></script>
 
   <style>
     :root {
@@ -1186,6 +1187,29 @@
       }
     }
 
+    // 生成開始時の対象者を保持し、生成中に切り替わったら結果を破棄する
+    function captureGenTarget() {
+      const nameEl = document.getElementById('inputUserName');
+      return {
+        userId: String(selectedUserId || ''),
+        userName: String(selectedUserName || ''),
+        inputName: nameEl ? nameEl.value.trim() : ''
+      };
+    }
+    function genTargetChanged(t) {
+      if (!t) return false;
+      const now = captureGenTarget();
+      return now.userId !== t.userId || now.inputName !== t.inputName;
+    }
+    function discardIfTargetChanged(t) {
+      if (!genTargetChanged(t)) return false;
+      alert('生成中に対象者が切り替わったため、生成結果は破棄しました。対象を確認して再度実行してください。');
+      return true;
+    }
+    function aiSendCancelled() {
+      return lastAiCallStatus && lastAiCallStatus.errorCode === 'cancelled';
+    }
+
     // AI Auto Create Policy from Wish（管理者のみAI、それ以外・失敗時は定型文＋理由表示）
     async function convertWishToPolicy() {
       if (generationInProgress) { showToast('⏳ 生成中です。終わるまでお待ちください'); return; }
@@ -1204,20 +1228,14 @@
         showToast('⏳ 本人の主訴をもとに「総合的な援助の方針」を作成中...');
 
         const period = (document.getElementById('sheetPeriod') || {}).value || '';
-        const prompt = `あなたは就労継続支援B型事業所のサービス管理責任者です。
-以下の本人の意向・主訴を踏まえ、個別支援計画の「総合的な支援方針（総合的な援助の方針）」を1〜2文で作成してください。
-
-【本人の意向・主訴】: "${wish}"
-【計画期間】: ${period || '未指定'}
-
-${supportPlanCommonRulesText()}
-【出力】挨拶・前置き・説明は付けず、方針文のみを出力してください。本人の意向を確認しながら見直すこと、留意事項への配慮が伝わる文にしてください。`;
-
+        const genTarget = captureGenTarget();
+        const aiRaw = await callLLMApi({ wish: wish, period: period }, 'support_plan_policy', { temperature: 0.4, maxOutputTokens: 2048 });
+        if (aiSendCancelled()) return;
+        if (discardIfTargetChanged(genTarget)) return;
         let result = null;
         let isLiveAI = false;
         let aiReason = '';
 
-        const aiRaw = await callLLMApi(prompt, 'support_plan_policy', { temperature: 0.4, maxOutputTokens: 2048 });
         aiReason = lastAiCallStatus.errorDetail || '';
         if (aiRaw) {
           let cleaned = aiRaw.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -1247,7 +1265,7 @@ ${supportPlanCommonRulesText()}
           } else if (wish.match(/(精度|ミス|丁寧|集中|検品)/)) {
             result = `${actStr}を通じて得意な工程を活かしつつ、視覚的マニュアルや検品体制の工夫により作業精度の向上と達成感を高められるよう、本人の意向を確認しながら総合的に支援する。`;
           } else if (wish.match(/(工賃|手当|スピード|効率)/)) {
-            result = `${actStr}のステップアップを図り、作業手順の習得と作業手当（工賃）向上に向けた意欲の維持を目標に、本人の意向を確認しながら総合的に支援する。`;
+            result = `${actStr}のステップアップを図り、作業手順の習得と作業への意欲の維持を目標に、本人の意向を確認しながら総合的に支援する。`;
           } else if (wish.match(/(挨拶|報連相|人間関係|コミュニケーション)/)) {
             result = `${actStr}を行う中で挨拶や報連相の定着を図り、職員や周囲と良好な関係で安心して活動できるよう、本人の意向を確認しながら総合的に支援する。`;
           } else {
@@ -1527,7 +1545,7 @@ ${supportPlanCommonRulesText()}
     // AIキーはサーバー側だけに置き、画面・端末・設定テーブルには置かない。
     // purpose: support_plan_policy / support_plan_goals / support_plan_detail（管理者のみ）
     // 成功時は本文、失敗時は null を返し、理由を lastAiCallStatus.errorDetail に入れる。
-    async function callLLMApi(prompt, purpose, options) {
+    async function callLLMApi(fields, purpose, options) {
       options = options || {};
       lastAiCallStatus = {
         usedLiveAI: false, provider: 'ai-generate', model: '',
@@ -1556,7 +1574,23 @@ ${supportPlanCommonRulesText()}
       if (!token) {
         return fail('ログインの有効期限が切れています。再度ログインしてください', 'login_expired');
       }
-      const payload = { purpose: purpose, prompt: String(prompt || '') };
+      const nameEl = document.getElementById('inputUserName');
+      const maskedFields = (typeof HitotsugiAiPrivacy !== 'undefined')
+        ? HitotsugiAiPrivacy.maskFields(fields || {}, {
+            users: (typeof porteUsersList !== 'undefined' ? porteUsersList : []),
+            extraUsers: [selectedUserName || '', nameEl ? nameEl.value.trim() : '']
+          })
+        : (fields || {});
+      const purposeLabels = {
+        support_plan_policy: '個別支援計画・総合方針の作成',
+        support_plan_goals: '個別支援計画・目標候補の作成',
+        support_plan_detail: '個別支援計画・具体的支援計画の作成'
+      };
+      if (typeof HitotsugiAiPrivacy === 'undefined' ||
+          !HitotsugiAiPrivacy.confirmSend(purposeLabels[purpose] || 'AI生成', maskedFields)) {
+        return fail('送信前確認でキャンセルしました。AIへは送信していません', 'cancelled');
+      }
+      const payload = { purpose: purpose, fields: maskedFields };
       if (typeof options.temperature === 'number') payload.temperature = options.temperature;
       if (options.maxOutputTokens) payload.maxOutputTokens = options.maxOutputTokens;
       if (options.json) payload.json = true;
@@ -1736,23 +1770,14 @@ ${supportPlanCommonRulesText()}
       }
 
       const period = (document.getElementById('sheetPeriod') || {}).value || '';
-      const prompt = `あなたは就労継続支援B型事業所のサービス管理責任者です。
-個別支援計画の長期目標の候補を作成してください。
-【本人の意向・希望】${wish || '未入力'}
-【総合的な支援方針】${policy || '未入力'}
-【計画期間】${period || '未指定'}${focusPrompt}
-
-${supportPlanCommonRulesText()}
-【作成条件】
-・本人の意向と総合的な支援方針に沿い、達成時期の目安が計画期間内であることが分かる目標にすること。
-・5つの異なる角度（通所安定、作業スキル向上、対人関係・報連相、体調管理、社会参加・役割意識など）から、観察・確認できる行動で書くこと。
-・前回の提案と重複する表現は避けること。ただし福祉文書として平易で落ち着いた表現にすること。
-【形式】説明文を付けず、次のJSON形式のみで出力してください:
-{"goals": ["長期目標1", "長期目標2", "長期目標3", "長期目標4", "長期目標5"]}`;
-
+      const genTarget = captureGenTarget();
+      const aiRaw = await callLLMApi(
+        { kind: 'long', wish: wish, policy: policy, period: period, focus: focusText, reload: !!isReload },
+        'support_plan_goals', { temperature: 0.4, maxOutputTokens: 4096, json: true });
+      if (aiSendCancelled()) return;
+      if (discardIfTargetChanged(genTarget)) return;
       let aiGoals = [];
       let aiReason = '';
-      const aiRaw = await callLLMApi(prompt, 'support_plan_goals', { temperature: 0.4, maxOutputTokens: 4096, json: true });
       aiReason = lastAiCallStatus.errorDetail || '';
       if (aiRaw) {
         aiGoals = cleanGoalCandidates(normalizeGoalList(parseJsonResponse(aiRaw)), 5);
@@ -1762,12 +1787,12 @@ ${supportPlanCommonRulesText()}
       let goals = aiGoals.slice();
       if (goals.length < 5) {
         const pool = [
-          focusText ? `【${focusText}】を意識し、自分のペースに合わせた安定した通所（週3〜4日）を継続して取り組むことができる。` : `自分のペースに合わせた安定した通所（週3〜4日）を継続し、無理なく作業活動に取り組むことができる。`,
-          focusText ? `【${focusText}】を取り入れ、得意な作業工程を増やし正確性を意識して責任を持って仕事に取り組むことができる。` : `得意な作業工程（駄菓子値札貼り、ビーズ制作等）を増やし、正確性を意識して責任を持って仕事に取り組むことができる。`,
+          focusText ? `【${focusText}】を意識し、自分のペースに合わせた安定した通所を継続して取り組むことができる。` : `自分のペースに合わせた安定した通所を継続し、無理なく作業活動に取り組むことができる。`,
+          focusText ? `【${focusText}】を取り入れ、得意な作業工程を増やし正確性を意識して責任を持って仕事に取り組むことができる。` : `得意な作業工程を増やし、正確性を意識して責任を持って仕事に取り組むことができる。`,
           `事業所での挨拶や報連相（報告・連絡・相談）を習慣化し、周囲と安心して作業できる環境を作る。`,
-          `作業効率とスキルの向上を図り、時給手当アップと作業への自信を高めることができる。`,
+          `作業効率とスキルの向上を図り、作業への自信を高めることができる。`,
           `生活リズムの整えと体調管理を身につけ、持続力を持って作業時間を維持することができる。`,
-          `新しい作業工程（商品陳列やコーヒー焙煎・計量等）に意欲的にチャレンジし、自立的な作業姿勢を身につける。`,
+          `新しい作業工程に意欲的にチャレンジし、自立的な作業姿勢を身につける。`,
           `困りごとや疲労を感じた際に適切なタイミングでヘルプサインを出し、セルフケアを行いながら通所を継続できる。`,
           `指示を正確に理解して作業をやり遂げ、職場内での信頼関係と労働意欲を深めることができる。`,
           `作業前後の準備・片付けを主導的に行い、集中力を保ちながら安全・丁寧に業務を遂行できる。`,
@@ -1835,24 +1860,14 @@ ${supportPlanCommonRulesText()}
 
       const policyForPrompt = document.getElementById('inputPolicy') ? document.getElementById('inputPolicy').value.trim() : '';
       const period = (document.getElementById('sheetPeriod') || {}).value || '';
-      const prompt = `あなたは就労継続支援B型事業所のサービス管理責任者です。
-個別支援計画の短期目標の候補を作成してください。
-【本人の意向・希望】${wish || '未入力'}
-【総合的な支援方針】${policyForPrompt || '未入力'}
-【長期目標】${selectedLongGoalText}
-【計画期間】${period || '未指定'}${focusPrompt}
-
-${supportPlanCommonRulesText()}
-【作成条件】
-・長期目標に向けたスモールステップとして、達成時期の目安が計画期間の前半であることが分かる目標にすること。
-・動作手順、作業報告、時間配分、セルフチェック、道具準備など切り口を変え、観察・確認できる行動で書くこと。
-・前回の提案と重複する表現は避けること。ただし福祉文書として平易で落ち着いた表現にすること。
-【形式】説明文を付けず、次のJSON形式のみで出力してください:
-{"goals": ["短期目標1", "短期目標2", "短期目標3", "短期目標4", "短期目標5"]}`;
-
+      const genTarget = captureGenTarget();
+      const aiRaw = await callLLMApi(
+        { kind: 'short', wish: wish, policy: policyForPrompt, longGoal: selectedLongGoalText, period: period, focus: focusText, reload: !!isReload },
+        'support_plan_goals', { temperature: 0.4, maxOutputTokens: 4096, json: true });
+      if (aiSendCancelled()) return;
+      if (discardIfTargetChanged(genTarget)) return;
       let aiGoals = [];
       let aiReason = '';
-      const aiRaw = await callLLMApi(prompt, 'support_plan_goals', { temperature: 0.4, maxOutputTokens: 4096, json: true });
       aiReason = lastAiCallStatus.errorDetail || '';
       if (aiRaw) {
         aiGoals = cleanGoalCandidates(normalizeGoalList(parseJsonResponse(aiRaw)), 5);
@@ -1862,10 +1877,10 @@ ${supportPlanCommonRulesText()}
       let goals = aiGoals.slice();
       if (goals.length < 5) {
         const pool = [
-          focusText ? `【${focusText}】を意識し、通所日数を確保して決められた時間に通所することができる。` : `通所日数を意識し、週3日以上の決められた時間に通所することができる。`,
+          focusText ? `【${focusText}】を意識し、決められた通所日に通所することができる。` : `決められた通所日・時間に通所することができる。`,
           focusText ? `【${focusText}】を重視し、作業マニュアルを確認しながら自己検品を行うことができる。` : `作業マニュアルを確認しながら集中して取り組み、自己検品を行うことができる。`,
           `作業中の疑問や体調の変化があった際に、自分からスタッフへ声かけ相談ができる。`,
-          `一定の姿勢と集中力を保ち、1回の作業時間（50分）をやり遂げることができる。`,
+          `一定の姿勢と集中力を保ち、作業の区切りまで集中してやり遂げることができる。`,
           `疲労を感じた際は適切なタイミングでリフレッシュし、体調を自己調整できる。`,
           `作業開始時の挨拶と道具の準備をスムーズに行い、意欲的に作業に取りかかることができる。`,
           `商品ラベル・値札貼り等の細かい手作業で、ズレやシワのない丁寧な仕上げを意識できる。`,
@@ -1988,28 +2003,17 @@ ${supportPlanCommonRulesText()}
       let detailAiReason = '';
       if (numNeeded > 0) {
         const period = (document.getElementById('sheetPeriod') || {}).value || '';
-        const prompt = `あなたは就労継続支援B型事業所のサービス管理責任者です。
-個別支援計画の「具体的支援計画」を作成してください。
-
-【本人の意向・希望】: ${wishText || '未入力'}
-【総合的な支援方針】: ${policyText || '未入力'}
-【長期目標】: ${selectedLongGoalText}
-【短期目標】: ${selectedShortGoalText}
-【計画期間】: ${period || '未指定'}
-${focusPrompt}${keptPrompt}
-
-${supportPlanCommonRulesText()}
-【作成条件】
-・本人の意向、総合的な支援方針、長期・短期目標のつながりを踏まえること。
-・各件は「具体的到達目標（goal）」「本人の役割（role）」「支援内容・留意事項（support）」の3点セットにすること。support には、本人の意向の確認方法と留意事項への配慮を含めること。
-・goal には達成時期の目安（計画期間内／その前半など）を短く含め、role は観察・確認できる行動で書くこと。
-・珈琲焙煎・袋詰め・軽作業・送迎など事業所の実際の場面に落とすこと。ただし入力で希望されていない作業を本人の希望のように書かないこと。
-・前回の提案や固定項目と重複する表現は避けること。ただし福祉文書として平易で落ち着いた表現にすること。
-・必ず${numNeeded}件作成すること。空欄の項目を作らないこと。
-【形式】説明文を付けず、次のJSON形式のみで出力してください:
-{"plans": [{"goal": "到達目標1", "role": "本人の役割1", "support": "支援内容・留意事項1"}]}`;
-
-        const aiRaw = await callLLMApi(prompt, 'support_plan_detail', { temperature: 0.4, maxOutputTokens: 12288, json: true });
+        const genTarget = captureGenTarget();
+        const aiRaw = await callLLMApi(
+          {
+            wish: wishText, policy: policyText, longGoal: selectedLongGoalText,
+            shortGoal: selectedShortGoalText, period: period, focus: focusText,
+            kept: keptItems.map(function (k) { return { goal: k.goal, role: k.role, support: k.support }; }),
+            count: numNeeded, reload: !!isReload
+          },
+          'support_plan_detail', { temperature: 0.4, maxOutputTokens: 12288, json: true });
+        if (aiSendCancelled()) return;
+        if (discardIfTargetChanged(genTarget)) return;
         detailAiReason = lastAiCallStatus.errorDetail || '';
         if (aiRaw) {
           const parsed = parseJsonResponse(aiRaw);
@@ -2057,13 +2061,13 @@ ${supportPlanCommonRulesText()}
 
         const basePool = [
           { 
-            goal: focusText ? `【${focusText}】に基づく通所リズムと体調の安定維持` : '通所日数の安定維持（週3〜4日）', 
+            goal: focusText ? `【${focusText}】に基づく通所リズムと体調の安定維持` : '通所リズムの安定維持', 
             role: focusText ? `【${focusText}】を活用し、前日に睡眠と休息をしっかりとって通所する。` : '前日に睡眠をしっかりとり、体調を整えて通所する。', 
-            support: focusText ? `【${focusText}】を最優先に配慮し、登所時に検温・体調確認を行い安心して過ごせる環境を提供する。` : '登所時に笑顔で出迎え、検温と体調確認を行い安心して過ごせる環境を提供する。' 
+            support: focusText ? `【${focusText}】を最優先に配慮し、登所時に体調確認を行い安心して過ごせる環境を提供する。` : '登所時に体調確認を行い安心して過ごせる環境を提供する。' 
           },
           { 
             goal: focusText ? `【${focusText}】を取り入れた作業手順の定着と正確性の向上` : '作業手順の定着と正確性の向上', 
-            role: focusText ? `【${focusText}】の配慮のもと、写真付きマニュアルを確認しながら落ち着いて作業を進める。` : '写真付きマニュアルを確認しながら作業を行い丁寧に進める。', 
+            role: focusText ? `【${focusText}】の配慮のもと、手順書を確認しながら落ち着いて作業を進める。` : '手順書を確認しながら作業を行い丁寧に進める。', 
             support: focusText ? `【${focusText}】を導入し、工程ごとの視覚的な指示書を用意して出来た工程を具体的に承認評価する。` : '工程ごとの視覚的な指示書を用意し、出来た工程を具体的に承認評価する。' 
           },
           { 
@@ -2078,7 +2082,7 @@ ${supportPlanCommonRulesText()}
           },
           { 
             goal: focusText ? `【${focusText}】を取り入れた集中力・持続力の無理のない向上` : '集中力・持続力の無理のない向上', 
-            role: focusText ? `【${focusText}】で疲労をリセットしながら、1回の作業時間（50分）を落ち着いてやり遂げる。` : 'タイマーを意識して1回の作業時間（50分）を落ち着いてやり遂げる。', 
+            role: focusText ? `【${focusText}】で疲労をリセットしながら、作業の区切りまで落ち着いてやり遂げる。` : 'タイマーを意識して作業の区切りまで落ち着いてやり遂げる。', 
             support: focusText ? `【${focusText}】のタイミングを適切に促し、定時ごとの休憩アナウンスや水分補給を支援する。` : '定時ごとの休憩アナウンスを行い、適度なストレッチや水分補給を促す。' 
           },
           { 
@@ -2092,18 +2096,18 @@ ${supportPlanCommonRulesText()}
             support: focusText ? `【${focusText}】を尊重し、人間関係の緊張や不安を軽減できるよう温かい声かけで見守る。` : 'スタッフが率先して温かい挨拶を行い、人間関係の緊張や不安を軽減する。' 
           },
           { 
-            goal: focusText ? `【${focusText}】によるメンタル・ストレスの自己管理` : '静養・メンタル・ストレスの自己管理', 
-            role: focusText ? `【${focusText}】を利用し、体調不良や気分の落ち込みを感じたら無理をせず利用を申し出る。` : '体調不良や気分の落ち込みを感じたら無理をせず静養室利用を申し出る。', 
-            support: focusText ? `【${focusText}】の環境を整備し、個別の健康面談や日々の傾聴を適宜実施する。` : '静養スペースの環境を整え、個別の健康面談や日々の傾聴を適宜実施する。' 
+            goal: focusText ? `【${focusText}】によるメンタル・ストレスの自己管理` : '体調・ストレスの自己管理', 
+            role: focusText ? `【${focusText}】を利用し、体調不良や気分の落ち込みを感じたら無理をせず利用を申し出る。` : '体調不良や気分の落ち込みを感じたら無理をせず休憩や相談を申し出る。', 
+            support: focusText ? `【${focusText}】の環境を整備し、個別の健康面談や日々の傾聴を適宜実施する。` : '休憩できる環境を整え、日々の体調確認と傾聴を適宜実施する。' 
           },
           { 
             goal: focusText ? `【${focusText}】に支えられた役割意識と作業への自信醸成` : '役割意識・作業への自信の醸成', 
             role: focusText ? `【${focusText}】でエネルギーを充電し、自分の担当作業を最後までやり遂げてスタッフに報告する。` : '自分の担当作業を最後までやり遂げ、仕上がりをスタッフに報告する。', 
-            support: focusText ? `【${focusText}】の取り組みを労い、工賃・作業手当への達成感と自己肯定感を高める声かけをする。` : '工賃・作業手当の仕組みを説明し、労働への達成感と自己肯定感を高める声かけをする。' 
+            support: focusText ? `【${focusText}】の取り組みを労い、作業への達成感と自己肯定感を高める声かけをする。` : '作業の成果を具体的に伝え、達成感と自己肯定感を高める声かけをする。' 
           },
           { 
-            goal: focusText ? `【${focusText}】の効果を振り返る月1回の定期面談` : '月1回の振り返り面談への参加', 
-            role: focusText ? `【${focusText}】の活用状況や1ヶ月の頑張りをスタッフと共に振り返る。` : '1ヶ月の通所や作業の頑張りをスタッフと共に振り返る。', 
+            goal: focusText ? `【${focusText}】の効果を振り返る月1回の定期面談` : '定期的な振り返りへの参加', 
+            role: focusText ? `【${focusText}】の活用状況や頑張りをスタッフと共に振り返る。` : '通所や作業の頑張りをスタッフと共に振り返る。', 
             support: focusText ? `【${focusText}】の成果を共に喜び、次のステップやさらなる配慮事項を一緒に検討する。` : '定期面談で成果を共に喜び、次のステップや安心できる配慮を一緒に設定する。' 
           },
           { 
@@ -2537,6 +2541,28 @@ ${supportPlanCommonRulesText()}
           !document.getElementById('sheetShortGoal').value.trim()) {
         alert('総合方針・長期目標・短期目標のいずれかが空欄です。入力してから保存してください。');
         return;
+      }
+      if (!document.getElementById('sheetPeriod').value.trim()) {
+        alert('計画期間が空欄です。入力してから保存してください。');
+        document.getElementById('sheetPeriod').focus();
+        return;
+      }
+      // 具体的支援計画の空欄保存を防ぐ（選択した行は3欄とも必須）
+      const _taskRowsCheck = document.querySelectorAll('#sheetTaskRows tr');
+      if (_taskRowsCheck.length < 3) {
+        alert('具体的支援計画が3件未満です。Step 3で3〜4件選択してから保存してください。');
+        return;
+      }
+      for (let _ri = 0; _ri < _taskRowsCheck.length; _ri++) {
+        const _tas = _taskRowsCheck[_ri].querySelectorAll('textarea');
+        const _labels = ['具体的到達目標', '本人の役割', '支援内容・留意事項'];
+        for (let _ci = 0; _ci < 3; _ci++) {
+          if (!_tas[_ci] || !_tas[_ci].value.trim()) {
+            alert('具体的支援計画' + (_ri + 1) + '件目の「' + _labels[_ci] + '」が空欄です。入力してから保存してください。');
+            if (_tas[_ci]) _tas[_ci].focus();
+            return;
+          }
+        }
       }
       const mgrName = String(state.displayName || '').trim();
       if (!mgrName) {

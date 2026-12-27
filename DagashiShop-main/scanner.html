@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'barcode_scanner'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="../Porte/supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'barcode_scanner'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -612,7 +612,7 @@
     dlog('読み込み開始...');
     dlog('supabase-config.js: ' + (typeof SUPABASE_URL !== 'undefined' ? 'OK' : 'NG'));
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"
+  <script src="../Porte/supabase-lib.js"
     onload="dlog('supabase-js: OK')" onerror="dlog('❌ supabase-js: 読み込み失敗')"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" onload="dlog('html5-qrcode: OK')"
     onerror="dlog('❌ html5-qrcode: 読み込み失敗')"></script>
@@ -639,6 +639,19 @@
       return id;
     })();
     var pendingCheckoutId = null;
+    var _checkoutSending = false; // 会計送信中はカート編集を止める（未保存分消失・二重計上防止）
+    function cartEditLocked() {
+      if (!_checkoutSending) return false;
+      showToast('会計を送信中です。終わるまでお待ちください', 'warn');
+      return true;
+    }
+    function setCheckoutLockedUI(locked) {
+      ['checkout-done-btn', 'received-input', 'point-input', 'selected-dec', 'selected-inc'].forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el) el.disabled = locked;
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('.quick-amt-btn'), function (btn) { btn.disabled = locked; });
+    }
     function checkoutId() {
       if (!pendingCheckoutId) {
         pendingCheckoutId = (typeof sbNewClientOrderId === 'function')
@@ -720,22 +733,18 @@
     }
     loadProducts();
 
-    // ひらがな⇔カタカナを統一（カタカナに正規化）
-    function toKatakana(str) {
-      return (str || '').replace(/[\u3041-\u3096]/g, function (ch) {
-        return String.fromCharCode(ch.charCodeAt(0) + 0x60);
-      });
-    }
-
+    // 名前検索は共通正規化（ひらがな入力でカタカナ・半角カナ名にも当たる）
     function renderProductList() {
-      var qRaw = (document.getElementById('product-search').value || '').toLowerCase();
-      var q = toKatakana(qRaw);
+      var qRaw = document.getElementById('product-search').value || '';
       var list = document.getElementById('product-list');
       var filtered = allProducts.filter(function (p) {
-        if (!qRaw) return true;
-        var nameMatch = p.name.toLowerCase().indexOf(qRaw) >= 0;
-        var kanaMatch = toKatakana(p.name_kana || '').indexOf(q) >= 0;
-        return nameMatch || kanaMatch;
+        if (!qRaw.trim()) return true;
+        if (window.HitotsugiAuth && HitotsugiAuth.matchesSearchText) {
+          return HitotsugiAuth.matchesSearchText(qRaw, p.name, p.name_kana, p.barcode);
+        }
+        var q = qRaw.toLowerCase();
+        return String(p.name || '').toLowerCase().indexOf(q) >= 0 ||
+               String(p.name_kana || '').toLowerCase().indexOf(q) >= 0;
       });
       if (!filtered.length) { list.innerHTML = '<div class="plist-item">商品が見つかりません</div>'; return; }
       list.innerHTML = filtered.map(function (p) {
@@ -780,8 +789,32 @@ function registerBarcode(productId, productName) {
 
         // ── タブレット表示の更新（display_state） ──
 var _displayChain = Promise.resolve();
+var _displayGen = 0; // 新しい表示操作のたびに進める。古いクリア予約を無効化するため
+    function enqueueDisplayState(payload, shouldRun) {
+      if (!sb) return Promise.resolve();
+      // 送信順を直列化し、古いカート表示が新しい表示を上書きしない
+      _displayChain = _displayChain.then(function() {
+        if (shouldRun && !shouldRun()) return null; // 次のお客さんの表示が始まっていたら古いクリアはしない
+        var storePromise = (typeof sbResolveStoreId === 'function')
+          ? sbResolveStoreId() : Promise.resolve(null);
+        return storePromise.then(function(storeId) {
+          var body = Object.assign({}, payload, { updated_at: new Date().toISOString() });
+          if (storeId) body.store_id = storeId;
+          return sb.from('display_state').update(body).eq('id', displayId).select();
+        }).then(function (res) {
+          if (res && res.error) showToast('表示更新エラー: ' + res.error.message, 'warn');
+          else if (res && (!res.data || res.data.length === 0)) {
+            showToast('表示更新エラー: 客側表示（id=' + displayId + '）の初期データがありません', 'warn');
+          }
+        }).catch(function(e) {
+          showToast('表示更新エラー: ' + ((e && e.message) || e), 'warn');
+        });
+      });
+      return _displayChain;
+    }
     function pushDisplayState(thanks) {
       if (!sb) return;
+      _displayGen++;
       var cart = sentCart.filter(function (it) { return it.isDivider || (it.qty > 0); })
         .map(function (it) {
           if (it.isDivider) {
@@ -794,31 +827,15 @@ var _displayChain = Promise.resolve();
       var cash = Math.max(0, total - points);
       var received = parseInt(document.getElementById('received-input').value) || 0;
       var change = received - cash;
-      var payload = {
+      enqueueDisplayState({
         cart: cart, received: received, change: change, points: points,
-        cash_amount: cash, thanks: !!thanks, updated_at: new Date().toISOString()
-      };
-      // 送信順を直列化し、古いカート表示が新しい表示を上書きしない
-      _displayChain = _displayChain.then(function() {
-        var storePromise = (typeof sbResolveStoreId === 'function')
-          ? sbResolveStoreId() : Promise.resolve(null);
-        return storePromise.then(function(storeId) {
-          var body = Object.assign({}, payload);
-          if (storeId) body.store_id = storeId;
-          return sb.from('display_state').update(body).eq('id', displayId).select();
-        }).then(function (res) {
-          if (res.error) showToast('表示更新エラー: ' + res.error.message, 'warn');
-          else if (!res.data || res.data.length === 0) {
-            showToast('表示更新エラー: 客側表示（id=' + displayId + '）の初期データがありません', 'warn');
-          }
-        }).catch(function(e) {
-          showToast('表示更新エラー: ' + ((e && e.message) || e), 'warn');
-        });
+        cash_amount: cash, thanks: !!thanks
       });
     }
 
         // ── 区切り（小計）挿入 ──
     function addPersonDivider() {
+      if (cartEditLocked()) return;
       invalidateCheckoutId();
       sentCart.unshift({
         isDivider: true,
@@ -831,6 +848,7 @@ var _displayChain = Promise.resolve();
 
     // ── 読み込んだ商品リスト（sentCart） ──
     function addToSentCart(barcode, name, price, qty) {
+      if (cartEditLocked()) return;
       invalidateCheckoutId();
       var existing = sentCart.find(function (it) { return !it.isDivider && it.barcode === barcode; });
       if (existing) {
@@ -870,6 +888,7 @@ var _displayChain = Promise.resolve();
     }
 
     document.getElementById('selected-dec').addEventListener('click', function () {
+      if (cartEditLocked()) return;
       if (!selectedItem || selectedItem.isDivider) return;
       invalidateCheckoutId();
       if (selectedItem.qty > 0) selectedItem.qty -= 1;
@@ -879,6 +898,7 @@ var _displayChain = Promise.resolve();
       pushDisplayState(false);
     });
     document.getElementById('selected-inc').addEventListener('click', function () {
+      if (cartEditLocked()) return;
       if (!selectedItem || selectedItem.isDivider) return;
       invalidateCheckoutId();
       selectedItem.qty += 1;
@@ -953,6 +973,7 @@ var _displayChain = Promise.resolve();
       Array.prototype.forEach.call(list.querySelectorAll('[data-act="del"]'), function (btn) {
         btn.addEventListener('click', function (e) {
           e.stopPropagation();
+          if (cartEditLocked()) return;
           var idx = parseInt(btn.getAttribute('data-idx'));
           var it = sentCart[idx];
           if (selectedItem === it) {
@@ -970,6 +991,7 @@ var _displayChain = Promise.resolve();
     renderSentList();
 
     function clearAllItems() {
+      if (cartEditLocked()) return;
       invalidateCheckoutId();
       sentCart = [];
       selectedItem = null;
@@ -1020,6 +1042,7 @@ function getUsedPoints() {
     // クイック金額ボタン
     Array.prototype.forEach.call(document.querySelectorAll('.quick-amt-btn'), function (btn) {
       btn.addEventListener('click', function () {
+        if (cartEditLocked()) return;
         var amt = btn.getAttribute('data-amt');
         var input = document.getElementById('received-input');
         if (amt === 'exact') {
@@ -1033,7 +1056,6 @@ function getUsedPoints() {
     });
 
     // ── 会計確定（order_itemsに保存し、タブレットに「ありがとう」表示） ──
-    var _checkoutSending = false;
     function completeCheckout() {
       if (_checkoutSending) return;
       if (!sentCart.length || !sentCart.some(function (it) { return !it.isDivider && it.qty > 0; })) {
@@ -1046,18 +1068,19 @@ function getUsedPoints() {
       if (received < cash) { showToast('お預かり金額が不足しています', 'warn'); return; }
       var change = received - cash;
 
-      // order_items用：商品行 + ポイント割引行（区切り線は除外）
+      // 送信内容はこの時点で固定する。送信中のカート編集はロックし、
+      // 編集で会計IDが変わって再送時に二重計上したり、未保存分が消えたりしないようにする
       var orders = sentCart.filter(function (it) { return !it.isDivider && it.qty > 0; }).map(function (it) {
         return { label: it.name, price: it.price, qty: it.qty, subtotal: it.price * it.qty };
       });
+      var displayCart = orders.map(function (o) { return { name: o.label, price: o.price, qty: o.qty }; });
       if (points > 0) {
         orders.push({ label: '🪙 マチカネポイント', price: -points, qty: 1, subtotal: -points });
       }
 
       // receivedは現金のみ、売上合計はポイント含む商品合計
       _checkoutSending = true;
-      var doneBtn = document.getElementById('checkout-done-btn');
-      if (doneBtn) doneBtn.disabled = true;
+      setCheckoutLockedUI(true);
       var jst = new Date(Date.now() + 9 * 60 * 60 * 1000);
       GAS.saveOrderFromRegi({
         client_order_id: checkoutId(),
@@ -1065,36 +1088,34 @@ function getUsedPoints() {
         orders: orders, received: received, change: change
       }).then(function () {
         invalidateCheckoutId();
-        _checkoutSending = false;
-        sb.from('display_state').update({
-          cart: sentCart.filter(function (it) { return !it.isDivider && it.qty > 0; }).map(function (it) { return { name: it.name, price: it.price, qty: it.qty }; }),
-          received: received,
-          change: change,
-          points: points,
-          cash_amount: cash,
-          thanks: true,
-          updated_at: new Date().toISOString()
-        }).eq('id', displayId).then(function () {
-          if (doneBtn) doneBtn.disabled = false;
-          showToast('✅ 会計確定（保存しました）', 'ok');
-          sentCart = [];
-          selectedItem = null;
-          document.getElementById('received-input').value = '';
-          document.getElementById('point-input').value = '';
-          renderSentList();
-          renderSelectedPanel();
-          updateCheckoutAmounts();
-          setTimeout(function () {
-            sb.from('display_state').update({
-              cart: [], received: 0, change: 0, points: 0, cash_amount: 0, thanks: false,
-              updated_at: new Date().toISOString()
-            }).eq('id', displayId).then(function () { });
-          }, 3000);
+        // ありがとう表示も直列チェーンへ。3秒後のクリアは、
+        // 次のお客さんの表示が始まっていたら実行しない
+        var thanksGen = ++_displayGen;
+        enqueueDisplayState({
+          cart: displayCart, received: received, change: change, points: points,
+          cash_amount: cash, thanks: true
         });
-      }).catch(function (e) {
-        // 失敗時は同じ会計IDのまま再送できる（応答喪失でも二重計上しない）
+        setTimeout(function () {
+          if (thanksGen !== _displayGen) return;
+          enqueueDisplayState(
+            { cart: [], received: 0, change: 0, points: 0, cash_amount: 0, thanks: false },
+            function () { return thanksGen === _displayGen; }
+          );
+        }, 3000);
         _checkoutSending = false;
-        if (doneBtn) doneBtn.disabled = false;
+        setCheckoutLockedUI(false);
+        showToast('✅ 会計確定（保存しました）', 'ok');
+        sentCart = [];
+        selectedItem = null;
+        document.getElementById('received-input').value = '';
+        document.getElementById('point-input').value = '';
+        renderSentList();
+        renderSelectedPanel();
+        updateCheckoutAmounts();
+      }).catch(function (e) {
+        // 失敗時はカートも会計IDもそのまま。もう一度確定すると同じ会計として再送する
+        _checkoutSending = false;
+        setCheckoutLockedUI(false);
         showToast('保存エラー: ' + (e.message || e) + '（もう一度確定すると同じ会計として再送します）', 'warn');
       });
     }
@@ -1116,6 +1137,7 @@ function getUsedPoints() {
       playBeep();
 
       if (mode === 'regi') {
+        if (cartEditLocked()) return;
         var discMatch = decodedText.match(/^DISC(\d{4})$/);
         if (discMatch) {
           // 割引券（DISC0010 = 10円引き）

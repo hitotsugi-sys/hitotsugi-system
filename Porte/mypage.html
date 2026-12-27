@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'staff_attendance'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'staff_attendance'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="google" content="notranslate">
 <title>マイページ | ひとつぎ</title>
 <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
 <link rel="apple-touch-icon" href="favicon-kuma.jpg">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="supabase-lib.js"></script>
 <script src="supabase-config.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;}
@@ -284,7 +284,7 @@ header{background:var(--pri);color:#fff;padding:12px 16px;border-radius:12px;mar
     </div>
   </div>
 
-  <!-- 申請履歴タブ（友田アカウント専用） -->
+  <!-- 申請履歴タブ（管理者専用） -->
   <div id="tab-reqs" style="display:none">
     <div class="sum3" id="reqs-sum"></div>
     <div class="card" style="padding:12px 16px;margin-bottom:10px;">
@@ -341,7 +341,7 @@ function isAdminUser(){
   return !!(AUTH_PROFILE && AUTH_PROFILE.role === 'admin');
 }
 // 旧名のまま残すが、判定は氏名・役職文字列ではなくAuthプロフィールの役割で行う
-function isTomoda(staff){ return isAdminUser(); }
+function isAdminAccount(staff){ return isAdminUser(); }
 async function verifyAuthProfile(expectedStaffId){
   var prof = null;
   try{ prof = await HitotsugiAuth.getCurrentProfile(); }catch(e){ prof = null; }
@@ -1413,7 +1413,7 @@ function isStaffActive(s, targetDate){
   return true;
 }
 
-// ─── 管理者・全申請履歴処理（友田専用） ──────────────────
+// ─── 管理者・全申請履歴処理（管理者専用） ──────────────────
 async function loadAdminReqs(){
   if(!isAdminUser()) return;
   var sRes=await safeQuery(SB.rpc('list_staff_names'));

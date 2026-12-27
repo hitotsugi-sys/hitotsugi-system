@@ -32,10 +32,13 @@
 //   - レジ用（register）はこの関数では扱わない（PIN変更はダッシュボードで）。
 //   - create_staff で作れる役割は staff / store_admin のみ（hq / register は不可）。
 //     store_admin が自店舗の store_admin を作ることは許可するが、操作ログに残る。
-//   - データは消さない。停止は ban（約100年）+ is_active=false、復帰で戻せる。
-//     作成途中で失敗したら、作りかけのAuthアカウントを ban して使えなくする
-//     （削除はしない。画面から同じIDで再試行すると衝突として返るので、
-//       その場合はダッシュボードで状態を確認してから対処すること）。
+//   - 停止は ban（約100年）+ is_active=false、復帰で戻せる（データは消さない）。
+//     作成途中で失敗したら、作りかけ（Auth・プロフィール・所属）を
+//     逆順に巻き戻して、同じスタッフIDで再試行できる状態に戻す。
+//     巻き戻しも失敗した場合は ban + is_active=false で使えなくしたうえで、
+//     同じIDでの再試行（create_staff）で不足分を補って復旧できる形にする
+//     （所属が無い不完全なアカウントだけを復旧対象とし、退職済み
+//       （所属あり・停止中）は復旧扱いせず衝突として返す）。
 //   - ban は「新しいログイン・セッション更新」を止める。発行済みアクセストークンは
 //     有効期限まで残りうるが、is_active=false によりDB側（RLSの役割判定）は
 //     即座に止まる。PIN再設定は対象の既存セッションを失効させる。
@@ -90,7 +93,18 @@ interface Deps {
   ): Promise<void>;
   insertProfile(row: Profile): Promise<void>;
   insertStaffStore(row: StaffStore): Promise<void>;
-  updateProfile(id: string, patch: { is_active?: boolean; role?: Role }): Promise<void>;
+  updateProfile(
+    id: string,
+    patch: {
+      is_active?: boolean; role?: Role; display_name?: string;
+      login_name?: string; legacy_staff_id?: string;
+    },
+  ): Promise<void>;
+  // 作成途中失敗の巻き戻し・復旧用（無い実装では ban による無効化へ落とす）
+  deleteProfile?(id: string): Promise<void>;
+  deleteStaffStore?(staffProfileId: string, storeId: string): Promise<void>;
+  authDeleteUser?(id: string): Promise<void>;
+  authFindUserByEmail?(email: string): Promise<{ id: string } | null>;
   updateStaffStoreRole(staffProfileId: string, storeId: string, storeRole: string): Promise<void>;
   insertLog(row: {
     store_id: string | null;
@@ -365,68 +379,143 @@ async function handleCreateStaff(
     throw new ApiError(403, "other_store_forbidden", "自分の所属店舗以外にはスタッフを作成できません。");
   }
   const loginName = "staff-" + legacyId;
-  if (await deps.getProfileByLegacyId(legacyId)) {
+  const byLegacy = await deps.getProfileByLegacyId(legacyId);
+  const byLogin = await deps.getProfileByLoginName(loginName);
+  if (byLegacy && byLogin && byLegacy.id !== byLogin.id) {
     throw new ApiError(409, "staff_id_conflict", "このスタッフIDのログインは既に作成されています。");
   }
-  if (await deps.getProfileByLoginName(loginName)) {
+  const existing = byLegacy ?? byLogin;
+  if (existing && existing.role === "register") {
     throw new ApiError(409, "staff_id_conflict", "このスタッフIDのログインは既に作成されています。");
   }
-
-  let created: { id: string };
-  try {
-    created = await deps.authCreateUser(staffEmail(legacyId), pinPassword(pin), displayName);
-  } catch (e) {
-    const status = (e as { status?: number }).status;
-    const code = (e as { code?: string }).code || "";
-    await writeLog(deps, caller.profile, store.id, "create_staff", legacyId, {
-      target_role: role,
-      result: "failure",
-      error_code: status === 422 || code.includes("exists") ? "email_conflict" : "auth_create_failed",
-    });
-    if (status === 422 || code.includes("exists")) {
-      throw new ApiError(
-        409,
-        "email_conflict",
-        "このスタッフIDのログイン用アカウントが既に存在します。状態を確認してください。",
-      );
+  // 他の管理者の不完全アカウントは、本部以外は復旧できない（なりすまし防止）
+  if (
+    existing && caller.profile.role !== "hq" && existing.id !== caller.profile.id &&
+    (existing.role === "store_admin" || existing.role === "hq")
+  ) {
+    throw new ApiError(403, "other_admin_forbidden", "他の管理者のログインは変更できません（本部権限が必要です）。");
+  }
+  let recovered = false;
+  let authId: string | null = null;
+  let profileExisted = false;
+  if (existing) {
+    const stores = await deps.getStaffStores(existing.id);
+    if (stores.length > 0) {
+      // 所属がある＝作成完了済み（停止中でも退職扱い）。復旧では触らない。
+      throw new ApiError(409, "staff_id_conflict", "このスタッフIDのログインは既に作成されています。");
     }
-    throw new ApiError(502, "auth_create_failed", "ログイン用アカウントの作成に失敗しました。時間をおいて再度お試しください。");
+    // 所属が無い不完全なアカウント: 不足分を補って復旧する
+    recovered = true;
+    profileExisted = true;
+    authId = existing.id;
+  } else {
+    try {
+      const created = await deps.authCreateUser(staffEmail(legacyId), pinPassword(pin), displayName);
+      authId = created.id;
+    } catch (e) {
+      const status = (e as { status?: number }).status;
+      const code = (e as { code?: string }).code || "";
+      const conflict = status === 422 || code.includes("exists");
+      if (conflict && deps.authFindUserByEmail) {
+        // プロフィールの無いAuthだけが残っている場合は、それを拾って復旧する
+        const orphan = await deps.authFindUserByEmail(staffEmail(legacyId)).catch(() => null);
+        if (orphan && !(await deps.getProfileById(orphan.id))) {
+          recovered = true;
+          authId = orphan.id;
+        }
+      }
+      if (!authId) {
+        await writeLog(deps, caller.profile, store.id, "create_staff", legacyId, {
+          target_role: role,
+          result: "failure",
+          error_code: conflict ? "email_conflict" : "auth_create_failed",
+        });
+        if (conflict) {
+          throw new ApiError(
+            409,
+            "email_conflict",
+            "このスタッフIDのログイン用アカウントが既に存在します。状態を確認してください。",
+          );
+        }
+        throw new ApiError(502, "auth_create_failed", "ログイン用アカウントの作成に失敗しました。時間をおいて再度お試しください。");
+      }
+    }
   }
 
-  // Auth作成後の登録失敗時は、作りかけアカウントを ban して使えなくする（削除はしない）
+  // ここから先の失敗は、作った分を逆順に巻き戻す。巻き戻せなかった分は
+  // ban + is_active=false で使えなくし、同じIDの再試行で復旧できる形に残す。
+  let profileInserted = false;
+  let storeInserted = false;
   try {
-    await deps.insertProfile({
-      id: created.id,
-      login_name: loginName,
-      display_name: displayName,
-      role: role as Role,
-      is_active: true,
-      legacy_staff_id: legacyId,
-    });
+    if (profileExisted) {
+      await deps.updateProfile(authId, {
+        login_name: loginName,
+        display_name: displayName,
+        role: role as Role,
+        legacy_staff_id: legacyId,
+        is_active: false,
+      });
+    } else {
+      await deps.insertProfile({
+        id: authId,
+        login_name: loginName,
+        display_name: displayName,
+        role: role as Role,
+        is_active: false,
+        legacy_staff_id: legacyId,
+      });
+      profileInserted = true;
+    }
     await deps.insertStaffStore({
-      staff_id: created.id,
+      staff_id: authId,
       store_id: store.id,
       store_role: role === "store_admin" ? "store_admin" : "staff",
     });
+    storeInserted = true;
+    // PINを今回の入力に揃え、banされていれば解除する（復旧時も同じ）
+    await deps.authUpdateUser(authId, { password: pinPassword(pin), ban_duration: "none" });
+    await deps.updateProfile(authId, { is_active: true });
   } catch (_e) {
-    try {
-      await deps.authUpdateUser(created.id, { ban_duration: BAN_FOREVER });
-    } catch (_e2) { /* banも失敗した場合はログに残して手作業確認へ */ }
+    let rolledBack = true;
+    if (storeInserted && deps.deleteStaffStore) {
+      try { await deps.deleteStaffStore(authId, store.id); } catch (_e2) { rolledBack = false; }
+    } else if (storeInserted) rolledBack = false;
+    if (profileInserted && deps.deleteProfile) {
+      try { await deps.deleteProfile(authId); } catch (_e2) { rolledBack = false; }
+    } else if (profileInserted) rolledBack = false;
+    if (!profileExisted && rolledBack && deps.authDeleteUser) {
+      try { await deps.authDeleteUser(authId); } catch (_e2) { rolledBack = false; }
+    }
+    if (!rolledBack) {
+      // 巻き戻せなかった分は使えない状態にして残す（再試行で復旧可能）。
+      // 所属が残ったまま停止中になると復旧対象から外れるため、所属の削除を再試行する。
+      if (storeInserted && deps.deleteStaffStore) {
+        try { await deps.deleteStaffStore(authId, store.id); } catch (_e2) { /* ログに残す */ }
+      }
+      try { await deps.updateProfile(authId, { is_active: false }); } catch (_e2) { /* ignore */ }
+      try {
+        await deps.authUpdateUser(authId, { ban_duration: BAN_FOREVER });
+      } catch (_e2) { /* banも失敗した場合はログに残して手作業確認へ */ }
+    }
     await writeLog(deps, caller.profile, store.id, "create_staff", legacyId, {
       target_role: role,
       result: "failure",
-      error_code: "create_incomplete",
+      error_code: rolledBack ? "create_rolled_back" : "create_incomplete_recoverable",
+      recovered,
     });
     throw new ApiError(
       502,
-      "create_incomplete",
-      "ログイン作成の途中で失敗しました。アカウントは使えない状態にしてあります。Supabaseダッシュボードで状態を確認してください。",
+      rolledBack ? "create_rolled_back" : "create_incomplete",
+      rolledBack
+        ? "ログイン作成の途中で失敗しました。作りかけは取り消しました。もう一度作成してください。"
+        : "ログイン作成の途中で失敗しました。アカウントは使えない状態にしてあります。同じスタッフIDでもう一度作成すると復旧できます。",
     );
   }
 
   const logged = await writeLog(deps, caller.profile, store.id, "create_staff", legacyId, {
     target_role: role,
     result: "success",
+    recovered,
   });
   return jsonResponse(200, {
     ok: true,
@@ -434,6 +523,7 @@ async function handleCreateStaff(
     legacy_staff_id: legacyId,
     display_name: displayName,
     role,
+    recovered,
     ...(logged ? {} : { log_failed: true }),
   });
 }
@@ -796,7 +886,7 @@ function createSupabaseDeps(): Deps {
     async insertStaffStore(row: StaffStore) {
       await rest("staff_stores", { method: "POST", body: row, prefer: "return=minimal" });
     },
-    async updateProfile(id: string, patch: { is_active?: boolean; role?: Role }) {
+    async updateProfile(id: string, patch: Record<string, unknown>) {
       const rows = (await rest("staff_profiles?id=eq." + encodeURIComponent(id), {
         method: "PATCH",
         body: patch,
@@ -819,6 +909,44 @@ function createSupabaseDeps(): Deps {
         err.status = 404;
         throw err;
       }
+    },
+    async deleteProfile(id: string) {
+      await rest("staff_profiles?id=eq." + encodeURIComponent(id), {
+        method: "DELETE",
+        prefer: "return=minimal",
+      });
+    },
+    async deleteStaffStore(staffProfileId: string, storeId: string) {
+      await rest(
+        "staff_stores?staff_id=eq." + encodeURIComponent(staffProfileId) +
+          "&store_id=eq." + encodeURIComponent(storeId),
+        { method: "DELETE", prefer: "return=minimal" },
+      );
+    },
+    async authDeleteUser(id: string) {
+      await authAdmin("users/" + encodeURIComponent(id), "DELETE", {});
+    },
+    async authFindUserByEmail(email: string) {
+      // Auth Admin API のメール絞り込み。完全一致だけを返す。
+      for (const key of orderedAdminKeys()) {
+        const res = await fetch(
+          url + "/auth/v1/admin/users?email=" + encodeURIComponent(email),
+          { headers: adminHeaders(key) },
+        );
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) continue;
+          return null;
+        }
+        preferredAdminKey = key;
+        const data = (await res.json().catch(() => ({}))) as {
+          users?: Array<{ id?: string; email?: string }>;
+        };
+        const hit = (data.users || []).find(
+          (u) => u.id && String(u.email || "").toLowerCase() === email.toLowerCase(),
+        );
+        return hit && hit.id ? { id: hit.id } : null;
+      }
+      return null;
     },
     async insertLog(row) {
       await rest("operation_logs", { method: "POST", body: row, prefer: "return=minimal" });

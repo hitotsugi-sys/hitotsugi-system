@@ -718,7 +718,8 @@
   /* 画面アクセス判定。
      設定が読めた場合は menu_settings のON/OFFを優先する
      （レジ用でもONにした職員用画面は開け、OFFの画面は開けない）。
-     loaded=false（設定が読めない）ときは初期の権限判定に落とす。
+     loaded=false（設定が読めない）ときは fail-closed で開けない
+     （OFFにした画面が設定障害で開くのを防ぐ）。
      管理者は止めない。管理設定は管理者だけ。 */
   function canAccess(opts) {
     opts = opts || {};
@@ -730,7 +731,7 @@
     if (screen.menu === false) return false; /* 旧店舗TOPは直接URLでも戻す */
     if (DEVICES.indexOf(device) < 0) return false; /* 端末不明は止める */
     if (screen.devices.indexOf(device) < 0) return false;
-    if (!opts.loaded) return defaultVisible(screen, role);
+    if (!opts.loaded) return false; /* fail-closed */
     var rows = opts.rows || [];
     for (var i = 0; i < rows.length; i++) {
       var row = rows[i];
@@ -763,7 +764,7 @@
 
   async function authUserId(client) {
     try {
-      var r = await client.auth.getSession();
+      var r = await withTimeout(client.auth.getSession(), 5000);
       var sess = r && r.data ? r.data.session : null;
       return sess && sess.user ? sess.user.id : null;
     } catch (e) { return null; }
@@ -925,6 +926,7 @@
 var _topSelected = null;   /* {kind:'staff'|'register', id, name, role} */
 var _topPin = '';
 var _topPinBusy = false;   /* PIN照合中の二重送信防止 */
+var _topAuthSeq = 0;       /* 自動ログインと手動ログインの競合防止（世代番号） */
 /* メニュー項目の正本は menu-settings.js の画面カタログ（screen_key付き）。
    下の TOP_MENUS は、そのスクリプトが読めない場合の初期表示用フォールバック。
    [screen_key, 名前, URL, 必要権限, 表示先, アイコン, 説明, スマホ表示順, アイコン角丸] */
@@ -1315,6 +1317,7 @@ async function saveAdminSettings() {
 function topEl(id) { return document.getElementById(id); }
 function selectTopCard(el) {
   if (_topPinBusy) return;
+  _topAuthSeq++; /* 手動操作を始めたら自動ログインの結果は捨てる */
   var kind = el.getAttribute('data-kind');
   if (kind !== 'staff' && kind !== 'register') return;
   var id = el.getAttribute('data-id') || '';
@@ -1387,6 +1390,7 @@ function showTopHome(p) {
 }
 async function verifyTopPin() {
   if (_topPinBusy || !_topSelected || _topPin.length !== 4) return;
+  var seq = ++_topAuthSeq;
   _topPinBusy = true;
   var sel = _topSelected, pin = _topPin;
   var keepEl = topEl('chk-keep-login');
@@ -1399,11 +1403,12 @@ async function verifyTopPin() {
       ? await HitotsugiAuth.signInRegister(pin, remember)
       : await HitotsugiAuth.signInStaff(sel.id, pin, remember);
     _topPin = '';
-    showTopHome(p);
+    if (seq === _topAuthSeq) showTopHome(p);
   } catch (e) { topPinError(e.message || '暗証番号（PIN）が違います'); }
   finally { _topPinBusy = false; }
 }
 async function topLogout() {
+  _topAuthSeq++;
   try { if (window.HitotsugiAuth) await HitotsugiAuth.signOut(); } catch (e) {}
   location.reload();
 }
@@ -1413,7 +1418,7 @@ document.addEventListener('keydown', function (e) {
   else if (e.key === 'Backspace') backspaceTopPinKey();
 });
 </script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="Porte/supabase-lib.js"></script>
 <script>
 /* auth-config.js をそのままインライン化 */
 // 新Supabase実接続設定（2026-12-25差し替え）。公開反映は未実施。
@@ -1459,6 +1464,17 @@ function dummy(){if(cfg().dummyMode!==true)return false;
   return h==='localhost'||h==='127.0.0.1'||h==='::1'||h===''||/\.local$/.test(h)}catch(e){return false}}
 function configured(){var c=cfg();if(!libCreateClient&&global.supabase&&global.supabase.createClient)libCreateClient=global.supabase.createClient;return dummy()||!!(c.supabaseUrl&&c.supabaseAnonKey&&libCreateClient)}
 function pinPassword(pin){return (cfg().pinPasswordPrefix||'hitotsugi-')+String(pin||'')}
+function withTimeout(promise,ms){return Promise.race([Promise.resolve(promise),
+ new Promise(function(_,reject){setTimeout(function(){reject(new Error('timeout'))},ms||8000)})])}
+/* 名前検索の共通正規化: NFKC・小文字化・空白除去・カタカナ→ひらがな・
+   長音除去・小さい文字→大きい文字。入力と対象の両方に掛ける。 */
+function normalizeSearchText(text){var s=String(text==null?'':text).normalize('NFKC').toLowerCase().replace(/[\s\u3000]+/g,'');
+ var small={'ぁ':'あ','ぃ':'い','ぅ':'う','ぇ':'え','ぉ':'お','っ':'つ','ゃ':'や','ゅ':'ゆ','ょ':'よ','ゎ':'わ','ゕ':'か','ゖ':'け'};
+ var out='';for(var i=0;i<s.length;i++){var ch=s.charAt(i),code=ch.charCodeAt(0);
+  if(code>=0x30A1&&code<=0x30F6)ch=String.fromCharCode(code-0x60);
+  if(ch==='ー')continue;if(ch==='ゔ')ch='う';if(small[ch])ch=small[ch];out+=ch}return out}
+function matchesSearchText(query){var q=normalizeSearchText(query);if(!q)return true;
+ for(var i=1;i<arguments.length;i++){if(normalizeSearchText(arguments[i]).indexOf(q)>=0)return true}return false}
 function registerEmail(){return cfg().registerEmail||(cfg().accountEmails||{}).register||'user@hitotsugi.local'}
 function staffEmail(id){return 'staff-'+String(id||'')+'@hitotsugi.local'}
 function detectDevice(){try{var v=localStorage.getItem(DEVICE);if(v==='pc'||v==='tablet')return v}catch(e){}
@@ -1502,9 +1518,9 @@ async function loadProfile(user){var sb=getClient();if(!sb||!user||!user.id)retu
  /* fail-closed: プロフィールが無い・無効・役割不正・取得失敗では通さない。
     メール形式だけを根拠にした職員／レジ用フォールバックはしない。
     取得失敗は例外にして、呼び出し側で「確認できない」として扱う。 */
- var res=await sb.from('staff_profiles')
+ var res=await withTimeout(sb.from('staff_profiles')
   .select('id,login_name,display_name,role,is_active,legacy_staff_id')
-  .eq('id',user.id).maybeSingle();
+  .eq('id',user.id).maybeSingle(),8000);
  if(res.error)throw new Error('ログイン情報を確認できませんでした');
  var d=res.data;
  if(!d||d.is_active!==true||!norm(d.role))return null;
@@ -1515,8 +1531,8 @@ async function loadProfile(user){var sb=getClient();if(!sb||!user||!user.id)retu
   if(!d.legacy_staff_id)return null;
   if(staffId&&String(d.legacy_staff_id)!==String(staffId))return null;
  }else if(staffId&&String(d.legacy_staff_id||'')!==String(staffId))return null;
- var ss=await sb.from('staff_stores').select('store_id,store_role')
-  .eq('staff_id',user.id).order('store_id');
+ var ss=await withTimeout(sb.from('staff_stores').select('store_id,store_role')
+  .eq('staff_id',user.id).order('store_id'),8000);
  if(ss.error)throw new Error('ログイン情報を確認できませんでした');
  var storeIds=(ss.data||[]).map(function(r){return r.store_id}).filter(Boolean);
  var storeRoles={};(ss.data||[]).forEach(function(r){if(r.store_id)storeRoles[r.store_id]=r.store_role});
@@ -1535,7 +1551,8 @@ async function current(){currentDefinitiveInvalid=false;
   if(profile&&expired(profile.role)){await signOut();currentDefinitiveInvalid=true;return null}
   return profile}
  var sb=getClient();if(!sb)return null;
- var r=await sb.auth.getSession(),sess=r&&r.data?r.data.session:null;
+ var r=null;try{r=await withTimeout(sb.auth.getSession(),8000)}catch(e){profile=null;return null}
+ var sess=r&&r.data?r.data.session:null;
  /* 実接続時はAuthセッションが無いローカル職員セッションだけでは通さない */
  if(!sess||!sess.user){profile=null;return null}
  if(sess.expires_at&&Number(sess.expires_at)*1000<=Date.now()){
@@ -1561,7 +1578,7 @@ async function current(){currentDefinitiveInvalid=false;
 async function getAccessToken(){if(dummy())return null;var sb=getClient();if(!sb)return null;
  if(profile&&expired(profile.role))return null;
  if(tokenCache&&tokenExp&&Date.now()<tokenExp-30000)return tokenCache;
- try{var r=await sb.auth.getSession(),sess=r&&r.data?r.data.session:null;
+ try{var r=await withTimeout(sb.auth.getSession(),8000),sess=r&&r.data?r.data.session:null;
   if(!sess||!sess.user||(sess.expires_at&&Number(sess.expires_at)*1000<=Date.now())){
    tokenCache=null;tokenExp=0;return null}
   tokenCache=sess.access_token||null;tokenExp=sess.expires_at?Number(sess.expires_at)*1000:0;
@@ -1615,30 +1632,50 @@ async function requireRole(min,opt){hide();opt=opt||{};
   /* 管理設定: 画面キーがある場合は menu_settings のON/OFFを優先する。
      レジ用でも管理者がONにした職員用画面は開け、OFFの画面は直接URLでも止める。
      管理者は締め出され防止のため止めない。設定が読めないときは
-     初期の権限判定（min）へ落とす。 */
+     fail-closed（管理者以外は開けない。OFFにした画面が設定障害で
+     開いてしまうのを防ぐ）。ダミーモード（ローカル検証）だけ初期判定。 */
   var belowMin=(ROLE[p.role]||0)<(ROLE[min]||99);
   if(opt.screen&&global.HitotsugiMenuSettings&&!global.HitotsugiMenuSettings.screenByKey(opt.screen)
      &&opt.screen!==global.HitotsugiMenuSettings.ADMIN_SETTINGS_SCREEN.key){
    redirect(opt.loginPage,'forbidden');return null}
-  if(opt.screen&&p.role!=='admin'&&global.HitotsugiMenuSettings){
-   var decided=false;
-   try{
-    var ms=global.HitotsugiMenuSettings;
-    var loaded=await ms.loadSettings(getClient(),p);
-    if(loaded&&loaded.loaded){
-     decided=true;
-     if(!ms.canAccess({role:p.role,device:ms.detectDevice(),screenKey:opt.screen,
-                       loaded:true,rows:loaded.rows||[],storeId:loaded.storeId||null})){
-      redirect(opt.loginPage,'menu_hidden');return null}
-    }
-   }catch(e){/* 設定確認に失敗したら初期の権限判定へ落とす */}
-   if(!decided&&belowMin){redirect(opt.loginPage,'forbidden');return null}
+  if(opt.screen&&p.role!=='admin'){
+   if(dummy()){if(belowMin){redirect(opt.loginPage,'forbidden');return null}}
+   else if(!global.HitotsugiMenuSettings){
+    redirect(opt.loginPage,'menu_hidden');return null}
+   else{
+    var decided=false;
+    try{
+     var ms=global.HitotsugiMenuSettings;
+     var loaded=await withTimeout(ms.loadSettings(getClient(),p),6000);
+     if(loaded&&loaded.loaded){
+      decided=true;
+      if(!ms.canAccess({role:p.role,device:ms.detectDevice(),screenKey:opt.screen,
+                        loaded:true,rows:loaded.rows||[],storeId:loaded.storeId||null})){
+       redirect(opt.loginPage,'menu_hidden');return null}
+     }
+    }catch(e){/* 設定確認に失敗したら fail-closed で止める */}
+    if(!decided){redirect(opt.loginPage,'menu_hidden');return null}
+   }
   }else if(belowMin){redirect(opt.loginPage,'forbidden');return null}
   watch(p.role,opt.loginPage);show();global.dispatchEvent(new CustomEvent('hitotsugi-auth-ready',{detail:p}));return p}
  catch(e){console.error(e);redirect(opt.loginPage,'error');return null}}
 function clearPin(){['porte_session','tb_me','mp','porte_training_admin_auth'].forEach(function(k){try{sessionStorage.removeItem(k)}catch(e){}});
  try{localStorage.removeItem('porte_session');localStorage.setItem('porte_keep_login','0')}catch(e){}}
-async function signOut(){clearPin();profile=null;tokenCache=null;tokenExp=0;
+function clearDeviceCaches(){
+ /* ログアウト時に端末内の業務・個人データキャッシュを消す（共有端末対策）。
+    端末種別・保持設定・PIN試行制限・画面表示設定だけ残す。 */
+ var keep={'hitotsugi_auth_persist':1,'hitotsugi_device_type':1,'hitotsugi_menu_view':1,
+  'porte_keep_login':1,'scanner_device_id':1,'scanner_display_id':1,
+  'regi_btn_style_mode':1,'regi_show_icon':1,'regi_text_color':1,'regi_ui_theme':1};
+ var dropExact={'salesLog':1,'dagashi_shop_memo':1,'memorySlots':1,
+  'customButtons':1,'customDiscounts':1,'regi_categories':1,'mp':1};
+ [localStorage,sessionStorage].forEach(function(store){
+  try{var keys=[];for(var i=0;i<store.length;i++)keys.push(store.key(i));
+   keys.forEach(function(k){if(!k||keep[k])return;
+    if(dropExact[k]||k.indexOf('bento_')===0||k.indexOf('porte_')===0||
+       (k.indexOf('hitotsugi_')===0&&k.indexOf(PINLOCK)!==0)||
+       /^sb-.*-auth-token$/.test(k))store.removeItem(k)})}catch(e){}})}
+async function signOut(){clearPin();clearDeviceCaches();profile=null;tokenCache=null;tokenExp=0;staffCache=null;
  if(watchTimer){clearInterval(watchTimer);watchTimer=null;watchTick=0;watchFails=0}
  try{localStorage.removeItem(DUMMY);sessionStorage.removeItem(DUMMY);localStorage.removeItem(STAFF);sessionStorage.removeItem(STAFF);localStorage.removeItem(START);sessionStorage.removeItem(START);localStorage.removeItem(ACT);sessionStorage.removeItem(ACT)}catch(e){}
  var sb=getClient();if(sb)try{await sb.auth.signOut()}catch(e){}}
@@ -1706,7 +1743,7 @@ async function listStaff(){var rows;
  if(dummy()){rows=cfg().dummyStaff||[]}
  else{if(!configured())throw new Error('auth-config.jsが未設定です');var sb=getClient();
   /* 名簿は list_staff_names RPC のみ（名前・役職・在籍期間）。スタッフ表の直接参照はしない */
-  var rpc=await sb.rpc('list_staff_names');
+  var rpc=await withTimeout(sb.rpc('list_staff_names'),8000);
   if(rpc.error||!rpc.data)throw new Error('スタッフ一覧を読み込めませんでした');
   rows=rpc.data}
  var seen={};
@@ -1828,7 +1865,7 @@ async function fetchAllRestPages(url,headers,label){var pageSize=1000,all=[],off
   offset+=pageSize;
   if(all.length>100000)throw new Error('件数が多すぎるため取得を中止しました（'+all.length+'件）');}
  return all}
-global.HitotsugiAuth={fetchAllPages:fetchAllPages,fetchAllRestPages:fetchAllRestPages,getClient:getClient,getCurrentProfile:current,requireRole:requireRole,signIn:signIn,signInRegister:signInRegister,listStaff:listStaff,getAccessToken:getAccessToken,sessionHeaders:sessionHeaders,signInStaff:signInStaff,signOut:signOut,clearPortePinSession:clearPin,detectDevice:detectDevice,setDeviceType:setDeviceType,defaultRemember:defaultRemember,isDummyMode:dummy,startSessionWatch:watch,isSessionExpired:expired,get profile(){return profile}};
+global.HitotsugiAuth={normalizeSearchText:normalizeSearchText,matchesSearchText:matchesSearchText,fetchAllPages:fetchAllPages,fetchAllRestPages:fetchAllRestPages,getClient:getClient,getCurrentProfile:current,requireRole:requireRole,signIn:signIn,signInRegister:signInRegister,listStaff:listStaff,getAccessToken:getAccessToken,sessionHeaders:sessionHeaders,signInStaff:signInStaff,signOut:signOut,clearPortePinSession:clearPin,detectDevice:detectDevice,setDeviceType:setDeviceType,defaultRemember:defaultRemember,isDummyMode:dummy,startSessionWatch:watch,isSessionExpired:expired,get profile(){return profile}};
 })(window);
 </script>
 <script>
@@ -1874,7 +1911,11 @@ global.HitotsugiAuth={fetchAllPages:fetchAllPages,fetchAllRestPages:fetchAllRest
         + cardHtml('register', '', 'レジ用', '閲覧者', 'レ');
     }).catch(function () { rosterError('スタッフ一覧を読み込めませんでした。レジ用はそのまま使えます。'); });
   } catch (e) { rosterError('スタッフ一覧を読み込めませんでした。レジ用はそのまま使えます。'); }
-  try { HitotsugiAuth.getCurrentProfile().then(function (p) { if (p) showTopHome(p); }).catch(function () {}); } catch (e) {}
+  try { var autoSeq = _topAuthSeq;
+    HitotsugiAuth.getCurrentProfile().then(function (p) {
+      /* 自動確認の間に手動ログイン操作が始まっていたら、その結果を優先する */
+      if (p && autoSeq === _topAuthSeq && !_topPinBusy && !_topSelected && !_topProfile) showTopHome(p);
+    }).catch(function () {}); } catch (e) {}
 })();
 </script>
 </body>

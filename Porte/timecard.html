@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'timecard'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('register',{loginPage:'../index.html',screen:'timecard'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
 <meta charset="UTF-8"><meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>タイムカード | ひとつぎ</title>
@@ -438,8 +438,8 @@ function renderUserGrid(){
     var cls='user-card',statusHtml='';
     if(u.clockedIn&&u.clockedOut){cls+=' done-both';statusHtml='<div class="status out">✅ 退勤済</div><div class="time-info">'+esc(u.startTime)+' 〜 '+esc(u.endTime)+'</div>';}
     else if(u.clockedIn){cls+=' done-in';statusHtml='<div class="status in">🟢 出勤中</div><div class="time-info">'+esc(u.startTime)+' 〜</div>';}
-    else if(u.isTemp){statusHtml='<div class="status scheduled" style="background:#fff3e0;color:#c07830;font-weight:700">★臨時</div><div class="time-info">'+u.scheduleStart+' 〜 '+u.scheduleEnd+'</div>';}
-    else{statusHtml='<div class="status scheduled">予定</div><div class="time-info">'+u.scheduleStart+' 〜 '+u.scheduleEnd+'</div>';}
+    else if(u.isTemp){statusHtml='<div class="status scheduled" style="background:#fff3e0;color:#c07830;font-weight:700">★臨時</div><div class="time-info">'+esc(u.scheduleStart)+' 〜 '+esc(u.scheduleEnd)+'</div>';}
+    else{statusHtml='<div class="status scheduled">予定</div><div class="time-info">'+esc(u.scheduleStart)+' 〜 '+esc(u.scheduleEnd)+'</div>';}
     html+='<div class="'+cls+'" onclick="openClock(\''+escJs(u.id)+'\')"><div class="name">'+esc(u.name)+'</div><div class="furigana">'+esc(u.furigana)+'</div>'+statusHtml+(u.recCount>1?'<div class="time-info" style="color:#c62828;font-weight:700">記録重複・職員確認</div>':'')+'</div>';
   });
   html+='</div>';document.getElementById('main').innerHTML=html;
@@ -471,10 +471,10 @@ function openClock(userId){
   var u=TCData.users.find(function(x){return String(x.id)===String(userId);});if(!u)return;
   _modalDate=TCData.date;
   var isOut=u.clockedIn&&!u.clockedOut;var isDone=u.clockedIn&&u.clockedOut;
-  var html='<div class="overlay" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()"><div class="modal-header"><h2>【'+u.name+'】</h2><button class="close-btn" onclick="closeModal()">✕</button></div><div class="modal-body">';
-  html+='<div class="info-row"><div><div class="label">予定時間</div><div class="value">'+u.scheduleStart+' 〜 '+u.scheduleEnd+'</div></div></div>';
-  if(isDone){html+='<div class="info-row"><div><div class="label">出勤</div><div class="value" style="color:#2e7d32">'+u.startTime+'</div></div><div><div class="label">退勤</div><div class="value" style="color:#1565c0">'+u.endTime+'</div></div></div><div class="msg">本日の打刻は完了しています</div>';}
-  else if(isOut){html+='<div class="info-row"><div><div class="label">出勤時間</div><div class="value" style="color:#2e7d32">'+u.startTime+'</div></div></div><div style="text-align:center;padding:20px 0"><div style="font-size:48px;margin-bottom:8px">🌆</div></div><button class="btn-clock btn-out" id="btn-submit" onclick="submitClockOut(\''+escJs(userId)+'\')">退勤打刻</button>';}
+  var html='<div class="overlay" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()"><div class="modal-header"><h2>【'+esc(u.name)+'】</h2><button class="close-btn" onclick="closeModal()">✕</button></div><div class="modal-body">';
+  html+='<div class="info-row"><div><div class="label">予定時間</div><div class="value">'+esc(u.scheduleStart)+' 〜 '+esc(u.scheduleEnd)+'</div></div></div>';
+  if(isDone){html+='<div class="info-row"><div><div class="label">出勤</div><div class="value" style="color:#2e7d32">'+esc(u.startTime)+'</div></div><div><div class="label">退勤</div><div class="value" style="color:#1565c0">'+esc(u.endTime)+'</div></div></div><div class="msg">本日の打刻は完了しています</div>';}
+  else if(isOut){html+='<div class="info-row"><div><div class="label">出勤時間</div><div class="value" style="color:#2e7d32">'+esc(u.startTime)+'</div></div></div><div style="text-align:center;padding:20px 0"><div style="font-size:48px;margin-bottom:8px">🌆</div></div><button class="btn-clock btn-out" id="btn-submit" onclick="submitClockOut(\''+escJs(userId)+'\')">退勤打刻</button>';}
   else{html+='<div class="sign-area"><div class="sign-label"><span>サインしてください</span><button onclick="clearSign()">やり直す</button></div><canvas id="sign-canvas"></canvas></div><button class="btn-clock btn-in" id="btn-submit" onclick="submitClock(\''+escJs(userId)+'\')">出勤打刻</button>';}
   if(u.recCount>1)html+='<div class="msg" style="color:#c62828;font-weight:700">本日の記録が重複しています。職員に確認してください</div>';
   else if(u.isOffStatus&&!isOut&&!isDone)html+='<div class="msg" style="color:#e65100;font-weight:700">本日は「'+esc(u.status)+'」になっています。出勤する場合は職員に声をかけてください</div>';
@@ -488,15 +488,15 @@ function openStaffClock(staffId){
   var s=STData.staff.find(function(x){return String(x.id)===String(staffId);});if(!s)return;
   _modalDate=STData.date;
   var isOut=s.clockedIn&&!s.clockedOut;var isDone=s.clockedIn&&s.clockedOut;
-  var html='<div class="overlay" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()"><div class="modal-header"><h2>👔 '+s.name+'</h2><button class="close-btn" onclick="closeModal()">✕</button></div><div class="modal-body">';
-  if(s.role)html+='<div class="info-row"><div><div class="label">職種</div><div class="value">'+s.role+'</div></div></div>';
+  var html='<div class="overlay" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()"><div class="modal-header"><h2>👔 '+esc(s.name)+'</h2><button class="close-btn" onclick="closeModal()">✕</button></div><div class="modal-body">';
+  if(s.role)html+='<div class="info-row"><div><div class="label">職種</div><div class="value">'+esc(s.role)+'</div></div></div>';
   if(isDone){
-    html+='<div class="info-row"><div><div class="label">出勤</div><div class="value" style="color:#2e7d32">'+s.startTime+'</div></div><div><div class="label">退勤</div><div class="value" style="color:#1565c0">'+s.endTime+'</div></div></div>';
-    if(s.shift)html+='<div style="text-align:center;margin:12px 0"><span class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+';font-size:16px;padding:4px 16px">'+s.shift+'</span></div>';
+    html+='<div class="info-row"><div><div class="label">出勤</div><div class="value" style="color:#2e7d32">'+esc(s.startTime)+'</div></div><div><div class="label">退勤</div><div class="value" style="color:#1565c0">'+esc(s.endTime)+'</div></div></div>';
+    if(s.shift)html+='<div style="text-align:center;margin:12px 0"><span class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+';font-size:16px;padding:4px 16px">'+esc(s.shift)+'</span></div>';
     html+='<div class="msg">本日の打刻は完了しています</div>';
   }else if(isOut){
-    html+='<div class="info-row"><div><div class="label">出勤時間</div><div class="value" style="color:#2e7d32">'+s.startTime+'</div></div></div>';
-    if(s.shift)html+='<div style="text-align:center;margin:8px 0"><span class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+';font-size:14px;padding:3px 12px">'+s.shift+'</span></div>';
+    html+='<div class="info-row"><div><div class="label">出勤時間</div><div class="value" style="color:#2e7d32">'+esc(s.startTime)+'</div></div></div>';
+    if(s.shift)html+='<div style="text-align:center;margin:8px 0"><span class="shift-badge" style="background:'+_shiftBg(s.shift)+';color:'+_shiftColor(s.shift)+';font-size:14px;padding:3px 12px">'+esc(s.shift)+'</span></div>';
     html+='<div style="text-align:center;padding:16px 0;font-size:48px">🌆</div>';
     html+='<button class="btn-clock btn-out" id="btn-submit" onclick="submitStaffOut(\''+escJs(staffId)+'\')">退勤打刻</button>';
   }else{
@@ -583,8 +583,8 @@ async function submitStaffOut(staffId){
   finally{_submitting=false;}
 }
 
-function showSuccess(userId,action,time){var u=TCData.users.find(function(x){return String(x.id)===String(userId);});var name=u?u.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+name+' さん</div><div class="msg-time">'+time+'</div><div class="msg-big">'+label+'</div><div class="msg-sub">画面をタップして戻る</div></div>';clearTimeout(_successTimer);_successTimer=setTimeout(closeSuccess,5000);}
-function showSuccessStaff(staffId,action,time,shift){var s=STData.staff.find(function(x){return String(x.id)===String(staffId);});var name=s?s.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';var extra=shift?'<div style="margin-top:8px"><span style="background:'+_shiftBg(shift)+';color:'+_shiftColor(shift)+';padding:4px 16px;border-radius:12px;font-size:16px;font-weight:700">'+shift+'</span></div>':'';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+name+'</div><div class="msg-time">'+time+'</div><div class="msg-big">'+label+'</div>'+extra+'<div class="msg-sub">画面をタップして戻る</div></div>';clearTimeout(_successTimer);_successTimer=setTimeout(closeSuccess,5000);}
+function showSuccess(userId,action,time){var u=TCData.users.find(function(x){return String(x.id)===String(userId);});var name=u?u.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+esc(name)+' さん</div><div class="msg-time">'+esc(time)+'</div><div class="msg-big">'+label+'</div><div class="msg-sub">画面をタップして戻る</div></div>';clearTimeout(_successTimer);_successTimer=setTimeout(closeSuccess,5000);}
+function showSuccessStaff(staffId,action,time,shift){var s=STData.staff.find(function(x){return String(x.id)===String(staffId);});var name=s?s.name:'';var label=action==='in'?'出勤しました':'退勤しました';var icon=action==='in'?'🌅':'🌆';var extra=shift?'<div style="margin-top:8px"><span style="background:'+_shiftBg(shift)+';color:'+_shiftColor(shift)+';padding:4px 16px;border-radius:12px;font-size:16px;font-weight:700">'+esc(shift)+'</span></div>':'';document.getElementById('success-area').innerHTML='<div class="success-overlay" onclick="closeSuccess()"><div class="check">'+icon+'</div><div class="msg-big">'+esc(name)+'</div><div class="msg-time">'+esc(time)+'</div><div class="msg-big">'+label+'</div>'+extra+'<div class="msg-sub">画面をタップして戻る</div></div>';clearTimeout(_successTimer);_successTimer=setTimeout(closeSuccess,5000);}
 function closeSuccess(){document.getElementById('success-area').innerHTML='';}
 
 loadData();

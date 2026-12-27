@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../../auth-config.js"></script><script src="../../menu-settings.js"></script><script src="../../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../../index.html',screen:'bento_admin'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="../supabase-lib.js"></script><script src="../../auth-config.js"></script><script src="../../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../../index.html',screen:'bento_admin'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>ひとつぎお弁当メニュー ＆ 在庫管理システム</title>
@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <!-- Supabase JS SDK -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../supabase-lib.js"></script>
   <!-- HITOTSUGI_UNIFIED_HEADER_START -->
   <script src="../hitotsugi-unified-header.js"></script>
   <script>
@@ -427,41 +427,6 @@
           </div>
         </form>
       </div>
-    </div>
-  </div>
-
-  <!-- Supabase DB 接続設定モーダル -->
-  <div class="modal-overlay" id="supabaseConfigModal">
-    <div class="modal-card" style="max-width: 540px;">
-      <div class="modal-header">
-        <h3>⚡ Porte Supabase DB 接続設定</h3>
-        <button class="close-btn" id="closeSupabaseConfigModalBtn" onclick="closeSupabaseConfigModal()">&times;</button>
-      </div>
-      <form id="supabaseConfigForm">
-        <div class="modal-body">
-          <p style="font-size:0.9rem; color:#495057; margin-bottom:16px; line-height:1.5;">
-            PorteのSupabaseデータベースからリアルタイムに本日の出欠・利用者データを取得するための設定です。
-          </p>
-
-          <div class="form-group" style="margin-bottom:14px;">
-            <label style="font-weight:700;">🌐 Supabase Project URL</label>
-            <input type="url" id="supabaseUrlInput" class="form-control" placeholder="https://your-project.supabase.co" required style="font-size:0.95rem;">
-          </div>
-          
-          <div class="form-group" style="margin-bottom:14px;">
-            <label style="font-weight:700;">🔑 Supabase Anon / Public Key</label>
-            <textarea id="supabaseKeyInput" class="form-control" rows="3" placeholder="eyJhbGciOiJIUzI1Ni..." required style="font-size:0.85rem; font-family:monospace;"></textarea>
-          </div>
-          
-          <div style="background:#e7f5ff; border:1px solid #74c0fc; padding:10px 14px; border-radius:12px; font-size:0.85rem; color:#1864ab;">
-            💡 設定内容はブラウザに安全に保存されます。<code>config.js</code> に直接記述することも可能です。
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-secondary" id="cancelSupabaseConfigBtn" onclick="closeSupabaseConfigModal()">キャンセル</button>
-          <button type="submit" class="btn btn-primary">設定を保存 💾</button>
-        </div>
-      </form>
     </div>
   </div>
 

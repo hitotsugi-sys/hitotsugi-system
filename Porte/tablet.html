@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'tablet_record'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'tablet_record'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -9,7 +9,7 @@
   <title>ひとつぎ日報入力</title>
   <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
   <link rel="apple-touch-icon" href="favicon-kuma.jpg">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase-lib.js"></script>
   <script src="supabase-config.js?v=20261026b"></script>
   <script src="supabase-adapter.js?v=20261026b"></script>
   <style>
@@ -1662,7 +1662,7 @@
       return cleanNew + ' <!--AUTH:' + JSON.stringify(metaObj) + '-->';
     }
 
-    // バッジHTMLの描画（[ 友田 ] または [ 友田 ] → [ 太中 ]）
+    // バッジHTMLの描画（氏名の先頭2文字をバッジ表示）
     function renderAuthorBadgeHTML(authorMeta) {
       if (!authorMeta || !authorMeta.created) return '';
       var h = '<div class="author-badge-wrap">';
@@ -2378,7 +2378,9 @@
           transportationAllowance: att.transportationAllowance
         } : {};
         updateWorkTimeBadge();
-        FORM_CONTEXT = { userId: String(userId), date: date, snapshot: collectFormSnapshot() };
+        FORM_CONTEXT = { userId: String(userId), date: date, snapshot: collectFormSnapshot(),
+          baselineAtt: att ? JSON.parse(JSON.stringify(att)) : null,
+          baselineRep: rep ? JSON.parse(JSON.stringify(rep)) : null };
       } catch (e) {
         if (seq !== _selectSeq) return;
         FORM_CONTEXT = null;
@@ -2596,6 +2598,29 @@
           notes: finalContent || null
         };
 
+        /* 競合検知: 保存前に出欠・日報の両方を再取得し、取得時点から
+           他端末で変わっていたら、どちらも保存せずに止める。
+           保存時にも取得時点の記録を渡し、アダプタ側でも照合する。 */
+        var freshAttList = await gas('getAttendanceByDate', date);
+        var freshRepList = await gas('getDailyByDate', date);
+        var freshAtt = (freshAttList || []).find(function (a) { return String(a.userId) === String(userId); }) || null;
+        var freshRep = (freshRepList || []).find(function (d) { return String(d.userId) === String(userId); }) || null;
+        var canon = function (o) {
+          if (!o) return '';
+          var c = {};
+          Object.keys(o).sort().forEach(function (k) {
+            if (k === '_dupConflict' || k === 'in' || k === 'out') return;
+            var v = o[k];
+            c[k] = (v === undefined || v === null || v === '') ? '' : String(v);
+          });
+          return JSON.stringify(c);
+        };
+        if (canon(freshAtt) !== canon(FORM_CONTEXT.baselineAtt) ||
+            canon(freshRep) !== canon(FORM_CONTEXT.baselineRep)) {
+          throw new Error('他の端末で先に変更されています。利用者を選び直して最新の内容を確認してから保存してください');
+        }
+        attData.__expectedBaseline = FORM_CONTEXT.baselineAtt;
+        repData.__expectedBaseline = FORM_CONTEXT.baselineRep;
         // 並行保存せず順に保存し、途中失敗を明示する
         await gas('upsertAttendance', attData);
         attSaved = true;
@@ -2618,6 +2643,12 @@
         window.scrollTo(0, 0);
       } catch (e) {
         if (attSaved) {
+          /* 再保存時に自分の出欠保存分を競合と誤判定しないよう基準を取り直す */
+          try {
+            var reAtt = await gas('getAttendanceByDate', date);
+            var mine = (reAtt || []).find(function (a) { return String(a.userId) === String(userId); });
+            if (mine && FORM_CONTEXT) FORM_CONTEXT.baselineAtt = JSON.parse(JSON.stringify(mine));
+          } catch (e2) { }
           alert('出欠は保存できましたが、日報の保存に失敗しました。\nもう一度「保存」を押してください（出欠は同じ内容で上書きされます）。\n' + (e.message || String(e)));
         } else {
           alert('保存エラー: ' + (e.message || String(e)));

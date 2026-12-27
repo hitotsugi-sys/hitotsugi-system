@@ -126,7 +126,8 @@ function sbUpsertSetting(key, value) {
 var SB_ROLE_RANK = { register: 1, staff: 2, admin: 3 };
 function sbCurrentRole() {
   var auth = window.HitotsugiAuth;
-  if (auth && auth.profile && auth.profile.role) return Promise.resolve(auth.profile.role);
+  /* 危険操作の判定に古いプロフィールキャッシュを使わない。
+     ログインし直し・無効化を反映するため毎回取得し直し、取れなければnull。 */
   if (auth && auth.getCurrentProfile) {
     return auth.getCurrentProfile().then(function(p) { return p && p.role; }).catch(function() { return null; });
   }
@@ -146,14 +147,24 @@ function sbRequireRole(minRole, actionLabel) {
 var SB_STORE_TABLES = { products:1, categories:1, suppliers:1, product_suppliers:1,
   restock:1, purchase_orders:1, order_items:1, daily_summary:1, petty_cash:1, savings:1, display_state:1 };
 var _sbStoreIdPromise = null;
+var _sbStoreIdCacheKey = null;
 function sbResolveStoreId() {
-  if (_sbStoreIdPromise) return _sbStoreIdPromise;
-  _sbStoreIdPromise = (function() {
+  var auth = window.HitotsugiAuth;
+  var prof = auth && auth.profile;
+  /* キャッシュはログイン中の本人に紐付ける。本人が変われば取り直し、
+     未ログイン・取得失敗の null はキャッシュしない（次回再試行できる）。 */
+  var cacheKey = prof ? String(prof.id || prof.loginName || '') : '';
+  if (_sbStoreIdPromise && cacheKey && _sbStoreIdCacheKey === cacheKey) return _sbStoreIdPromise;
+  if (prof && Array.isArray(prof.storeIds)) {
+    var only = prof.storeIds.length === 1 ? prof.storeIds[0] : null;
+    if (cacheKey) { _sbStoreIdCacheKey = cacheKey; _sbStoreIdPromise = Promise.resolve(only); }
+    return Promise.resolve(only);
+  }
+  var promise = (function() {
     try {
-      var auth = window.HitotsugiAuth;
       var client = auth && auth.getClient && auth.getClient();
-      if (!client) return Promise.resolve(null);
-      return client.from('staff_stores').select('store_id').then(function(res) {
+      if (!client || !prof || !prof.id) return Promise.resolve(null);
+      return client.from('staff_stores').select('store_id').eq('staff_id', prof.id).then(function(res) {
         if (res.error || !Array.isArray(res.data)) return null;
         var ids = {};
         res.data.forEach(function(r) { if (r.store_id) ids[r.store_id] = true; });
@@ -162,7 +173,15 @@ function sbResolveStoreId() {
       }).catch(function() { return null; });
     } catch (e) { return Promise.resolve(null); }
   })();
-  return _sbStoreIdPromise;
+  if (cacheKey) {
+    _sbStoreIdCacheKey = cacheKey;
+    _sbStoreIdPromise = promise.then(function (v) {
+      if (!v && _sbStoreIdCacheKey === cacheKey) { _sbStoreIdPromise = null; _sbStoreIdCacheKey = null; }
+      return v;
+    });
+    return _sbStoreIdPromise;
+  }
+  return promise;
 }
 function sbWithStoreId(table, body) {
   if (!SB_STORE_TABLES[table] || !body || typeof body !== 'object') return Promise.resolve(body);

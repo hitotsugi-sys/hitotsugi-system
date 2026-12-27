@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'work_schedule'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'work_schedule'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>メンバーさん 作業スケジュール作成システム</title>
@@ -1014,14 +1014,25 @@
       }
     }
 
+    function _scheduleSaveSeqTotal() {
+      return Object.keys(_scheduleSaveSeq).reduce(function (a, k) { return a + (_scheduleSaveSeq[k] || 0); }, 0);
+    }
     async function loadSchedulesFromSupabase() {
       var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
       if (!sb) throw new Error('接続を確認してください');
       if (!WS_STORE_ID) WS_STORE_ID = await resolveWsStore(sb);
-      var rows = await HitotsugiAuth.fetchAllPages(function () {
-        return sb.from('作業スケジュール').select('date, slots, updated_at')
-          .eq('store_id', WS_STORE_ID).order('date', { ascending: true });
-      });
+      /* 保存中の再読込で先行編集を消さない: 保存完了を待ってから取得し、
+         取得中に新たな編集（保存）が入ったら取り直す。 */
+      var rows;
+      while (true) {
+        await _scheduleSaveChain;
+        var seqBefore = _scheduleSaveSeqTotal();
+        rows = await HitotsugiAuth.fetchAllPages(function () {
+          return sb.from('作業スケジュール').select('date, slots, updated_at')
+            .eq('store_id', WS_STORE_ID).order('date', { ascending: true });
+        });
+        if (_scheduleSaveSeqTotal() === seqBefore) break;
+      }
       // サーバー側を正とする。端末内にだけある日は自動再送せず破棄する
       // （他端末でクリアした日が復活しないようにするため）。
       var fresh = {};
@@ -1042,9 +1053,16 @@
       var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
       if (!sb) throw new Error('接続を確認してください');
       if (!WS_STORE_ID) WS_STORE_ID = await resolveWsStore(sb);
-      var r = await sb.from('work_schedule_master')
-        .select('tasks, proficiency, cfg, updated_at')
-        .eq('store_id', WS_STORE_ID).limit(1).maybeSingle();
+      /* マスタも保存完了を待ってから取得し、取得中の保存があれば取り直す */
+      var r;
+      while (true) {
+        await _masterSaveChain;
+        var mSeqBefore = _masterSaveSeq;
+        r = await sb.from('work_schedule_master')
+          .select('tasks, proficiency, cfg, updated_at')
+          .eq('store_id', WS_STORE_ID).limit(1).maybeSingle();
+        if (_masterSaveSeq === mSeqBefore) break;
+      }
       if (r.error) throw r.error;
       if (r.data) {
         if (Array.isArray(r.data.tasks)) TASKS = r.data.tasks;

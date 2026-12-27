@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'training'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'training'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta charset="UTF-8">
   <meta name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -14,9 +14,10 @@
   <link
     href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&family=Noto+Sans+JP:wght@400;500;700;900&display=swap"
     rel="stylesheet">
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script src="supabase-lib.js"></script>
   <script src="supabase-config.js?v=20261117"></script>
   <script src="supabase-adapter.js?v=20261117"></script>
+  <script src="ai-privacy.js"></script>
 
   <style>
     * {
@@ -1849,7 +1850,7 @@
             q: '【第4問】職員自身が発熱（37.5度以上）や嘔吐・下痢の症状を感じた場合の対応として最も適切なものはどれですか？',
             choices: [
               '人手不足で迷惑をかけるので、薬を飲んで誰にも言わずに出勤する。',
-              '速やかに管理者（友田）に連絡して状況を報告し、指示を仰いで無理な出勤を控える。',
+              '速やかに管理者に連絡して状況を報告し、指示を仰いで無理な出勤を控える。',
               '出勤して業務を始めてから、体調が悪化したら途中で早退する。'
             ],
             ans: 1,
@@ -2032,6 +2033,7 @@
       return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : esc(v || '-');
     }
     function safeScore(v) {
+      if (v === null || v === undefined || v === '') return '-';
       var n = Number(v);
       return isFinite(n) ? String(Math.round(n)) : '-';
     }
@@ -2106,7 +2108,10 @@
       // 名前で提出される事故は、Auth本人と名前が違う時点で止まる）。
       var authName = String(prof.displayName || prof.staffName || '').trim();
       var staffName = String(staffObj.name || '').trim();
-      return !!authName && !!staffName && authName === staffName;
+      if (!authName || !staffName || authName !== staffName) return false;
+      // 同姓同名がいる場合は氏名だけでは本人と断定しない（ID対応付けが必要）
+      var sameName = (typeof STAFF !== 'undefined' ? STAFF : []).filter(function (x) { return String(x.name || '').trim() === staffName; });
+      return sameName.length <= 1;
     }
     async function getAuthProfileSafe() {
       try {
@@ -2270,7 +2275,7 @@
         staffId: staffObj.id,
         staffName: staffObj.name,
         attended: '出席',
-        report: '【eラーニング合格 ' + score + '点】' + reflection,
+        report: (score === null || score === undefined || score === '' ? '【受講記録】' : '【eラーニング合格 ' + score + '点】') + reflection,
         submittedAt: todayStr()
       };
       if (matchRep && matchRep.id) {
@@ -2476,7 +2481,19 @@
     // 成功: { text, provider: 'Gemini (モデル名)', model, purpose }
     // 失敗: { error: '未接続'|'キー未設定'|'通信エラー'|..., message, status, code }
     //       （例外は投げず、呼び出し元が理由を表示できる形で返す）
-    async function callPorteAI(promptText, options) {
+    // AI送信前のマスキング対象（職員名簿＋事例検討で読み込んだ利用者名簿）
+    function aiMaskOptions() {
+      return {
+        users: (typeof _cmUsersCache !== 'undefined' && _cmUsersCache) ? _cmUsersCache : [],
+        staff: (typeof STAFF !== 'undefined' && Array.isArray(STAFF)) ? STAFF : []
+      };
+    }
+    var AI_PURPOSE_LABELS = {
+      training_course: '研修教材の作成', theme_suggest: '研修テーマの提案',
+      committee_minutes: '委員会議事録の作成', case_review: '事例検討会の作成'
+    };
+    // fields（用途ごとの入力欄）だけを送る。指示文はサーバー側テンプレートで組み立てる。
+    async function callPorteAI(fields, options) {
       options = options || {};
       var purpose = options.purpose || 'training_course';
       function fail(error, message, status, code) {
@@ -2497,7 +2514,15 @@
       if (!token) {
         return fail('ログイン切れ', 'ログインの有効期限が切れています。再度ログインしてください');
       }
-      var payload = { purpose: purpose, prompt: String(promptText || '') };
+      var maskedFields = (typeof HitotsugiAiPrivacy !== 'undefined')
+        ? HitotsugiAiPrivacy.maskFields(fields || {}, aiMaskOptions()) : (fields || {});
+      if (!options._confirmed) {
+        if (typeof HitotsugiAiPrivacy === 'undefined' ||
+            !HitotsugiAiPrivacy.confirmSend(AI_PURPOSE_LABELS[purpose] || 'AI生成', maskedFields)) {
+          return fail('送信取消', '送信前確認でキャンセルしました。AIへは送信していません');
+        }
+      }
+      var payload = { purpose: purpose, fields: maskedFields };
       if (options.model) payload.model = options.model;
       if (typeof options.temperature === 'number') payload.temperature = options.temperature;
       if (options.maxOutputTokens) payload.maxOutputTokens = options.maxOutputTokens;
@@ -2666,20 +2691,22 @@
     // JSON生成＋検証。内容不足のときだけ、不足点を添えて1回だけ再生成を依頼する。
     // 接続エラー（未接続・キー未設定・通信エラー等）は再試行しない。
     // 戻り値: { ok, parsed, res, problems, retried }
-    async function callPorteAIJson(promptText, options, validateFn) {
+    async function callPorteAIJson(fields, options, validateFn) {
       options = options || {};
-      // 再生成時は出力上限を増やす（思考トークン込みで本文が切れるのを防ぐ）。
-      // 上限はサーバー側の用途別上限に合わせる。
       var tokenCaps = { theme_suggest: 8192, training_course: 16384, committee_minutes: 8192, case_review: 8192 };
       var retryOptions = Object.assign({}, options, {
+        _confirmed: true,
         maxOutputTokens: Math.min((options.maxOutputTokens || 4096) * 2, tokenCaps[options.purpose] || 8192)
       });
-      var res = await callPorteAI(promptText, options);
+      var res = await callPorteAI(fields, options);
+      if (res && res.error === '送信取消') {
+        return { ok: false, cancelled: true, parsed: null, res: res, problems: [], retried: false };
+      }
       if (res && res.error && res.code === 'ai_max_tokens') {
-        // 出力上限で途切れた場合は、不足点の再生成ではなく上限を増やして1回だけ再試行する
-        res = await callPorteAI(promptText +
-          '\n\n【注意】前回は出力が長さ上限で途中で切れました。各項目を短めにし、指定のJSON形式のみで最後まで出力してください。',
-          retryOptions);
+        var retryFields = Object.assign({}, fields, {
+          retryNote: '前回は出力が長さ上限で途中で切れました。各項目を短めにし、指定のJSON形式のみで最後まで出力してください。'
+        });
+        res = await callPorteAI(retryFields, retryOptions);
         if (!res || res.error) return { ok: false, parsed: null, res: res, problems: [], retried: true };
         var parsedMax = extractJsonFromText(res.text);
         var problemsMax = validateFn(parsedMax);
@@ -2694,13 +2721,10 @@
       var problems = validateFn(parsed);
       if (!problems.length) return { ok: true, parsed: parsed, res: res, problems: [], retried: false };
 
-      var retryPrompt = promptText +
-        '\n\n【再生成のお願い】前回の出力は次の点で不足していました：\n' +
-        problems.map(function (p) { return '・' + p; }).join('\n') +
-        '\n不足点をすべて直し、指定のJSON形式のみで最初から出力し直してください。' +
-        '出力は { で始めて } で終えるJSONオブジェクトだけにし、説明文・前置き・コードフェンス（```）は付けないでください。' +
-        '各項目は短めにし、途中で切れないようにしてください。';
-      var res2 = await callPorteAI(retryPrompt, retryOptions);
+      var retryFields2 = Object.assign({}, fields, {
+        retryNote: problems.map(function (p) { return '・' + p; }).join('\n')
+      });
+      var res2 = await callPorteAI(retryFields2, retryOptions);
       if (!res2 || res2.error) return { ok: false, parsed: null, res: res2, problems: problems, retried: true };
       var parsed2 = extractJsonFromText(res2.text);
       var problems2 = validateFn(parsed2);
@@ -3312,11 +3336,22 @@
       }
     }
 
-    // ─── スタッフ別レコード照合ヘルパー（ID・氏名の両方で確実に照合） ───
+    // ─── スタッフ別レコード照合ヘルパー ───
+    // staffId がある記録はIDだけで照合する（同姓同名の別人の記録を拾わない）。
+    // staffId が無い旧記録は、氏名が名簿で一意な場合だけ氏名で照合する。
+    function recordMatchesStaff(r, staffObj) {
+      if (!r || !staffObj) return false;
+      if (r.staffId !== undefined && r.staffId !== null && String(r.staffId) !== '') {
+        return String(r.staffId) === String(staffObj.id);
+      }
+      if (!r.staffName || r.staffName !== staffObj.name) return false;
+      var sameName = (typeof STAFF !== 'undefined' ? STAFF : []).filter(function (x) { return x.name === staffObj.name; });
+      return sameName.length <= 1;
+    }
     function findStaffRecord(staffObj, courseId) {
       if (!staffObj) return null;
       var hits = _trainingRecords.filter(function (r) {
-        return r.trainingId === courseId && (String(r.staffId) === String(staffObj.id) || r.staffName === staffObj.name);
+        return r.trainingId === courseId && recordMatchesStaff(r, staffObj);
       });
       if (!hits.length) return null;
       hits.sort(function (a, b) { return recordSortTime(b).localeCompare(recordSortTime(a)); });
@@ -3343,9 +3378,9 @@
         if (sessStr) {
           var sess = JSON.parse(sessStr);
           if (sess && (sess.id || sess.name)) {
-            restoredStaff = STAFF.find(function (s) {
-              return String(s.id) === String(sess.id) || s.name === sess.name;
-            }) || sess;
+            restoredStaff = STAFF.find(function (s) { return String(s.id) === String(sess.id); }) ||
+              (STAFF.filter(function (s) { return s.name === sess.name; }).length === 1
+                ? STAFF.find(function (s) { return s.name === sess.name; }) : null) || sess;
           }
         }
       } catch (e) { }
@@ -4251,7 +4286,7 @@
 
       var prevRecords = _trainingRecords.slice();
       var existIdx = _trainingRecords.findIndex(function (r) {
-        return r.trainingId === _curTraining.id && (String(r.staffId) === String(_curStaff.id) || r.staffName === _curStaff.name);
+        return r.trainingId === _curTraining.id && recordMatchesStaff(r, _curStaff);
       });
       if (existIdx >= 0) _trainingRecords[existIdx] = record;
       else _trainingRecords.unshift(record);
@@ -4938,6 +4973,7 @@
     }
 
     // 管理者による手動受講記録の登録（集合研修や紙受講の反映用）
+    // 既存記録の所感修正では、完了日・点数を置き換えない。
     async function markStaffCompleteByAdmin(courseId, staffId) {
       if (!_isAdminAuthenticated) { alert('手動登録は管理者だけができます。'); return; }
       var tc = TRAINING_COURSES.find(function (c) { return c.id === courseId; });
@@ -4949,6 +4985,39 @@
       var refInput = prompt(s.name + ' さんの受講所感・記録（実地指導記録簿に記載されます）：', defRef);
       if (refInput === null) return;
 
+      var completedDate, score, total, correctCount;
+      if (existing) {
+        // 所感の修正だけ。完了日・点数は元の記録のままにする
+        completedDate = existing.completedDate || todayStr();
+        score = (existing.score === undefined ? null : existing.score);
+        total = existing.total || 0;
+        correctCount = existing.correctCount || 0;
+      } else {
+        var dateInput = prompt(s.name + ' さんの受講完了日を入力してください（YYYY-MM-DD）：', todayStr());
+        if (dateInput === null) return;
+        completedDate = String(dateInput).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(completedDate) || isNaN(new Date(completedDate + 'T00:00:00').getTime())) {
+          alert('受講完了日は YYYY-MM-DD の形式で入力してください。保存していません。');
+          return;
+        }
+        if (completedDate > todayStr() && !confirm('受講完了日が未来の日付です。このまま保存しますか？')) return;
+        var scoreInput = prompt(s.name + ' さんの点数を入力してください（0〜100。点数が無い集合研修等は空欄）：', '');
+        if (scoreInput === null) return;
+        scoreInput = String(scoreInput).trim();
+        if (scoreInput === '') {
+          score = null; total = 0; correctCount = 0;
+        } else {
+          score = Number(scoreInput);
+          if (!isFinite(score) || score < 0 || score > 100) {
+            alert('点数は0〜100の数値で入力してください。保存していません。');
+            return;
+          }
+          score = Math.round(score);
+          total = (tc.quizzes && tc.quizzes.length) || 0;
+          correctCount = total ? Math.round(score / 100 * total) : 0;
+        }
+      }
+
       var record = {
         id: existing && existing.id ? existing.id : ('tr_rec_' + String(tc.id) + '__' + String(s.id)),
         trainingId: tc.id,
@@ -4956,14 +5025,15 @@
         staffId: s.id,
         staffName: s.name,
         staffRole: s.role,
-        completedDate: todayStr(),
-        completedAt: todayStr(),
-        score: 100,
-        total: (tc.quizzes && tc.quizzes.length) || 0,
-        correctCount: (tc.quizzes && tc.quizzes.length) || 0,
+        completedDate: completedDate,
+        completedAt: existing && existing.completedAt ? existing.completedAt : completedDate,
+        score: score,
+        total: total,
+        correctCount: correctCount,
         reflection: refInput.trim() || defRef,
-        submittedAt: new Date().toISOString(),
+        submittedAt: existing && existing.submittedAt ? existing.submittedAt : new Date().toISOString(),
         manualByAdmin: true,
+        manualEditedAt: new Date().toISOString(),
         history: existing ? (Array.isArray(existing.history) ? existing.history.slice() : []).concat([{
           completedDate: existing.completedDate || '', score: existing.score,
           reflection: existing.reflection || '', submittedAt: existing.submittedAt || ''
@@ -4972,7 +5042,7 @@
 
       var prevManualRecords = _trainingRecords.slice();
       var idx = _trainingRecords.findIndex(function (r) {
-        return r.trainingId === tc.id && (String(r.staffId) === String(s.id) || r.staffName === s.name);
+        return r.trainingId === tc.id && recordMatchesStaff(r, s);
       });
       if (idx >= 0) _trainingRecords[idx] = record;
       else _trainingRecords.unshift(record);
@@ -4988,7 +5058,7 @@
       var manualSyncErr = null;
       try {
         await syncTrainingRowToPorte(courseToPortePayload(tc));
-        await syncReportToPorte(tc, s, 100, record.reflection);
+        await syncReportToPorte(tc, s, score, record.reflection);
       } catch (e) { manualSyncErr = e; }
       if (manualSyncErr) alert('受講記録は保存しましたが、Porte本体への同期に失敗しました: ' + ((manualSyncErr && manualSyncErr.message) || manualSyncErr));
       renderMonthAssignModalBody();
@@ -5011,7 +5081,7 @@
       var curNotesVal = el('cr-ai-prompt-notes') ? el('cr-ai-prompt-notes').value : '';
       var curIsCurrentVal = el('cr-is-current') ? el('cr-is-current').checked : false;
       var curYtQueryVal = el('yt-search-query') ? el('yt-search-query').value : '';
-      var curCmMemoVal = el('cm-meeting-memo') ? el('cm-meeting-memo').value : '';
+      var curCmMemoVal = el('wiz-cm-meeting-memo') ? el('wiz-cm-meeting-memo').value : '';
 
       var mLabel = _activeAssignMonth;
       var mCourses = _wizDedicatedCommittee ? [] : getFyCourses(_calFY).filter(function (c) { return c.month === mLabel; });
@@ -5416,7 +5486,7 @@
           h += '<div style="background:#f1f8e9;border:1.5px solid #a5d6a7;border-radius:16px;padding:16px;">';
           h += '  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">';
           h += '    <div style="font-size:14.5px;font-weight:700;color:#1b5e20;">🏛️ 「' + mLabel + '」の法定委員会・議事録を作成</div>';
-          h += '    <button type="button" id="btn-ai-committee" onclick="generateCommitteeWithAI()" class="ai-gen-btn" style="padding:7px 14px;font-size:12px;">✨ 議題と決定事項を自動作成</button>';
+          h += '    <button type="button" id="wiz-btn-ai-committee" onclick="generateCommitteeWithAI(\'wiz-\')" class="ai-gen-btn" style="padding:7px 14px;font-size:12px;">✨ 議題と決定事項を自動作成</button>';
           h += '  </div>';
 
           // 1クリック即時追加バー
@@ -5430,18 +5500,18 @@
           h += '  </div>';
 
           h += '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">';
-          h += '    <div class="form-field"><label>委員会種別</label><select id="cm-category" onchange="onCommitteeTypeChange()">';
+          h += '    <div class="form-field"><label>委員会種別</label><select id="wiz-cm-category" onchange="onCommitteeTypeChange(\'wiz-\')">';
           ['身体拘束廃止・防止委員会', '虐待防止委員会', '感染症対策委員会', 'BCP（業務継続計画）委員会', '安全衛生・HACCP委員会'].forEach(function (cOpt) {
             h += '<option value="' + cOpt + '">' + cOpt + '</option>';
           });
           h += '    </select></div>';
-          h += '    <div class="form-field"><label>開催日</label><input type="date" id="cm-date" value="' + defaultCmDate + '"></div>';
+          h += '    <div class="form-field"><label>開催日</label><input type="date" id="wiz-cm-date" value="' + defaultCmDate + '"></div>';
           h += '  </div>';
-          h += '  <div class="form-field" style="margin-bottom:10px;"><label>会議名</label><input type="text" id="cm-title" value="令和' + (_calFY - 2018) + '年度 ' + mLabel + '定例 身体拘束廃止・防止委員会"></div>';
-          h += '  <div class="form-field" style="margin-bottom:10px;"><label>出席者</label><input type="text" id="cm-attendees" value="' + esc(staffNames) + '"></div>';
-          h += '  <div class="form-field" style="margin-bottom:10px;"><label>📝 協議メモ（任意：実際に話した内容を箇条書きで。入力すると「✨ 議題と決定事項を自動作成」で議題・決定事項に整形します。空欄の自動作成は「下書き」です）</label><textarea id="cm-meeting-memo" rows="3" placeholder="例：スピーチロックのヒヤリハット1件を共有。声かけの言い換え例を全員で確認した。次回までに代替支援の事例を集めることに決まった。">' + esc(curCmMemoVal) + '</textarea></div>';
-          h += '  <div class="form-field" style="margin-bottom:10px;"><label>協議事項・議題</label><textarea id="cm-agenda" rows="3">1. 事業所における身体拘束ゼロの継続確認と指針の点検\n2. 現場におけるスピーチロック（言葉の拘束）のヒヤリハット事例共有\n3. 法定研修の受講進捗および代替支援の実践確認</textarea></div>';
-          h += '  <div class="form-field" style="margin-bottom:14px;"><label>決定事項・改善策</label><textarea id="cm-decisions" rows="3">・「ちょっと待って」ではなく具体的な見通し（◯分後など）を伝える声かけを全職員で徹底する。\n・作業環境や動線を調整し、利用者が落ち着いて過ごせる環境づくりを継続する。</textarea></div>';
+          h += '  <div class="form-field" style="margin-bottom:10px;"><label>会議名</label><input type="text" id="wiz-cm-title" value="令和' + (_calFY - 2018) + '年度 ' + mLabel + '定例 身体拘束廃止・防止委員会"></div>';
+          h += '  <div class="form-field" style="margin-bottom:10px;"><label>出席者</label><input type="text" id="wiz-cm-attendees" value="' + esc(staffNames) + '"></div>';
+          h += '  <div class="form-field" style="margin-bottom:10px;"><label>📝 協議メモ（任意：実際に話した内容を箇条書きで。入力すると「✨ 議題と決定事項を自動作成」で議題・決定事項に整形します。空欄の自動作成は「下書き」です）</label><textarea id="wiz-cm-meeting-memo" rows="3" placeholder="例：スピーチロックのヒヤリハット1件を共有。声かけの言い換え例を全員で確認した。次回までに代替支援の事例を集めることに決まった。">' + esc(curCmMemoVal) + '</textarea></div>';
+          h += '  <div class="form-field" style="margin-bottom:10px;"><label>協議事項・議題</label><textarea id="wiz-cm-agenda" rows="3">1. 事業所における身体拘束ゼロの継続確認と指針の点検\n2. 現場におけるスピーチロック（言葉の拘束）のヒヤリハット事例共有\n3. 法定研修の受講進捗および代替支援の実践確認</textarea></div>';
+          h += '  <div class="form-field" style="margin-bottom:14px;"><label>決定事項・改善策</label><textarea id="wiz-cm-decisions" rows="3">・「ちょっと待って」ではなく具体的な見通し（◯分後など）を伝える声かけを全職員で徹底する。\n・作業環境や動線を調整し、利用者が落ち着いて過ごせる環境づくりを継続する。</textarea></div>';
           h += '  <div style="text-align:right;">';
           h += '    <button type="button" class="training-start-btn" style="background:#2e7d32;width:auto;padding:12px 26px;display:inline-flex;" onclick="saveCommitteeMinutesFromWizard()">';
           h += '      <span>💾 「' + mLabel + '」の委員会としてカレンダーに登録・保存する</span>';
@@ -5532,27 +5602,14 @@
           if (t && t.title && existingTitleList.indexOf(t.title) < 0) existingTitleList.push(t.title);
         });
       } catch (e) { /* 取得できなければ候補一覧だけで判定する */ }
-      var existingTitles = existingTitleList.join(' / ');
-
-      var prompt = 'あなたは就労継続支援B型事業所「' + getFacilityFullName() + '」（作業は軽作業・袋詰め・珈琲焙煎、ほかに送迎・記録・来客対応等）の研修企画アドバイザーです。\n' +
-        '研修区分「' + cat + '」について、既存のテーマ（' + existingTitles + '）とは**全く異なる新しい切り口・視点**の研修テーマ案をちょうど5件、JSON形式のみで出力してください。\n' +
-        '各テーマは、下記の必須項目のどれを深掘りするかが分かる切り口にし、テーマに合う現場の場面に結び付けてください。5件の場面は分散させ、珈琲作業を題材にする案は最大1件までとすること（衛生管理・HACCPなど珈琲作業と直接関係する区分は除く）。既存テーマとタイトル・内容が重なる案は出さないでください。\n' +
-        aiPromptBlocksForCategory(cat) +
-        '{\n' +
-        '  "themes": [\n' +
-        '    {\n' +
-        '      "angle": "【新切り口：○○編】",\n' +
-        '      "category": "' + cat + '",\n' +
-        '      "title": "' + cat + '研修「...」",\n' +
-        '      "desc": "研修のねらいと具体的内容（60〜90文字）",\n' +
-        '      "ytQuery": "YouTube検索キーワード（3〜4語）"\n' +
-        '    }\n' +
-        '  ]\n' +
-        '}';
-
-      var aiJsonResult = await callPorteAIJson(prompt,
+      var aiJsonResult = await callPorteAIJson(
+        { category: cat, existingTitles: existingTitleList.slice(0, 30) },
         { purpose: 'theme_suggest', temperature: 0.6, maxOutputTokens: 4096, json: true },
         function (parsed) { return validateThemesJson(parsed, existingTitleList); });
+      if (aiJsonResult.cancelled) {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ 「' + cat + '」のさらに違う切り口を5つ提案させる'; }
+        return;
+      }
       var parsed = aiJsonResult.parsed;
       if (aiJsonResult.ok && parsed) {
         var parsedThemes = Array.isArray(parsed) ? parsed : (parsed.themes || parsed.items || []);
@@ -5876,23 +5933,23 @@
       _activeAssignMonth = getCommitteeMonthLabel(cm);
       _wizMode = 'iinkai';
       renderMonthAssignModalBody();
-      if (el('cm-category')) el('cm-category').value = cm.category || '身体拘束廃止・防止委員会';
-      if (el('cm-date')) el('cm-date').value = cm.date || todayStr();
-      if (el('cm-title')) el('cm-title').value = cm.title || '';
-      if (el('cm-attendees')) el('cm-attendees').value = cm.attendees || '';
-      if (el('cm-agenda')) el('cm-agenda').value = cm.agenda || '';
-      if (el('cm-decisions')) el('cm-decisions').value = cm.decisions || '';
+      if (el('wiz-cm-category')) el('wiz-cm-category').value = cm.category || '身体拘束廃止・防止委員会';
+      if (el('wiz-cm-date')) el('wiz-cm-date').value = cm.date || todayStr();
+      if (el('wiz-cm-title')) el('wiz-cm-title').value = cm.title || '';
+      if (el('wiz-cm-attendees')) el('wiz-cm-attendees').value = cm.attendees || '';
+      if (el('wiz-cm-agenda')) el('wiz-cm-agenda').value = cm.agenda || '';
+      if (el('wiz-cm-decisions')) el('wiz-cm-decisions').value = cm.decisions || '';
     }
 
     async function saveCommitteeMinutesFromWizard() {
       if (!_isAdminAuthenticated) { alert('議事録の登録は管理者だけができます。'); return; }
       var mLabel = _activeAssignMonth;
-      var cat = el('cm-category') ? el('cm-category').value : '身体拘束廃止・防止委員会';
-      var date = el('cm-date') ? el('cm-date').value : todayStr();
-      var title = el('cm-title') ? el('cm-title').value.trim() : (cat + ' 議事録');
-      var attendees = el('cm-attendees') ? el('cm-attendees').value.trim() : '';
-      var agenda = el('cm-agenda') ? el('cm-agenda').value.trim() : '';
-      var decisions = el('cm-decisions') ? el('cm-decisions').value.trim() : '';
+      var cat = el('wiz-cm-category') ? el('wiz-cm-category').value : '身体拘束廃止・防止委員会';
+      var date = el('wiz-cm-date') ? el('wiz-cm-date').value : todayStr();
+      var title = el('wiz-cm-title') ? el('wiz-cm-title').value.trim() : (cat + ' 議事録');
+      var attendees = el('wiz-cm-attendees') ? el('wiz-cm-attendees').value.trim() : '';
+      var agenda = el('wiz-cm-agenda') ? el('wiz-cm-agenda').value.trim() : '';
+      var decisions = el('wiz-cm-decisions') ? el('wiz-cm-decisions').value.trim() : '';
 
       var cmId = _editingCommitteeId || ('cm_' + Date.now());
       var existCm = _committeeMinutes.find(function (x) { return x.id === cmId; });
@@ -7381,83 +7438,19 @@
       updateAiWaitText();
       aiTimer = setInterval(updateAiWaitText, 1000);
 
-      var slideSpecPrompt = isSlideOnly
-        ? '今回は【動画教材なし】のため、受講スタッフがスライドと要点を読むだけで10分相当の深い理解を得られるよう、通常より説明を厚く・具体的に書いてください。\n' +
-        '「現場ケーススタディ・スライド読本（全5枚・各200〜280文字程度）」、「重要ポイント要約（5項目・各項目80〜120文字で具体的な背景や理由を含める）」、「理解度確認4択クイズ（全4問・各問4つの選択肢・解説は100文字程度）」をJSON形式のみで出力してください。冗長な繰り返しは避け、要点を絞って書いてください。\n\n'
-        : '以下の条件に基づき、動画とあわせて5分間で深く学べる「現場ケーススタディ・スライド読本（3枚）」、「重要ポイント要約（4項目）」、「理解度確認4択クイズ（全4問・各問4つの選択肢）」をJSON形式のみで出力してください。\n\n';
-
-      var slideFormatJson = isSlideOnly
-        ? '  "caseSlides": [\n' +
-        '    {\n' +
-        '      "heading": "1. この研修の目的と法令・現場上の位置づけ",\n' +
-        '      "body": "なぜこのテーマを学ぶのか、運営基準や利用者への影響を含めて丁寧に解説（200〜280文字）"\n' +
-        '    },\n' +
-        '    {\n' +
-        '      "heading": "2. 押さえておくべき基本原則と具体的な判断基準",\n' +
-        '      "body": "用語の意味・やってはいけないこと・迷ったときの判断軸を具体的に解説（200〜280文字）"\n' +
-        '    },\n' +
-        '    {\n' +
-        '      "heading": "3. 現場ケーススタディ①（テーマに合う日常場面）",\n' +
-        '      "body": "【場面】...\\n【なぜ起きやすいか】...\\n❌NG対応：...\\n⭕OK対応：...\\n【支援のポイント】..."\n' +
-        '    },\n' +
-        '    {\n' +
-        '      "heading": "4. 現場ケーススタディ②（声かけ・体調変化・トラブル対応）",\n' +
-        '      "body": "【場面】...\\n【背景にある理由】...\\n❌NG対応：...\\n⭕OK対応：...\\n【振り返りの視点】..."\n' +
-        '    },\n' +
-        '    {\n' +
-        '      "heading": "5. 明日から' + _facilityName + 'で実践する行動チェックリスト",\n' +
-        '      "body": "① ...（具体的な手順・声かけ例）\\n② ...（確認・記録のタイミング）\\n③ ...（管理者・チームへの共有ルール）"\n' +
-        '    }\n' +
-        '  ],\n'
-        : '  "caseSlides": [\n' +
-        '    {\n' +
-        '      "heading": "基本原則とこのテーマが重要な理由",\n' +
-        '      "body": "現場でなぜこの視点が大切なのかをわかりやすく解説（120〜180文字）"\n' +
-        '    },\n' +
-        '    {\n' +
-        '      "heading": "現場ケーススタディ（❌NG対応 ⇔ ⭕OK対応の比較）",\n' +
-        '      "body": "【場面】作業中や日常支援での具体的な場面\\n❌NG対応：やってしまいがちな不適切な言動・対応\\n⭕OK対応：利用者の尊厳と安心を守る具体的な言い換え・環境調整"\n' +
-        '    },\n' +
-        '    {\n' +
-        '      "heading": "明日から' + _facilityName + 'で実践する3つのアクション",\n' +
-        '      "body": "① ...\\n② ...\\n③ ..."\n' +
-        '    }\n' +
-        '  ],\n';
-
-      var prompt = 'あなたは就労継続支援B型事業所「' + getFacilityFullName() + '」（作業は軽作業・袋詰め・珈琲焙煎、ほかに送迎・記録・来客対応等）の法定研修カリキュラム作成の専門家です。\n' +
-        slideSpecPrompt +
-        '【条件】\n' +
-        '・実施月：' + month + '\n' +
-        '・研修区分：' + cat + '\n' +
-        (title ? '・研修テーマ：' + title + '\n' : '・タイトル：実地指導の記録簿にふさわしい具体的な研修タイトルを考案してください\n') +
-        (!isSlideOnly && videoTitle ? '・参考動画タイトル：' + videoTitle + '\n' : '') +
-        (desc ? '・概要：' + desc + '\n' : '') +
-        (customNotes ? '・現場の課題・盛り込むべき重点内容（追加リクエスト。場面選びより優先すること）：' + customNotes + '\n' : '・追加リクエスト：なし（特定の作業場面に偏らせず、テーマに合う場面を選ぶこと）\n') +
-        aiPromptBlocksForCategory(cat) +
-        aiPastThemesText(cat, title) +
-        aiQuizRulesText() +
-        '\n【出力JSONフォーマット（厳守・マークダウン装飾なし）】\n' +
-        '{\n' +
-        '  "title": "' + (title ? title.replace(/"/g, '\\"') : (cat + '研修「...」')) + '",\n' +
-        '  "desc": "研修のねらいと概要（' + (isSlideOnly ? '120〜180' : '80〜120') + '文字）",\n' +
-        slideFormatJson +
-        '  "keypoints": [\n' +
-        '    "見出し1：具体的な要点説明' + (isSlideOnly ? '（背景・実践方法まで詳しく）' : '') + '",\n' +
-        '    "見出し2：具体的な要点説明",\n' +
-        '    "見出し3：具体的な要点説明",\n' +
-        '    "見出し4：具体的な要点説明"' + (isSlideOnly ? ',\n    "見出し5：具体的な要点説明"' : '') + '\n' +
-        '  ],\n' +
-        '  "quizzes": [\n' +
-        '    {\n' +
-        '      "q": "【第1問】問題文...",\n' +
-        '      "choices": ["選択肢1", "選択肢2", "選択肢3", "選択肢4"],\n' +
-        '      "ans": 0,\n' +
-        '      "exp": "正解！' + (isSlideOnly ? 'なぜそれが正しいのか、現場での判断理由まで丁寧に解説...' : '丁寧な解説文...') + '"\n' +
-        '    }\n' +
-        '  ]\n' +
-        '}';
-
-      var aiJsonResult = await callPorteAIJson(prompt,
+      var pastThemes = [];
+      try {
+        (TRAINING_COURSES || []).forEach(function (c) {
+          if (c && c.category === cat && c.title && String(c.title).trim() !== title &&
+              pastThemes.indexOf(String(c.title).trim()) < 0) pastThemes.push(String(c.title).trim());
+        });
+      } catch (e) { }
+      var aiJsonResult = await callPorteAIJson(
+        {
+          month: month, category: cat, title: title, desc: desc,
+          videoTitle: isSlideOnly ? '' : videoTitle, notes: customNotes,
+          pastThemes: pastThemes.slice(0, 8), slideOnly: !!isSlideOnly
+        },
         { purpose: 'training_course', temperature: 0.4, maxOutputTokens: isSlideOnly ? 8192 : 6144, json: true },
         function (p) {
           return validateCourseJson(p, {
@@ -7466,6 +7459,12 @@
             keypointsMax: isSlideOnly ? 6 : 5
           });
         });
+      if (aiJsonResult.cancelled) {
+        if (aiTimer) { clearInterval(aiTimer); aiTimer = null; }
+        if (btn) { btn.disabled = false; btn.innerHTML = '<span>✨ スライド読本＆要点＆4択クイズを作成</span>'; }
+        if (st) st.innerHTML = 'AIへの送信を取り消しました（定型文への置き換えもしていません）。';
+        return false;
+      }
       var aiResult = aiJsonResult.res;
       var parsed = aiJsonResult.parsed;
 
@@ -7778,7 +7777,11 @@
       var isCurrent = el('cr-is-current') ? el('cr-is-current').checked : false;
 
       if (!_aiGeneratedDraft) {
-        await generateCourseWithAI();
+        var genOk = await generateCourseWithAI();
+        if (genOk === false || !_aiGeneratedDraft) {
+          alert('教材が作成されていないため、登録を中止しました。');
+          return;
+        }
         title = el('cr-title') ? el('cr-title').value.trim() : title;
         desc = el('cr-desc') ? el('cr-desc').value.trim() : desc;
       }
@@ -8448,7 +8451,7 @@
       h += '  </div>';
       h += '  <div id="cm-case-panel" style="display:' + (isCase ? 'block' : 'none') + ';background:#fff8f0;border:1.5px solid #ffcc80;border-radius:10px;padding:10px 12px;">';
       h += '    <div style="font-size:12px;font-weight:bold;color:#e65100;margin-bottom:8px;">👤 事例の入力（入力内容から「問題定義・検討・対策・報告書」を自動作成します）</div>';
-      h += '    <div style="font-size:11px;color:#8d6e63;margin-bottom:8px;">⚠️ 入力内容はAIに送られます。対象者の氏名・住所・受給者証番号など、個人が特定できる情報は入れないでください（仮名・イニシャルで）。</div>';
+      h += '    <div style="font-size:11px;color:#8d6e63;margin-bottom:8px;">⚠️ 入力内容は、氏名・イニシャル・番号などを伏せたうえで、送信前確認画面で内容を確認してからAIに送られます。住所・受給者証番号などは入れないでください。</div>';
       h += '    <div style="display:flex;flex-direction:column;gap:8px;">';
       h += '      <div><label style="font-size:11.5px;font-weight:bold;color:#555;">対象利用者（任意）</label><select id="cm-case-user" style="width:100%;padding:6px 8px;border:1px solid #e0c8a8;border-radius:6px;background:#fff;font-size:12.5px;">' + userOpts + '</select></div>';
       h += '      <div><label style="font-size:11.5px;font-weight:bold;color:#555;">事例・起きた出来事・気になる状況 *</label><textarea id="cm-case-topic" rows="3" placeholder="例：最近、午後になると集中が切れて席を離れることが増えている。本人も周囲の音が気になりイライラしている様子がある。" style="width:100%;padding:7px 8px;border:1px solid #e0c8a8;border-radius:6px;font-size:12.5px;"></textarea></div>';
@@ -8486,8 +8489,19 @@
       el('committee-modal-overlay').classList.add('active');
     }
 
-    function onCommitteeTypeChange() {
-      var cat = el('cm-category').value;
+    function onCommitteeTypeChange(prefix) {
+      prefix = prefix || '';
+      var catEl = el(prefix + 'cm-category');
+      if (!catEl) return;
+      var cat = catEl.value;
+      if (prefix) {
+        // ウィザード側は事例検討フォームを持たないため会議名の自動補正だけ行う
+        var wTitle = el(prefix + 'cm-title');
+        if (wTitle && (!wTitle.value.trim() || /^令和\d+年度 .+委員会$/.test(wTitle.value.trim()))) {
+          wTitle.value = '令和' + (getCurrentFiscalYear() - 2018) + '年度 ' + _activeAssignMonth + '定例 ' + cat;
+        }
+        return;
+      }
       var isCase = (cat.indexOf('事例検討会') >= 0);
       var panel = el('cm-case-panel');
       if (panel) panel.style.display = isCase ? 'block' : 'none';
@@ -8496,113 +8510,80 @@
       var stdFields = el('cm-std-fields');
       if (stdFields) stdFields.style.display = isCase ? 'none' : 'flex';
       var titleEl = el('cm-title');
-      // 入力済みの会議名・議題・決定事項を上書きしない。自動作成はボタン操作のときだけ。
       if (titleEl && (!titleEl.value.trim() || /^令和\d+年度 (事例検討会（ケース会議）|.+委員会（定例会議）|\d+月定例 .+委員会)$/.test(titleEl.value.trim()))) {
         titleEl.value = isCase ? ('令和' + (getCurrentFiscalYear() - 2018) + '年度 事例検討会（ケース会議）') : ('令和' + (getCurrentFiscalYear() - 2018) + '年度 ' + cat + '（定例会議）');
       }
     }
 
-    async function generateCommitteeWithAI() {
+    async function generateCommitteeWithAI(prefix) {
+      prefix = prefix || '';
+      var fid = function (id) { return el(prefix + id); };
       var existingText = ['cm-agenda', 'cm-decisions', 'cm-case-problem', 'cm-case-analysis', 'cm-case-measures', 'cm-case-report']
-        .map(function (id) { return el(id) ? el(id).value.trim() : ''; }).join('');
-      // 定型の初期文だけの場合は確認なし。入力済み内容がある場合は上書き確認する
+        .map(function (id) { var e = fid(id); return e ? e.value.trim() : ''; }).join('');
       var isOnlyDefault = existingText.indexOf('事業所における身体拘束ゼロの継続確認') >= 0 && existingText.length < 600;
       if (existingText && !isOnlyDefault && !confirm('入力済みの議題・決定事項などを自動作成の内容で上書きしますか？')) return;
-      var cat = el('cm-category') ? el('cm-category').value : '身体拘束廃止・防止委員会';
-      var btn = el('btn-ai-committee');
+      var cat = fid('cm-category') ? fid('cm-category').value : '身体拘束廃止・防止委員会';
+      var btn = el(prefix + 'btn-ai-committee');
       var btnOriginalText = btn ? btn.textContent : '✨ 自動作成する';
       if (btn) { btn.disabled = true; btn.textContent = '⏳ 作成中...'; }
 
       var isCaseAi = (cat.indexOf('事例検討会') >= 0);
-      var caseContext = '';
+      // 生成開始時の対象を保持し、生成中にフォーム・対象者が変わったら結果を破棄する
+      var genTarget = {
+        prefix: prefix, category: cat,
+        caseUserId: (!prefix && el('cm-case-user')) ? el('cm-case-user').value : '',
+        titleEl: fid('cm-title')
+      };
+      var fields;
+      var meetingMemo = '';
       if (isCaseAi) {
         var uId = el('cm-case-user') ? el('cm-case-user').value : '';
         var topic = el('cm-case-topic') ? el('cm-case-topic').value.trim() : '';
+        fields = { topic: topic };
         if (uId && _cmUsersCache) {
           var uObj = _cmUsersCache.find(function (u) { return String(u.id) === String(uId); });
           if (uObj) {
-            var initials = (uObj.furigana || '').trim().split(/\s+/).map(function (p) { return p.charAt(0); }).join('.') || '対象者';
-            caseContext += '【対象者情報（イニシャル: ' + initials + '）】\n';
-            if (uObj.disability) caseContext += '・障がい種別: ' + uObj.disability + (uObj.disabilityName ? '（' + uObj.disabilityName + '）' : '') + '\n';
-            if (uObj.category) caseContext += '・障害支援区分: ' + uObj.category + '\n';
-            if (uObj.notes) caseContext += '・配慮メモ: ' + String(uObj.notes).slice(0, 120) + '\n';
+            // イニシャル・具体的な障害名・支援区分は送らない。大きな区分だけに留める
+            if (uObj.disability) fields.disabilityBroad = String(uObj.disability);
+            if (uObj.notes) fields.careNotes = String(uObj.notes).slice(0, 300);
             try {
               if (typeof gas === 'function') {
                 var ym = todayStr().slice(0, 7);
                 var reps = await gas('getDaily', ym);
                 var uReps = (reps || []).filter(function (r) { return String(r.userId) === String(uId) && r.content; }).slice(-4);
                 if (uReps.length > 0) {
-                  caseContext += '・直近の作業・支援メモ:\n' + uReps.map(function (r) { return '  (' + r.date + ') ' + String(r.content).replace(/\s+/g, ' ').slice(0, 60); }).join('\n') + '\n';
+                  // 日付は送らず、内容の抜粋だけ（氏名等は送信前にマスキングされる）
+                  fields.dailyNotes = uReps.map(function (r) { return String(r.content).replace(/\s+/g, ' ').slice(0, 120); });
                 }
               }
             } catch (e) { }
           }
         }
-        if (topic) caseContext += '【今回の検討テーマ・気になる点】\n' + topic + '\n';
+      } else {
+        meetingMemo = fid('cm-meeting-memo') ? fid('cm-meeting-memo').value.trim() : '';
+        var cmDate = fid('cm-date') ? fid('cm-date').value : '';
+        var attendeeCount = fid('cm-attendees') && fid('cm-attendees').value.trim()
+          ? fid('cm-attendees').value.split(/[、,]/).filter(function (x) { return x.trim(); }).length : 0;
+        fields = { category: cat, date: cmDate, memo: meetingMemo, attendeeCount: attendeeCount };
       }
 
-      // 協議メモ（メモ整形型）。同じIDの欄が複数ある場合は、表示中／入力済みのものを拾う
-      var meetingMemo = '';
-      if (!isCaseAi) {
-        var memoEls = document.querySelectorAll('#cm-meeting-memo');
-        var memoEl = null;
-        for (var mi = 0; mi < memoEls.length; mi++) {
-          if (memoEls[mi].value && memoEls[mi].value.trim()) { memoEl = memoEls[mi]; break; }
-          if (!memoEl && memoEls[mi].offsetParent !== null) memoEl = memoEls[mi];
-        }
-        if (!memoEl && memoEls.length) memoEl = memoEls[0];
-        meetingMemo = memoEl ? memoEl.value.trim() : '';
-      }
-      var cmDate = el('cm-date') ? el('cm-date').value : '';
-      var attendeeCount = el('cm-attendees') && el('cm-attendees').value.trim()
-        ? el('cm-attendees').value.split(/[、,]/).filter(function (s) { return s.trim(); }).length : 0;
-
-      var prompt = isCaseAi
-        ? ('あなたは就労継続支援B型事業所「' + getFacilityFullName() + '」のサービス管理責任者です。\n' +
-          '月1回の「事例検討会（ケース会議）」として、以下の事例・状況を踏まえ、「1. 問題定義」「2. 検討内容」「3. 対策」「4. 事例検討 報告書まとめ」をそれぞれ簡潔かつ実践的に作成し、JSON形式のみで出力してください。\n' +
-          '※個人情報保護のため、出力文面では実名・住所・受給者証番号など個人が特定できる情報を出さず、イニシャルまたは「Aさん」等の仮名にしてください。\n' +
-          '※入力に無い事実（診断名・服薬・家庭事情など）を推測で書かないでください。\n' +
-          '※各フィールドの値（title, problem, analysis, measures, report）は必ず1つの文字列（String）とし、ネストしたオブジェクトや配列にはしないでください。\n' +
-          aiCommonRulesText() +
-          (caseContext ? '\n' + caseContext + '\n' : '') +
-          '{\n' +
-          '  "title": "令和' + (getCurrentFiscalYear() - 2018) + '年度 事例検討会（ケース会議）",\n' +
-          '  "problem": "【課題】...\\n【背景要因】...",\n' +
-          '  "analysis": "・強み・特性：...\\n・支援視点：...",\n' +
-          '  "measures": "1. 環境調整：...\\n2. 声かけ・支援：...\\n3. 作業工程の工夫：...",\n' +
-          '  "report": "検討の結果、...を今後1ヶ月実践し、次回ケース会議で経過と本人の意向をモニタリングする。"\n' +
-          '}')
-        : (meetingMemo
-          ? ('あなたは' + getFacilityFullName() + 'の管理者です。\n' +
-            '以下は「' + cat + '」で実際に協議した内容のメモです。このメモを、議事録の「協議事項・議題」と「決定事項・改善策」に整形して、JSON形式のみで出力してください。\n' +
-            '【整形のルール】\n' +
-            '・メモに書かれていない協議・決定・数値・発言を作らないこと。項目数はメモの分量に合わせ、無理に3項目へ増やさないこと。\n' +
-            '・決定事項は、メモの中で決まったことだけを書くこと。決まっていない事項は議題側に残し、「（継続検討）」と付けること。\n' +
-            '・メモの意味が曖昧な箇所は推測で断定せず、「（要確認）」と付けて残すこと。\n' +
-            '・協議事項は「1. ...」の番号付き、決定事項は「・...」の箇条書きにすること。\n' +
-            aiCommonRulesText() +
-            (cmDate ? '【開催日】' + cmDate + '\n' : '') +
-            (attendeeCount ? '【出席者数】' + attendeeCount + '名（氏名は出力に書かないこと）\n' : '') +
-            '【協議メモ】\n' + meetingMemo + '\n' +
-            '{\n' +
-            '  "title": "令和' + (getCurrentFiscalYear() - 2018) + '年度 ' + cat + '",\n' +
-            '  "agenda": "1. ...\\n2. ...",\n' +
-            '  "decisions": "・...\\n・..."\n' +
-            '}')
-          : ('あなたは' + getFacilityFullName() + 'の管理者です。\n' +
-            '「' + cat + '」の議事録の**下書き案**として、「協議事項・議題（3項目）」と「決定事項・改善策（3項目）」をJSON形式のみで出力してください。\n' +
-            '※これは実際に協議した内容ではなく、会議前に用意する下書きです。実施済みの出来事・数値・受講率などを事実のように書かず、「確認する」「共有する」など協議予定の書き方にしてください。\n' +
-            aiCommonRulesText() +
-            (cmDate ? '【開催予定日】' + cmDate + '\n' : '') +
-            '{\n' +
-            '  "title": "令和' + (getCurrentFiscalYear() - 2018) + '年度 第○回 ' + cat + '",\n' +
-            '  "agenda": "1. ...\\n2. ...\\n3. ...",\n' +
-            '  "decisions": "・...\\n・...\\n・..."\n' +
-            '}'));
-
-      var aiJsonResult = await callPorteAIJson(prompt,
+      var aiJsonResult = await callPorteAIJson(fields,
         { purpose: isCaseAi ? 'case_review' : 'committee_minutes', temperature: 0.3, maxOutputTokens: 6144, json: true },
         function (parsed) { return validateCommitteeJson(parsed, isCaseAi, !!meetingMemo); });
+      if (aiJsonResult.cancelled) {
+        if (btn) { btn.disabled = false; btn.textContent = btnOriginalText; }
+        return;
+      }
+      // 生成中にフォームが差し替わった／対象者が変わった場合は、別人の画面へ入れない
+      var nowTitleEl = fid('cm-title');
+      var nowCaseUserId = (!prefix && el('cm-case-user')) ? el('cm-case-user').value : '';
+      var nowCat = fid('cm-category') ? fid('cm-category').value : '';
+      if (!nowTitleEl || nowTitleEl !== genTarget.titleEl || nowCat !== genTarget.category ||
+          String(nowCaseUserId) !== String(genTarget.caseUserId)) {
+        if (btn) { btn.disabled = false; btn.textContent = btnOriginalText; }
+        alert('生成中に対象・フォームが切り替わったため、生成結果は破棄しました。対象を確認して再度実行してください。');
+        return;
+      }
       var res = aiJsonResult.res;
       var parsed = aiJsonResult.parsed;
       var aiOk = aiJsonResult.ok;
@@ -8619,15 +8600,15 @@
         return String(v);
       }
       if (isCaseAi && parsed && (parsed.problem || parsed.measures || parsed.report)) {
-        if (parsed.title && el('cm-title')) el('cm-title').value = _cmFmtVal(parsed.title);
+        if (parsed.title && fid('cm-title')) fid('cm-title').value = _cmFmtVal(parsed.title);
         if (el('cm-case-problem')) el('cm-case-problem').value = _cmFmtVal(parsed.problem);
         if (el('cm-case-analysis')) el('cm-case-analysis').value = _cmFmtVal(parsed.analysis);
         if (el('cm-case-measures')) el('cm-case-measures').value = _cmFmtVal(parsed.measures);
         if (el('cm-case-report')) el('cm-case-report').value = _cmFmtVal(parsed.report);
       } else if (!isCaseAi && parsed && parsed.agenda && parsed.decisions) {
-        if (parsed.title && el('cm-title')) el('cm-title').value = _cmFmtVal(parsed.title);
-        if (el('cm-agenda')) el('cm-agenda').value = _cmFmtVal(parsed.agenda);
-        if (el('cm-decisions')) el('cm-decisions').value = _cmFmtVal(parsed.decisions);
+        if (parsed.title && fid('cm-title')) fid('cm-title').value = _cmFmtVal(parsed.title);
+        if (fid('cm-agenda')) fid('cm-agenda').value = _cmFmtVal(parsed.agenda);
+        if (fid('cm-decisions')) fid('cm-decisions').value = _cmFmtVal(parsed.decisions);
       } else if (isCaseAi) {
         var rawTopic = (el('cm-case-topic') && el('cm-case-topic').value.trim()) || '作業集中・体調ペースの維持と本人に合った役割づくり';
         if (el('cm-case-problem')) el('cm-case-problem').value = '【課題】' + rawTopic + 'に関する負担や不安が見られる。\n【背景要因】作業環境や見通しの提示方法、休息リズムとのズレが影響している可能性がある。';
@@ -8662,8 +8643,8 @@
           }
         };
         var p = presets[cat] || presets['身体拘束廃止・防止委員会'];
-        if (el('cm-agenda')) el('cm-agenda').value = p.agenda;
-        if (el('cm-decisions')) el('cm-decisions').value = p.decisions;
+        if (fid('cm-agenda')) fid('cm-agenda').value = p.agenda;
+        if (fid('cm-decisions')) fid('cm-decisions').value = p.decisions;
       }
 
       if (aiOk) {

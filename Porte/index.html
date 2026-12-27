@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'porte'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'porte'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -1092,6 +1092,7 @@
   <script src="supabase-config.js?v=20261026b"></script>
   <script src="kokuho-receipt-generator.js?v=20261026b"></script>
   <script src="supabase-adapter.js?v=20261026b"></script>
+    <script src="ai-privacy.js"></script>
 </head>
 
 <body>
@@ -1278,6 +1279,14 @@
     var weekday = function (d) { if (!d) return ''; var p = String(d).split('-'); return ['日', '月', '火', '水', '木', '金', '土'][new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay()]; };
     var calcH = function (s, e, b) { if (!s || !e) return 0; var sm = Number(s.split(':')[0]) * 60 + Number(s.split(':')[1]), em = Number(e.split(':')[0]) * 60 + Number(e.split(':')[1]); return Math.max(0, em - sm - (Number(b) || 0)) / 60; };
     var esc = function (s) { if (s === null || s === undefined) return ''; return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+    /* onclick='fn(JSON)' へ安全に埋め込む。&#39; 等の実体参照は属性値の
+       復号で引用符に戻り抜けられるため、文字列内の危険文字を
+       \uXXXX へ逃がす（JS文字列として元の値に戻る）。 */
+    var jsonAttr = function (o) {
+      return JSON.stringify(o)
+        .replace(/&/g, '\\u0026').replace(/</g, '\\u003c').replace(/>/g, '\\u003e')
+        .replace(/'/g, '\\u0027').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+    };
     var csvCell = function (v) { var t = (v === null || v === undefined) ? '' : String(v); if (!/^-?\d+(\.\d+)?$/.test(t.trim()) && /^[ \t]*[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
     var isValidDateStr = function (d) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(d || ''))) return false; var q = String(d).split('-').map(Number); var dt = new Date(q[0], q[1] - 1, q[2]); return dt.getFullYear() === q[0] && dt.getMonth() === q[1] - 1 && dt.getDate() === q[2]; };
 
@@ -1434,7 +1443,7 @@
       return cleanNew + ' <!--AUTH:' + JSON.stringify(metaObj) + '-->';
     }
 
-    // バッジHTMLの描画（[ 友田 ] または [ 友田 ] → [ 太中 ]）
+    // バッジHTMLの描画（氏名の先頭2文字をバッジ表示）
     function renderAuthorBadgeHTML(authorMeta) {
       if (!authorMeta || !authorMeta.created) return '';
       var h = '<div class="author-badge-wrap">';
@@ -1993,7 +2002,7 @@
         var session = getSession();
         var sessionName = session ? esc(session.name) : '';
         var sessionRole = session ? esc(session.role) : '';
-        var fnSidebar = fType ? (fType + '<br>' + fName) : fName;
+        var fnSidebar = fType ? (esc(fType) + '<br>' + esc(fName)) : esc(fName);
         document.getElementById('app').className = 'app';
         document.getElementById('app').innerHTML = '<div id="tab-loading-bar" class="tab-loading-indicator" style="display:none"></div><div class="side no-print"><div class="side-hd"><img src="porte-logo.jpg" style="width:80%;max-width:160px;margin:0 auto 8px;display:block;border-radius:8px">' + fnSidebar + '</div><nav id="main-nav">' +
           TABS.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? 'act' : '') + '" onclick="switchTab(\'' + t[0] + '\')">' + t[1] + ' <span class="lbl">' + t[2] + '</span></button>'; }).join('') +
@@ -2155,7 +2164,7 @@
       var att = S.dashboard.todayAtt, upcoming = S.dashboard.upcoming;
       var todayTemp = S.dashboard.todayTemp || [], upcomingTemp = S.dashboard.upcomingTemp || [];
       var activeUsers = S.users.filter(function (u) { return isUserActive(u, d); });
-      // セッション情報（友田判定に使用・全体で共通）
+      // セッション情報（全体で共通。管理者判定は認証プロフィールで行う）
       var _sess = getSession() || {};
       var offIds = att.filter(function (a) { return a.status === '調整休'; }).map(function (a) { return a.userId; });
       var abIds = att.filter(function (a) { return ['欠席', '体調不良', '通院'].indexOf(a.status) >= 0; }).map(function (a) { return a.userId; });
@@ -2307,9 +2316,9 @@
       });
       paidLeaveAlerts.sort(function (a, b) { return a.diff - b.diff; });
 
-      // 変更申請（承認待ち）— 友田のみ取得・エラーは無視
+      // 変更申請（承認待ち）— 管理者のみ取得・エラーは無視
       var crRequests = [];
-      if (_sess.name && _sess.name.indexOf('友田') >= 0) {
+      if (_isAuthAdmin()) {
         try {
           var crRaw = await gas('getChangeRequests');
           crRequests = (crRaw || []).filter(function (r) { return r.status === 'pending'; });
@@ -2322,9 +2331,9 @@
         } catch (e) { crRequests = []; }
       }
 
-      // 有給申請（承認待ち）— 友田のみ取得・エラーは無視
+      // 有給申請（承認待ち）— 管理者のみ取得・エラーは無視
       var plRequests = [];
-      if (_sess.name && _sess.name.indexOf('友田') >= 0) {
+      if (_isAuthAdmin()) {
         try {
           var plrRaw = await gas('getPaidLeaveRequests');
           plRequests = (plrRaw || []).filter(function (r) { return r.status === 'pending'; });
@@ -2434,8 +2443,8 @@
           }).join('') +
           '</div></div>' : '') +
         '<div class="card"><div class="card-hd"><span class="card-t">本日の予定者</span></div><div id="ds-s">読み込み中...</div></div>' +
-        // 変更申請（シフト・勤怠修正）承認待ち — 友田のみ
-        ((_sess.name && _sess.name.indexOf('友田') >= 0) && crRequests.length > 0 ? '<div class="card" style="margin-bottom:12px;border-left:4px solid #6a1b9a;background:#f3e5f5"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">📝 変更申請 承認待ち <span style="font-size:12px;color:#6a1b9a;font-weight:400">（' + crRequests.length + '件）</span></h3></div>' +
+        // 変更申請（シフト・勤怠修正）承認待ち — 管理者のみ
+        (_isAuthAdmin() && crRequests.length > 0 ? '<div class="card" style="margin-bottom:12px;border-left:4px solid #6a1b9a;background:#f3e5f5"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">📝 変更申請 承認待ち <span style="font-size:12px;color:#6a1b9a;font-weight:400">（' + crRequests.length + '件）</span></h3></div>' +
           crRequests.map(function (r) {
             var typeLabel = r.type === 'shift' ? 'シフト変更' : '勤怠修正';
             var detailHtml = '';
@@ -2462,8 +2471,8 @@
               '</div>';
           }).join('') +
           '</div>' : '') +
-        // 有給申請（承認待ち）— 友田のみ
-        ((_sess.name && _sess.name.indexOf('友田') >= 0) && plRequests.length > 0 ? '<div class="card" style="margin-bottom:12px;border-left:4px solid #e65100;background:#fff3e0"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">📨 有給申請 承認待ち <span style="font-size:12px;color:#e65100;font-weight:400">（' + plRequests.length + '件）</span></h3></div>' +
+        // 有給申請（承認待ち）— 管理者のみ
+        (_isAuthAdmin() && plRequests.length > 0 ? '<div class="card" style="margin-bottom:12px;border-left:4px solid #e65100;background:#fff3e0"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">📨 有給申請 承認待ち <span style="font-size:12px;color:#e65100;font-weight:400">（' + plRequests.length + '件）</span></h3></div>' +
           plRequests.map(function (r) {
             var typeLabel = r.type === '有給' ? '全日' : r.type === '午前半休' ? '午前半休' : '午後半休';
             return '<div style="background:#fff;border:1px solid #ffe0b2;border-radius:8px;padding:12px;margin-bottom:8px">' +
@@ -3596,7 +3605,7 @@
           var statusBadge = isActive
             ? ('<span class="status-active">利用中</span>' + (u.endDate ? ' <span style="font-size:10px;color:#e65100;font-weight:700">(終了予定)</span>' : ''))
             : '<span class="status-ended">利用終了</span>';
-          return '<tr onclick=\'openUserModal(' + JSON.stringify(u).replace(/\'/g, "&#39;") + ')\' style="cursor:pointer" onmouseover="this.style.background=\'#f5f0ea\'" onmouseout="this.style.background=\'\'">' +
+          return '<tr onclick=\'openUserModal(' + jsonAttr(u) + ')\' style="cursor:pointer" onmouseover="this.style.background=\'#f5f0ea\'" onmouseout="this.style.background=\'\'">' +
             '<td style="font-size:11px;color:var(--acc);font-weight:600;white-space:nowrap">' + esc(u.recipientNumber || '−') + '</td>' +
             '<td style="font-size:11px;white-space:nowrap">' + esc(u.serviceType || '就労B型') + '</td>' +
             '<td style="white-space:nowrap"><span style="font-weight:600;color:' + (isActive ? 'var(--pri)' : 'var(--sub)') + '">' + esc(u.name) + '</span></td>' +
@@ -4207,7 +4216,7 @@
       S.users.forEach(function (x) {
         var isCur = isEdit && d.id === x.id;
         var isEnded = isUserEndedNow(x);
-        sidebar += '<div onclick=\'guardNav(function(){openUserModal(' + JSON.stringify(x).replace(/\'/g, "&#39;") + ');})\' class="ue-item" data-status="' + (isEnded ? 'ended' : 'active') + '" data-furi="' + esc(x.furigana || '') + '" data-name="' + esc(x.name) + '" style="padding:5px 8px;cursor:pointer;font-size:12px;border-radius:4px;margin-bottom:1px;' + (isCur ? 'background:var(--pri);color:#fff;font-weight:700' : '') + (isEnded && !isCur ? ';opacity:0.5' : '') + '"><div style="font-weight:600;display:flex;justify-content:space-between;align-items:center">' + esc(x.name) + (isEnded ? '<span style="font-size:9px;' + (isCur ? 'color:rgba(255,255,255,.7)' : 'color:#999') + '">終了</span>' : '') + '</div><div style="font-size:10px;' + (isCur ? 'color:rgba(255,255,255,.7)' : 'color:#999') + '">' + esc(x.furigana || '') + '</div></div>';
+        sidebar += '<div onclick=\'guardNav(function(){openUserModal(' + jsonAttr(x) + ');})\' class="ue-item" data-status="' + (isEnded ? 'ended' : 'active') + '" data-furi="' + esc(x.furigana || '') + '" data-name="' + esc(x.name) + '" style="padding:5px 8px;cursor:pointer;font-size:12px;border-radius:4px;margin-bottom:1px;' + (isCur ? 'background:var(--pri);color:#fff;font-weight:700' : '') + (isEnded && !isCur ? ';opacity:0.5' : '') + '"><div style="font-weight:600;display:flex;justify-content:space-between;align-items:center">' + esc(x.name) + (isEnded ? '<span style="font-size:9px;' + (isCur ? 'color:rgba(255,255,255,.7)' : 'color:#999') + '">終了</span>' : '') + '</div><div style="font-size:10px;' + (isCur ? 'color:rgba(255,255,255,.7)' : 'color:#999') + '">' + esc(x.furigana || '') + '</div></div>';
       });
       sidebar += '</div></div>';
 
@@ -4536,7 +4545,11 @@
       return null;
     }
     // 成功: { text, model } / 失敗: { error, message }（例外は投げない）
-    async function _porteAiCall(purpose, promptText) {
+    var _PORTE_AI_LABELS = { eval_sheet: '評価・引き継ぎシートの作成', trial_report: '体験利用報告書の作成' };
+    // fields（用途ごとの入力欄）だけを送る。指示文はサーバー側テンプレートで組み立てる。
+    // 氏名等はここで伏せ、送信前確認でマスキング後の内容を見せてから送る。
+    async function _porteAiCall(purpose, fields, options) {
+      options = options || {};
       var cfg = (typeof window !== 'undefined' && window.HITOTSUGI_AUTH_CONFIG) || {};
       if (typeof window !== 'undefined' && window.HitotsugiAuth && HitotsugiAuth.isDummyMode && HitotsugiAuth.isDummyMode()) {
         return { error: '未接続', message: 'ダミーモードのためAIに接続していません' };
@@ -4550,6 +4563,19 @@
           ? await HitotsugiAuth.getAccessToken() : null;
       } catch (e) { token = null; }
       if (!token) return { error: 'ログイン切れ', message: 'ログインの有効期限が切れています。再度ログインしてください' };
+      var maskedFields = (typeof HitotsugiAiPrivacy !== 'undefined')
+        ? HitotsugiAiPrivacy.maskFields(fields || {}, {
+            users: (typeof S !== 'undefined' && S.users) ? S.users : [],
+            staff: (typeof S !== 'undefined' && S.staff) ? S.staff : [],
+            extraUsers: options.extraUsers || []
+          })
+        : (fields || {});
+      if (!options._confirmed) {
+        if (typeof HitotsugiAiPrivacy === 'undefined' ||
+            !HitotsugiAiPrivacy.confirmSend(_PORTE_AI_LABELS[purpose] || 'AI生成', maskedFields)) {
+          return { error: '送信取消', code: 'cancelled', message: '送信前確認でキャンセルしました。AIへは送信していません' };
+        }
+      }
       var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
       var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) { } }, PORTE_AI_TIMEOUT_MS) : null;
       var res;
@@ -4557,7 +4583,7 @@
         res = await fetch(String(cfg.supabaseUrl).replace(/\/+$/, '') + '/functions/v1/ai-generate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': cfg.supabaseAnonKey, 'Authorization': 'Bearer ' + token },
-          body: JSON.stringify({ purpose: purpose, prompt: String(promptText || ''), json: true }),
+          body: JSON.stringify({ purpose: purpose, fields: maskedFields, json: true }),
           signal: ctrl ? ctrl.signal : undefined
         });
       } catch (e) {
@@ -4582,19 +4608,18 @@
     }
     // JSON生成＋検証。内容不足のときだけ不足点を添えて1回再生成する。
     // 戻り値: { ok, parsed, model, res }
-    async function _porteAiCallJson(purpose, promptText, validateFn) {
-      var res = await _porteAiCall(purpose, promptText);
+    async function _porteAiCallJson(purpose, fields, validateFn, options) {
+      options = options || {};
+      var res = await _porteAiCall(purpose, fields, options);
+      if (res && res.code === 'cancelled') return { ok: false, cancelled: true, parsed: null, res: res };
       if (!res || res.error) return { ok: false, parsed: null, res: res };
       var parsed = _porteAiExtractJson(res.text);
       var problems = validateFn(parsed);
       if (!problems.length) return { ok: true, parsed: parsed, model: res.model, res: res };
-      var retryPrompt = promptText +
-        '\n\n【再生成のお願い】前回の出力は次の点で不足していました：\n' +
-        problems.map(function (p) { return '・' + p; }).join('\n') +
-        '\n不足点をすべて直し、指定のJSON形式のみで最初から出力し直してください。' +
-        '出力は { で始めて } で終えるJSONオブジェクトだけにし、説明文・前置き・コードフェンス（```）は付けないでください。' +
-        '各項目は短めにし、途中で切れないようにしてください。';
-      var res2 = await _porteAiCall(purpose, retryPrompt);
+      var retryFields = Object.assign({}, fields, {
+        retryNote: problems.map(function (p) { return '・' + p; }).join('\n')
+      });
+      var res2 = await _porteAiCall(purpose, retryFields, Object.assign({}, options, { _confirmed: true }));
       if (!res2 || res2.error) return { ok: false, parsed: null, res: res2 };
       var parsed2 = _porteAiExtractJson(res2.text);
       var problems2 = validateFn(parsed2);
@@ -4615,7 +4640,7 @@
 
     function _getEvalSettingKey(userId) { return 'evalSheets_' + userId; }
 
-    function _readEvalSheetsFromSettings(userId) {
+    function _readEvalSheetsRaw(userId) {
       var raw = S.settings && S.settings[_getEvalSettingKey(userId)];
       if (!raw) return [];
       var arr;
@@ -4623,6 +4648,10 @@
       catch (e) { throw new Error('評価シートデータが壊れているため読み込めませんでした'); }
       if (!Array.isArray(arr)) throw new Error('評価シートデータが壊れているため読み込めませんでした');
       return arr;
+    }
+    // 削除墓標（_deleted）は一覧に出さないが、他端末の古い保存で復活しないよう保持する
+    function _readEvalSheetsFromSettings(userId) {
+      return _readEvalSheetsRaw(userId).filter(function (x) { return x && !x._deleted; });
     }
 
     async function loadEvalSheets(userId) {
@@ -4698,11 +4727,11 @@
 
     function _defaultEvalSkills() {
       return [
-        { item: '作業の正確性・丁寧さ', rank: '○ 良好', detail: '' },
-        { item: '作業スピード・持続力', rank: '○ 良好', detail: '' },
-        { item: '報連相・指示の理解', rank: '○ 良好', detail: '' },
-        { item: '対人関係・コミュニケーション', rank: '○ 良好', detail: '' },
-        { item: '生活リズム・体調自己管理', rank: '○ 良好', detail: '' }
+        { item: '作業の正確性・丁寧さ', rank: '― 評価対象外', detail: '' },
+        { item: '作業スピード・持続力', rank: '― 評価対象外', detail: '' },
+        { item: '報連相・指示の理解', rank: '― 評価対象外', detail: '' },
+        { item: '対人関係・コミュニケーション', rank: '― 評価対象外', detail: '' },
+        { item: '生活リズム・体調自己管理', rank: '― 評価対象外', detail: '' }
       ];
     }
 
@@ -4730,7 +4759,7 @@
       if (tb) tb.innerHTML = _renderEvalSkillRowsHTML();
     }
     function _addEvalSkillRow() {
-      _evalSkillRows.push({ item: '', rank: '○ 良好', detail: '' });
+      _evalSkillRows.push({ item: '', rank: '― 評価対象外', detail: '' });
       _refreshEvalSkillTable();
     }
     function _removeEvalSkillRow(idx) {
@@ -4744,7 +4773,11 @@
       _refreshEvalSkillTable();
     }
 
+    var _evalModalSeq = 0;
+    var _evalModalUserId = '';
     function openEvalSheetModal(userId, sheetId) {
+      _evalModalSeq++;
+      _evalModalUserId = String(userId || '');
       var u = S.users.find(function (x) { return x.id === userId; }) || window._ueCurrentData || {};
       var list = _evalSheetsCache[userId] || [];
       var existing = sheetId ? list.find(function (x) { return x.id === sheetId; }) : null;
@@ -4861,6 +4894,13 @@
 
     async function generateEvalSheetAI(userId) {
       var btn = document.getElementById('btn-ev-ai-gen');
+      // 生成開始時の対象（モーダル世代・利用者・入力欄要素）を保持する
+      var genSeq = _evalModalSeq;
+      var genRhythmEl = document.getElementById('ev-rhythm');
+      function targetSwitched() {
+        return genSeq !== _evalModalSeq || _evalModalUserId !== String(userId || '') ||
+          !genRhythmEl || document.getElementById('ev-rhythm') !== genRhythmEl;
+      }
       var u = S.users.find(function (x) { return x.id === userId; }) || window._ueCurrentData || {};
       var targetJob = document.getElementById('ev-job') ? document.getElementById('ev-job').value.trim() : '';
       var purpose = document.getElementById('ev-purpose') ? document.getElementById('ev-purpose').value : '一般就労引き継ぎ';
@@ -4923,6 +4963,11 @@
         };
 
         var aiOutcome = await _callAiForEvalSheet(statsObj);
+        if (aiOutcome.cancelled) { toast('AIへの送信を取り消しました（定型文への置き換えもしていません）'); return; }
+        if (targetSwitched()) {
+          await cAlert('生成中に対象者が切り替わったため、生成結果は破棄しました。対象を確認して再度実行してください。');
+          return;
+        }
         var aiRes = aiOutcome.ok ? aiOutcome.parsed : _generateEvalSheetLocalAI(statsObj);
 
         if (aiRes) {
@@ -4951,49 +4996,22 @@
     }
 
     async function _callAiForEvalSheet(st) {
-      var facName = (S.settings && S.settings.facilityName) ? S.settings.facilityName : 'ひとつぎ豊中小曽根';
       var name = (st.user && st.user.name) || '';
-      var scrub = function (t) { return _porteAiScrubName(t, name); };
-      var snippets = (st.dailySnippets || []).slice(0, 15).map(function (s) {
-        var t = scrub(s);
+      var snippets = (st.dailySnippets || []).slice(0, 15).map(function (sn) {
+        // 日付は送らない（抜粋内容だけ。氏名等は送信前にマスキングされる）
+        var t = String(sn || '').replace(/^\d{4}-\d{2}-\d{2}\s*/, '');
         return t.length > 200 ? t.slice(0, 200) + '…' : t;
       });
-      var prompt =
-        'あなたは就労継続支援B型事業所（' + facName + '）の経験豊富なサービス管理責任者です。\n' +
-        '一般就労へ移行される（または振り返りを行う）利用者様ご本人にお渡しし、新しい職場でも自己説明や合理的配慮の相談に活用できる「評価・引き継ぎシート（ナビゲーションブック）」の文章を作成してください。\n' +
-        'ご本人が読んで自信を持てる温かく丁寧な敬語表現にしつつ、職場の担当者が見ても具体的で分かりやすい内容にしてください。\n\n' +
-        '【厳守事項】\n' +
-        '・対象者の氏名は伏せてあります。本文で対象者を指すときは必ず「ご本人様」と書き、実名・イニシャルを推測して書かないこと。\n' +
-        '・入力記録に無い事実・数値・エピソードを作らないこと。記録が薄い項目は一般的な言い回しに留め、断定しないこと。\n' +
-        '・障害種別から特性を決めつけず、記録にある実際の様子を根拠に書くこと。\n' +
-        '・医療的な診断・服薬・治療に関する助言を書かないこと。\n\n' +
-        '【対象者情報（氏名は伏せてあります）】\n' +
-        '・シート種別: ' + st.purpose + '\n' +
-        (st.targetJob ? '・就職先・希望職種: ' + scrub(st.targetJob) + '\n' : '') +
-        (st.user.disability ? '・障害種別: ' + st.user.disability + '\n' : '') +
-        '・出欠集計: ' + st.summaryBadge + '\n' +
-        (st.topWorks.length ? '・主な担当作業: ' + st.topWorks.join('、') + '\n' : '') +
-        (st.aiMemo ? '・担当スタッフからの重点メモ: ' + scrub(st.aiMemo) + '\n' : '') +
-        (snippets.length ? '・直近の日報記録（抜粋・氏名伏せ）:\n' + snippets.join('\n') + '\n' : '') +
-        '\n【出力JSONフォーマット（厳守・マークダウン装飾なし）】\n' +
-        '{\n' +
-        '  "rhythmText": "通所ペース・生活リズム・作業体力に関する具体的な所見（120〜180文字）",\n' +
-        '  "skills": [\n' +
-        '    {"item": "作業の正確性・丁寧さ", "rank": "◎ 非常に良好", "detail": "具体的な強み・エピソード（60〜100文字）"},\n' +
-        '    {"item": "作業スピード・持続力", "rank": "○ 良好", "detail": "具体的な強み・エピソード（60〜100文字）"},\n' +
-        '    {"item": "報連相・指示の理解", "rank": "○ 良好", "detail": "具体的な強み・エピソード（60〜100文字）"},\n' +
-        '    {"item": "対人関係・コミュニケーション", "rank": "○ 良好", "detail": "具体的な強み・エピソード（60〜100文字）"},\n' +
-        '    {"item": "生活リズム・体調自己管理", "rank": "○ 良好", "detail": "具体的な強み・エピソード（60〜100文字）"}\n' +
-        '  ],\n' +
-        '  "cautionText": "疲れや不調のサイン、負荷がかかりやすい場面、効果的なセルフケア方法（120〜180文字）",\n' +
-        '  "accommodationsText": "事業所内で効果的だった対応策・新しい職場でお願いしたい合理的配慮（箇条書き3点程度）",\n' +
-        '  "selfAdvocacyText": "ご本人が職場へ自分の特性や配慮を伝えるときの具体的なフレーズ例（2〜3例）",\n' +
-        '  "overallText": "これまでの努力の振り返りと、新しい職場に向けた温かい応援メッセージ（160〜240文字）"\n' +
-        '}\n' +
-        '※rankは必ず「◎ 非常に良好」「○ 良好」「△ 配慮・サポートありで可能」「― 評価対象外」のいずれかを使用してください。' +
-        '記録から判断できない項目は無理に高評価にせず「― 評価対象外」または控えめな評価にしてください。';
+      var fields = {
+        sheetPurpose: st.purpose || '',
+        targetJob: st.targetJob || '',
+        attSummary: st.summaryBadge || '',
+        topWorks: st.topWorks || [],
+        aiMemo: st.aiMemo || '',
+        dailySnippets: snippets
+      };
       var ranks = ['◎ 非常に良好', '○ 良好', '△ 配慮・サポートありで可能', '― 評価対象外'];
-      var outcome = await _porteAiCallJson('eval_sheet', prompt, function (parsed) {
+      var outcome = await _porteAiCallJson('eval_sheet', fields, function (parsed) {
         var problems = [];
         if (!parsed || typeof parsed !== 'object') return ['JSONとして読み取れませんでした'];
         ['rhythmText', 'cautionText', 'accommodationsText', 'selfAdvocacyText', 'overallText'].forEach(function (k) {
@@ -5002,9 +5020,9 @@
         if (!Array.isArray(parsed.skills) || parsed.skills.length !== 5) {
           problems.push('技能評価が5項目ではなく' + (Array.isArray(parsed.skills) ? parsed.skills.length : 0) + '項目です');
         } else {
-          parsed.skills.forEach(function (s, i) {
-            if (!s || !String(s.item || '').trim() || !String(s.detail || '').trim()) problems.push('技能評価' + (i + 1) + '項目目の項目名または詳細が空です');
-            else if (ranks.indexOf(String(s.rank || '').trim()) < 0) problems.push('技能評価' + (i + 1) + '項目目のrankが指定の4種にありません');
+          parsed.skills.forEach(function (sk, i) {
+            if (!sk || !String(sk.item || '').trim() || !String(sk.detail || '').trim()) problems.push('技能評価' + (i + 1) + '項目目の項目名または詳細が空です');
+            else if (ranks.indexOf(String(sk.rank || '').trim()) < 0) problems.push('技能評価' + (i + 1) + '項目目のrankが指定の4種にありません');
           });
         }
         return problems;
@@ -5014,76 +5032,70 @@
     }
 
     function _generateEvalSheetLocalAI(st) {
+      // 定型文は記録にある根拠だけを書く。根拠が無い項目は評価対象外とし、
+      // 良好評価やエピソードをでっち上げない。
       var name = (st.user && st.user.name) ? (st.user.name + '様') : 'ご利用者様';
-      var allText = (st.dailySnippets.join(' ') + ' ' + (st.aiMemo || '') + ' ' + (st.user.notes || '')).trim();
-      var workPhrase = st.topWorks.length > 0 ? ('主に「' + st.topWorks.join('・') + '」などの作業を中心に') : '事業所内での日々の作業を通じて';
+      var snippets = st.dailySnippets || [];
+      var allText = (snippets.join(' ') + ' ' + (st.aiMemo || '')).trim();
+      var hasRecord = snippets.length > 0 || !!(st.aiMemo || '').trim();
+      var workPhrase = st.topWorks.length > 0 ? ('主に「' + st.topWorks.join('・') + '」などの作業を中心に') : '';
       var jobPhrase = st.targetJob ? ('新しい職場（' + st.targetJob + '）') : '新しい職場';
+      var NO_EVIDENCE = '記録からは判断できないため、担当者が様子を確認して記入してください。';
 
       var isAccurate = /丁寧|正確|細か|きれい|綺麗|確実|ミス.*少|チェック|確認/.test(allText);
       var isFast = /集中|スムーズ|早い|速い|持続|テキパキ|黙々|ペース/.test(allText);
       var isGoodComm = /笑顔|挨拶|報告|相談|質問|会話|協力|明るい|穏やか/.test(allText);
       var hasFatigue = /疲れ|疲労|眠|体調|頭痛|休憩|不安|緊張|しんどい/.test(allText);
 
-      var rhythmText = '';
-      if (st.attRate !== null) {
+      var rhythmText;
+      if (st.attRate !== null && st.attRate !== undefined) {
         rhythmText = name + 'は直近の通所実績において、出席率' + st.attRate + '%（出席' + st.presentCnt + '日）' +
-          (st.avgHours ? '・1日平均約' + st.avgHours + '時間' : '') + 'のペースで継続して取り組まれてきました。' +
-          (st.attRate >= 85
-            ? '生活リズムが安定しており、決まった時間に出勤して作業を継続する基礎体力が十分に備わっています。'
-            : '体調に合わせて無理のないペース調整を意識されており、事前に連絡・相談しながら通所リズムを維持されています。');
+          (st.avgHours ? '・1日平均約' + st.avgHours + '時間' : '') + 'のペースで通所されてきました。' +
+          '通所状況の詳しい所見は、担当者が記録を確認して追記してください。';
       } else {
-        rhythmText = name + 'は日々の通所を通じて、決まったスケジュールに沿って行動する生活リズムと作業体力を着実に培ってこられました。体調面を確認しながら安定したペースで取り組むことができます。';
+        rhythmText = '出欠記録が集計できていないため、通所ペース・生活リズム・作業体力の所見は担当者が記録を確認して記入してください。';
       }
-      if (st.aiMemo) {
-        rhythmText += '（補足：' + st.aiMemo + '）';
-      }
+      if (st.aiMemo) rhythmText += '（担当メモ：' + st.aiMemo + '）';
 
+      function skill(item, evidence, detail) {
+        return evidence
+          ? { item: item, rank: '○ 良好', detail: detail }
+          : { item: item, rank: '― 評価対象外', detail: NO_EVIDENCE };
+      }
       var skills = [
-        {
-          item: '作業の正確性・丁寧さ',
-          rank: isAccurate ? '◎ 非常に良好' : '○ 良好',
-          detail: workPhrase + '、一つひとつの工程を丁寧に確認しながら正確に仕上げる力があります。手順が明確な業務では特に安定した品質を保つことができます。'
-        },
-        {
-          item: '作業スピード・持続力',
-          rank: isFast ? '◎ 非常に良好' : '○ 良好',
-          detail: '自分のペースを保ちながら集中して作業を継続する力があります。業務に慣れていくことで着実に作業効率を高めていくことができます。'
-        },
-        {
-          item: '報連相・指示の理解',
-          rank: isGoodComm ? '◎ 非常に良好' : '○ 良好',
-          detail: '作業開始時の説明をしっかり聞き、不明点や確認事項がある際にはスタッフへ声をかけて確認する姿勢が見られます。'
-        },
-        {
-          item: '対人関係・コミュニケーション',
-          rank: isGoodComm ? '◎ 非常に良好' : '○ 良好',
-          detail: '周囲のスタッフや利用者様とも落ち着いた関係性を築くことができ、挨拶や必要なやり取りを丁寧に行うことができます。'
-        },
-        {
-          item: '生活リズム・体調自己管理',
-          rank: (st.attRate !== null && st.attRate >= 85) ? '◎ 非常に良好' : '○ 良好',
-          detail: (st.attRate !== null ? '出席率' + st.attRate + '%と安定した通所を維持されており、' : '') + '日々の体調や疲労度を意識しながら無理なく継続しようとする意識が高いです。'
-        }
+        skill('作業の正確性・丁寧さ', isAccurate,
+          (workPhrase ? workPhrase + '、' : '') + '記録では丁寧さ・正確さに関する様子が見られます。具体的なエピソードは担当者が追記してください。'),
+        skill('作業スピード・持続力', isFast,
+          '記録では集中・持続に関する様子が見られます。具体的なペースは担当者が追記してください。'),
+        skill('報連相・指示の理解', isGoodComm,
+          '記録では報告・相談・質問に関する様子が見られます。具体的な場面は担当者が追記してください。'),
+        skill('対人関係・コミュニケーション', isGoodComm,
+          '記録では挨拶・会話・協力に関する様子が見られます。具体的な場面は担当者が追記してください。'),
+        (st.attRate !== null && st.attRate !== undefined)
+          ? { item: '生活リズム・体調自己管理', rank: st.attRate >= 85 ? '○ 良好' : '△ 配慮・サポートありで可能',
+              detail: '出席率' + st.attRate + '%（出席' + st.presentCnt + '日）の通所実績があります。体調管理の様子は担当者が追記してください。' }
+          : { item: '生活リズム・体調自己管理', rank: '― 評価対象外', detail: NO_EVIDENCE }
       ];
 
       var cautionText = hasFatigue
-        ? '新しい環境や慣れない作業が続く場面、また疲労が蓄積した時間帯には、集中力の低下や緊張・体調の揺らぎが出やすくなることがあります。無理をして抱え込む前に、こまめな水分補給や深呼吸・短時間の休憩をはさむことで、落ち着いてペースを取り戻すことができます。'
-        : '就職直後は新しい環境や人間関係への緊張から、ご本人が気づかないうちに疲労が溜まりやすくなります。「少し疲れたな」と感じた段階で早めに休息を取り、休日はしっかり心身を休めるリズムを保つことが安定就労のポイントです。';
+        ? '記録では疲れ・体調・不安などに関する様子が見られます。負荷がかかりやすい場面と、効果的だった休憩・切り替え方法を担当者が具体的に追記してください。'
+        : '疲れや不調のサインは記録からは読み取れませんでした。担当者が様子を確認して記入してください。';
 
       var accommodationsText =
-        '・新しい業務や手順を覚える際は、口頭だけでなくメモを取れる時間や簡単な手順表があると安心して取り組めます。\n' +
-        '・指示は「優先順位」や「終わりの目安」を具体的に伝えていただくと、迷わず正確に力を発揮できます。\n' +
-        '・就職後しばらくの間は、短い時間でも定期的に「困っていることはないか」と声をかけていただけると、早めの相談・定着につながります。';
+        '※以下は一般的な候補です。実際に効果的だった配慮だけを残し、担当者が確認して書き換えてください。\n' +
+        '・新しい業務や手順を覚える際は、口頭だけでなくメモを取れる時間や簡単な手順表があると安心して取り組める場合があります。\n' +
+        '・指示は「優先順位」や「終わりの目安」を具体的に伝えると、迷わず取り組める場合があります。';
 
       var selfAdvocacyText =
+        '※以下はフレーズ例の候補です。ご本人と相談して、実際に使いたい表現だけを残してください。\n' +
         '・「初めて行う作業は、手順をメモに書き留めてから進めてもよろしいでしょうか。」\n' +
-        '・「複数の作業が重なったときは、どちらを優先すべきか確認させていただけると助かります。」\n' +
-        '・「少し疲れを感じた際に、数分ほど切り替えの時間をいただくとその後の作業も集中して取り組めます。」';
+        '・「複数の作業が重なったときは、どちらを優先すべきか確認させていただけると助かります。」';
 
-      var overallText =
-        name + 'はこれまで当事業所での日々の取り組みを通じて、' + workPhrase + '着実にスキルと自信を積み重ねてこられました。' +
-        'ご自身のペースを大切にしながら誠実に業務へ向き合う姿勢は、' + jobPhrase + 'でも必ず大きな強みになります。' +
-        '新しい環境では慣れるまで緊張されることもあるかと思いますが、無理をしすぎずご自身の強みと工夫を活かして一歩ずつ進んでください。スタッフ一同、これからのご活躍を心より応援しております。';
+      var overallText = hasRecord || (st.attRate !== null && st.attRate !== undefined)
+        ? name + 'のこれまでの取り組みについては、上記の記録に基づく所見をご確認ください。' +
+          jobPhrase + 'でも、無理をしすぎずご自身のペースと工夫を活かして一歩ずつ進んでください。スタッフ一同、応援しております。' +
+          '（振り返りの具体的な内容は担当者が追記してください）'
+        : '記録が不足しているため、総合評価は担当者が様子を確認して記入してください。';
 
       return {
         rhythmText: rhythmText,
@@ -5100,6 +5112,32 @@
       try {
         var createdDate = document.getElementById('ev-date') ? document.getElementById('ev-date').value : today();
         if (!createdDate) { unlockUI(); await cAlert('作成日を入力してください'); return; }
+        if (_evalModalUserId && _evalModalUserId !== String(userId || '')) {
+          unlockUI(); await cAlert('表示中のシートの対象者が変わっています。保存していません。開き直してください。'); return;
+        }
+        // 空欄のまま保存しない（本文・評価項目は必須）
+        var _reqFields = [
+          ['ev-author', '記録作成者（担当）'], ['ev-period', '利用期間'],
+          ['ev-rhythm', '通所状況・体力の所見'], ['ev-caution', '注意点・疲れや不調のサイン'],
+          ['ev-accomm', '効果的だった配慮'], ['ev-overall', '総合評価・応援メッセージ']
+        ];
+        for (var _fi = 0; _fi < _reqFields.length; _fi++) {
+          var _fel = document.getElementById(_reqFields[_fi][0]);
+          if (!_fel || !_fel.value.trim()) {
+            unlockUI(); await cAlert('「' + _reqFields[_fi][1] + '」が空欄です。入力してから保存してください。');
+            if (_fel) _fel.focus();
+            return;
+          }
+        }
+        var _skillRows = _evalSkillRows.filter(function (r) { return (r.item || '').trim() || (r.detail || '').trim(); });
+        if (_skillRows.length === 0) {
+          unlockUI(); await cAlert('強み・作業スキル評価が空欄です。少なくとも1項目入力してから保存してください。'); return;
+        }
+        for (var _si = 0; _si < _skillRows.length; _si++) {
+          if (!(_skillRows[_si].item || '').trim() || !(_skillRows[_si].detail || '').trim()) {
+            unlockUI(); await cAlert('強み・作業スキル評価の' + (_si + 1) + '項目目に空欄があります。項目名と具体的な強み・エピソードを入力してください。'); return;
+          }
+        }
         var sheet = {
           id: sheetId || ('ev_' + Date.now()),
           userId: userId,
@@ -5118,7 +5156,7 @@
           overallText: document.getElementById('ev-overall') ? document.getElementById('ev-overall').value.trim() : '',
           updatedAt: new Date().toISOString()
         };
-        var list = (_evalSheetsCache[userId] || _readEvalSheetsFromSettings(userId)).slice();
+        var list = _readEvalSheetsRaw(userId).slice();
         var idx = list.findIndex(function (x) { return x.id === sheet.id; });
         if (idx >= 0) list[idx] = sheet;
         else list.unshift(sheet);
@@ -5140,7 +5178,13 @@
       if (!await cConfirm('この評価・引き継ぎシートを削除しますか？')) return;
       if (!lockUI()) return;
       try {
-        var list = (_evalSheetsCache[userId] || _readEvalSheetsFromSettings(userId)).filter(function (x) { return x.id !== sheetId; });
+        // 削除墓標を残す（他端末の古い保存で復活しないように）
+        var list = _readEvalSheetsRaw(userId).map(function (x) {
+          return x.id === sheetId ? { id: x.id, _deleted: true, deletedAt: new Date().toISOString() } : x;
+        });
+        if (!list.some(function (x) { return x.id === sheetId; })) {
+          list.push({ id: sheetId, _deleted: true, deletedAt: new Date().toISOString() });
+        }
         await gas('updateSetting', _getEvalSettingKey(userId), JSON.stringify(list));
         S.settings = await gas('getSettings');
         _evalSheetsCache[userId] = _readEvalSheetsFromSettings(userId);
@@ -5440,7 +5484,7 @@
     async function applyAttendanceSign(userId) {
       var _sess = getSession() || {};
       if (!isAdminUser(_sess)) {
-        await cAlert('出勤サインの流用は管理者（友田または管理者権限）のみ利用可能です。');
+        await cAlert('出勤サインの流用は管理者のみ利用可能です。');
         return;
       }
       try {
@@ -7460,18 +7504,18 @@
         } catch (e) { }
       }
       var sess = typeof getSession === 'function' ? getSession() : null;
-      var defCreator = sess && sess.name ? '担当：' + sess.name : '担当：友田';
+      var defCreator = sess && sess.name ? '担当：' + sess.name : '担当：';
 
       return {
         creator: t.creator || extra.creator || defCreator,
         schedule: t.schedule || extra.schedule || '',
-        evalAccuracyRank: t.evalAccuracyRank || extra.evalAccuracyRank || '非常に良好（優）',
+        evalAccuracyRank: t.evalAccuracyRank || extra.evalAccuracyRank || '評価対象外',
         evalAccuracyText: t.evalAccuracyText || extra.evalAccuracyText || '',
-        evalSpeedRank: t.evalSpeedRank || extra.evalSpeedRank || '良好（良）',
+        evalSpeedRank: t.evalSpeedRank || extra.evalSpeedRank || '評価対象外',
         evalSpeedText: t.evalSpeedText || extra.evalSpeedText || '',
-        evalAutonomyRank: t.evalAutonomyRank || extra.evalAutonomyRank || '良好（良）',
+        evalAutonomyRank: t.evalAutonomyRank || extra.evalAutonomyRank || '評価対象外',
         evalAutonomyText: t.evalAutonomyText || extra.evalAutonomyText || '',
-        evalCommRank: t.evalCommRank || extra.evalCommRank || '順調（良）',
+        evalCommRank: t.evalCommRank || extra.evalCommRank || '評価対象外',
         evalCommText: t.evalCommText || extra.evalCommText || '',
         summary: t.summary || extra.summary || '',
         futurePlan: t.futurePlan || extra.futurePlan || '',
@@ -7506,8 +7550,8 @@
               '<td style="white-space:nowrap">' + esc(t.status || '予定') + '</td>' +
               '<td style="font-size:11px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(rep.notes || '') + '">' + esc(rep.notes || '−') + '</td>' +
               '<td style="white-space:nowrap;text-align:center">' +
-              '<button class="bg" onclick=\'openTrialReportModal(' + JSON.stringify(t).replace(/\'/g, "&#39;") + ')\' style="font-size:11px;padding:3px 7px;margin-right:3px;color:var(--pri);border-color:var(--pri)">📄 報告書</button>' +
-              '<button class="bg" onclick=\'openTrialModal(' + JSON.stringify(t).replace(/\'/g, "&#39;") + ')\' style="font-size:11px;padding:3px 7px;margin-right:3px">編集</button>' +
+              '<button class="bg" onclick=\'openTrialReportModal(' + jsonAttr(t) + ')\' style="font-size:11px;padding:3px 7px;margin-right:3px;color:var(--pri);border-color:var(--pri)">📄 報告書</button>' +
+              '<button class="bg" onclick=\'openTrialModal(' + jsonAttr(t) + ')\' style="font-size:11px;padding:3px 7px;margin-right:3px">編集</button>' +
               '<button class="br" onclick="delTrial(\'' + t.id + '\')" style="font-size:11px;padding:3px 7px">削除</button>' +
               '</td></tr>';
           }).join('')) + '</tbody></table></div></div><div id="tr-modal"></div>';
@@ -7534,7 +7578,7 @@
         '<div class="grid3">' +
         '<div class="field"><label>予定日 / 利用日 *</label><input type="date" id="tr-date" value="' + (d.date || '') + '" style="width:100%"></div>' +
         '<div class="field"><label>時間</label><input type="time" id="tr-time" value="' + (d.time || '') + '" style="width:100%"></div>' +
-        '<div class="field"><label>記録作成者（担当）</label><input id="tr-creator" value="' + esc(rep.creator) + '" style="width:100%" placeholder="担当：友田"></div>' +
+        '<div class="field"><label>記録作成者（担当）</label><input id="tr-creator" value="' + esc(rep.creator) + '" style="width:100%" placeholder="担当：氏名"></div>' +
         '</div>' +
         '<div class="grid3">' +
         '<div class="field"><label>お弁当</label><select id="tr-bento" style="width:100%">' + renderBentoOptions(d.bento) + '</select></div>' +
@@ -7588,6 +7632,7 @@
         '<option' + (rep.evalAccuracyRank === '良好（良）' ? ' selected' : '') + '>良好（良）</option>' +
         '<option' + (rep.evalAccuracyRank === '順調（良）' ? ' selected' : '') + '>順調（良）</option>' +
         '<option' + (rep.evalAccuracyRank === '課題あり' ? ' selected' : '') + '>課題あり</option>' +
+        '<option' + (rep.evalAccuracyRank === '評価対象外' ? ' selected' : '') + '>評価対象外</option>' +
         '</select></div>' +
         '</div>' +
         '<textarea id="tr-eval-accuracy-text" rows="2" style="width:100%;font-size:12px" placeholder="具体的なご様子・ストレングス（指先の細かな動作が非常に安定しており大変正確です）">' + esc(rep.evalAccuracyText) + '</textarea>' +
@@ -7602,6 +7647,7 @@
         '<option' + (rep.evalSpeedRank === '良好（良）' ? ' selected' : '') + '>良好（良）</option>' +
         '<option' + (rep.evalSpeedRank === '順調（良）' ? ' selected' : '') + '>順調（良）</option>' +
         '<option' + (rep.evalSpeedRank === '課題あり' ? ' selected' : '') + '>課題あり</option>' +
+        '<option' + (rep.evalSpeedRank === '評価対象外' ? ' selected' : '') + '>評価対象外</option>' +
         '</select></div>' +
         '</div>' +
         '<textarea id="tr-eval-speed-text" rows="2" style="width:100%;font-size:12px" placeholder="具体的なご様子・ストレングス（慣れない作業内容であっても理解が早くスピード感があります）">' + esc(rep.evalSpeedText) + '</textarea>' +
@@ -7616,6 +7662,7 @@
         '<option' + (rep.evalAutonomyRank === '良好（良）' ? ' selected' : '') + '>良好（良）</option>' +
         '<option' + (rep.evalAutonomyRank === '順調（良）' ? ' selected' : '') + '>順調（良）</option>' +
         '<option' + (rep.evalAutonomyRank === '課題あり' ? ' selected' : '') + '>課題あり</option>' +
+        '<option' + (rep.evalAutonomyRank === '評価対象外' ? ' selected' : '') + '>評価対象外</option>' +
         '</select></div>' +
         '</div>' +
         '<textarea id="tr-eval-autonomy-text" rows="2" style="width:100%;font-size:12px" placeholder="具体的なご様子・ストレングス（休憩のタイミングをご自身で判断・実施できるセルフコントロール能力があります）">' + esc(rep.evalAutonomyText) + '</textarea>' +
@@ -7630,6 +7677,7 @@
         '<option' + (rep.evalCommRank === '良好（良）' ? ' selected' : '') + '>良好（良）</option>' +
         '<option' + (rep.evalCommRank === '順調（良）' ? ' selected' : '') + '>順調（良）</option>' +
         '<option' + (rep.evalCommRank === '課題あり' ? ' selected' : '') + '>課題あり</option>' +
+        '<option' + (rep.evalCommRank === '評価対象外' ? ' selected' : '') + '>評価対象外</option>' +
         '</select></div>' +
         '</div>' +
         '<textarea id="tr-eval-comm-text" rows="2" style="width:100%;font-size:12px" placeholder="具体的なご様子・ストレングス（当初は緊張が見られましたが、会話を通じて徐々にリラックスされました）">' + esc(rep.evalCommText) + '</textarea>' +
@@ -7684,7 +7732,16 @@
 
     async function generateTrialReportWithAI() {
       var btn = document.getElementById('tr-ai-btn');
-      var name = (document.getElementById('tr-name') ? document.getElementById('tr-name').value : '').trim() || 'ご利用者';
+      var genNameEl = document.getElementById('tr-name');
+      var name = (genNameEl ? genNameEl.value : '').trim() || 'ご利用者';
+      var genDate = document.getElementById('tr-date') ? document.getElementById('tr-date').value : '';
+      function targetSwitched() {
+        var nowEl = document.getElementById('tr-name');
+        if (!nowEl || nowEl !== genNameEl) return true;
+        if ((nowEl.value.trim() || 'ご利用者') !== name) return true;
+        var nowDate = document.getElementById('tr-date') ? document.getElementById('tr-date').value : '';
+        return nowDate !== genDate;
+      }
       var type = (document.getElementById('tr-type') ? document.getElementById('tr-type').value : '体験');
 
       // Collect schedule rows
@@ -7715,6 +7772,11 @@
 
       try {
         var aiOutcome = await _callAiForTrialReport(name, type, rows);
+        if (aiOutcome.cancelled) { alert('AIへの送信を取り消しました（定型文への置き換えもしていません）'); return; }
+        if (targetSwitched()) {
+          alert('生成中に対象者が切り替わったため、生成結果は破棄しました。対象を確認して再度実行してください。');
+          return;
+        }
         var aiResult = aiOutcome.ok ? aiOutcome.parsed : _generateReportWithLocalAI(name, type, rows);
 
         if (aiResult) {
@@ -7755,106 +7817,77 @@
     }
 
     async function _callAiForTrialReport(name, type, rows) {
-      var schedText = rows.map(function (r) {
-        return (r.time ? '[' + r.time + '] ' : '') + (r.item ? r.item + ': ' : '') + (r.detail || '');
-      }).join('\n');
-      schedText = _porteAiScrubName(schedText, name);
-      if (schedText.length > 6000) schedText = schedText.slice(0, 6000) + '…';
-      var prompt = 'あなたは障害福祉（就労継続支援B型事業所）のプロのサービス管理責任者です。\n' +
-        '以下の体験利用者の当日のタイムスケジュール・支援経過記録を元に、体験利用報告書のアセスメント評価（4項目）と総合所見、今後の支援方針を作成し、指定のJSONフォーマットのみで返答してください。\n\n' +
-        '【厳守事項】\n' +
-        '・対象者の氏名は伏せてあります。本文で対象者を指すときは必ず「ご本人様」と書き、実名・イニシャルを推測して書かないこと。\n' +
-        '・経過記録に無い事実・数値・エピソードを作らないこと。記録から判断できない項目は控えめな評価にし、その旨が分かる書き方にすること。\n' +
-        '・医療的な診断・服薬・治療に関する助言を書かないこと。\n' +
-        '・評価は記録の具体的な様子を根拠にし、根拠のない高評価を並べないこと。\n\n' +
-        '【対象者（氏名は伏せてあります）】種別: ' + type + '\n' +
-        '【当日の経過記録（氏名伏せ）】:\n' + schedText + '\n\n' +
-        '【出力JSONフォーマット】:\n' +
-        '{\n' +
-        '  "accuracyRank": "非常に良好（優）",\n' +
-        '  "accuracyText": "作業精度・手先の器用さについての具体的内容（80〜140文字）",\n' +
-        '  "speedRank": "良好（良）",\n' +
-        '  "speedText": "作業速度・持続力についての具体的内容（80〜140文字）",\n' +
-        '  "autonomyRank": "良好（良）",\n' +
-        '  "autonomyText": "自律性・自己管理についての具体的内容（80〜140文字）",\n' +
-        '  "commRank": "順調（良）",\n' +
-        '  "commText": "コミュニケーション・環境適応についての具体的内容（80〜140文字）",\n' +
-        '  "summary": "本日の体験利用の総括（200文字程度）",\n' +
-        '  "futurePlan": "今後の支援・ステップアップの方向性提案（1. ..., 2. ..., 3. ...）"\n' +
-        '}\n' +
-        '※各Rankは必ず「非常に良好（優）」「良好（良）」「順調（良）」「課題あり」のいずれかを使用してください。';
-      var ranks = ['非常に良好（優）', '良好（良）', '順調（良）', '課題あり'];
-      var outcome = await _porteAiCallJson('trial_report', prompt, function (parsed) {
+      var fields = {
+        trialType: type || '体験',
+        scheduleRows: (rows || []).slice(0, 30).map(function (r) {
+          return { time: r.time || '', item: r.item || '', detail: String(r.detail || '').slice(0, 1000) };
+        })
+      };
+      var ranks = ['非常に良好（優）', '良好（良）', '順調（良）', '課題あり', '評価対象外'];
+      var outcome = await _porteAiCallJson('trial_report', fields, function (parsed) {
         var problems = [];
         if (!parsed || typeof parsed !== 'object') return ['JSONとして読み取れませんでした'];
         [['accuracyRank', 'accuracyText'], ['speedRank', 'speedText'],
          ['autonomyRank', 'autonomyText'], ['commRank', 'commText']].forEach(function (pair) {
-          if (ranks.indexOf(String(parsed[pair[0]] || '').trim()) < 0) problems.push('「' + pair[0] + '」が指定の4種にありません');
+          if (ranks.indexOf(String(parsed[pair[0]] || '').trim()) < 0) problems.push('「' + pair[0] + '」が指定の5種にありません');
           if (!String(parsed[pair[1]] || '').trim()) problems.push('「' + pair[1] + '」が空です');
         });
         if (!String(parsed.summary || '').trim()) problems.push('「summary」が空です');
         if (!String(parsed.futurePlan || '').trim()) problems.push('「futurePlan」が空です');
         return problems;
-      });
+      }, { extraUsers: name && name !== 'ご利用者' ? [name] : [] });
       if (outcome.ok) outcome.parsed = _porteAiRestoreName(outcome.parsed, name === 'ご利用者' ? '' : name);
       return outcome;
     }
 
     function _generateReportWithLocalAI(name, type, rows) {
+      // 定型文は経過記録にある根拠だけを書く。根拠が無い項目は評価対象外。
       var allText = rows.map(function (r) { return (r.item || '') + ' ' + (r.detail || ''); }).join(' ');
+      var detailText = rows.map(function (r) { return r.detail || ''; }).join(' ');
+      var NO_EVIDENCE = '経過記録からは判断できないため、担当者が様子を確認して記入してください。';
 
-      var isAccurate = /丁寧|正確|細か|綺麗|確実|乱れ|ビーズ|シール|確認|良好|高い|手先/i.test(allText);
-      var isFast = /早|スピード|スムーズ|集中|持続|意欲|ペース|効率|しっかり/i.test(allText);
-      var isAutonomous = /自律|セルフ|自分|指示|理解|休憩|ペース配分|体調|落ち着/i.test(allText);
-      var isComm = /挨拶|会話|コミュニケーション|笑顔|ハキハキ|質問|報告|応答|説明|合流|楽し/i.test(allText);
-      var isTired = /疲労|疲れ|パニック|緊張|不安|戸惑い/i.test(allText);
+      var isAccurate = /丁寧|正確|細か|綺麗|確実|確認|手先/.test(detailText);
+      var isFast = /早|スピード|スムーズ|集中|持続|ペース|効率/.test(detailText);
+      var isAutonomous = /自分|指示|理解|休憩|ペース配分|体調|落ち着/.test(detailText);
+      var isComm = /挨拶|会話|コミュニケーション|笑顔|質問|報告|応答|説明|楽し/.test(detailText);
+      var isTired = /疲労|疲れ|パニック|緊張|不安|戸惑い/.test(detailText);
 
-      var accuracyRank = isAccurate ? '非常に良好（優）' : '良好（良）';
-      var speedRank = isFast ? '非常に良好（優）' : '良好（良）';
-      var autonomyRank = isAutonomous ? '非常に良好（優）' : '良好（良）';
-      var commRank = isComm ? '非常に良好（優）' : (isTired ? '順調（良）' : '良好（良）');
+      function rank(evidence) { return evidence ? '良好（良）' : '評価対象外'; }
+      var accuracyText = isAccurate
+        ? '経過記録では、丁寧さ・正確さに関する様子が見られます。具体的な作業内容と仕上がりは担当者が追記してください。'
+        : NO_EVIDENCE;
+      var speedText = isFast
+        ? '経過記録では、集中・持続・ペースに関する様子が見られます。具体的な作業量や時間は担当者が追記してください。'
+        : NO_EVIDENCE;
+      var autonomyText = isAutonomous
+        ? '経過記録では、指示の理解・休憩や体調の調整に関する様子が見られます。具体的な場面は担当者が追記してください。'
+        : NO_EVIDENCE;
+      var commText = isComm
+        ? '経過記録では、挨拶・会話・報告などに関する様子が見られます。具体的な場面は担当者が追記してください。'
+        : (isTired
+          ? '経過記録では緊張・不安・疲れに関する様子が見られます。その後の変化と効果的だった声かけを担当者が追記してください。'
+          : NO_EVIDENCE);
 
-      var accuracyText = isAccurate ?
-        '作業工程や指示内容に対する理解が深く、細かな作業においても丁寧かつ正確に取り組むことができておられました。手先の器用さと正確さが大きな強みです。' :
-        '作業手順を一つひとつ慎重に確認しながら取り組まれており、大きなミスもなく安定した仕上がりを維持できておられました。';
+      var summaryStr = name + '様の本日（' + type + '）の経過は、上記のタイムスケジュール記録のとおりです。' +
+        (isTired ? '緊張・不安・疲れに関する記録があるため、その経過と対応を担当者が具体的に追記してください。'
+                 : '総合所見は、経過記録を確認して担当者が記入してください。');
 
-      var speedText = isFast ?
-        '作業の呑み込みが早く、一定の集中力を保ちながら非常に良いペースで作業を進めることができておられました。作業持続力にも優れています。' :
-        'ご自身のペースを無理なく保ちながら、最後まで途切れることなく継続して作業に取り組むことができておられました。';
-
-      var autonomyText = isAutonomous ?
-        '指示を受けた後の行動がスムーズで、作業と休憩の切り替えや体調管理など、自律した姿勢でセルフコントロールが図れておられます。' :
-        '作業時間の終了や休憩のタイミングを意識して動かれており、周囲の状況をみながら自主的に取り組む姿勢が見られました。';
-
-      var commText = isComm ?
-        '来所時の挨拶から作業中の質疑応答まで、明るくハキハキとしたコミュニケーションが見られ、環境に大変よく適応されておられました。' :
-        (isTired ?
-          '最初は少し緊張されたご様子も見られましたが高、スタッフとのやり取りや時間の経過とともに表情も和らぎ、落ち着いて過ごすことができておられました。' :
-          'スタッフや周囲の利用者とのやり取りも穏やかで、必要に応じた報告・連絡をスムーズにおこなうことができておられます。');
-
-      var summaryStr = name + '様の本日（' + type + '）におきましては、';
-      if (isTired) {
-        summaryStr += '当初はやや緊張されたご様子も窺えましたが、時間の経過に伴い環境に馴染まれ、各作業行程に真面目に取り組まれておられました。';
-      } else {
-        summaryStr += '終始穏やかで集中したご様子が見られ、提示された作業やタイムスケジュールに大変スムーズに適応されておられました。';
-      }
-      summaryStr += '特に手先の丁寧さや作業への集中力が高く評価でき、大きな疲労感や混乱もなく無事にスケジュールを完了されました。';
-
-      var futurePlanStr = '1. 【作業面の展開】\n' +
-        (isAccurate ? '手先の器用さと丁寧さを活かせる作業工程（ビーズ仕分け・検品等）を中心にステップアップを図ります。' : '丁寧さを活かしつつ、得意な作業から少しずつバリエーションを広げていきます。') + '\n\n' +
-        '2. 【通所リズム・自己管理の定着】\n' +
-        '無理のない通所ペース（週2〜3日等）からスタートし、体調や疲労度をモニタリングしながら安定した通所リズムを確立します。\n\n' +
+      var futurePlanStr = '1. 【作業面】\n' +
+        (isAccurate ? '記録で見られた丁寧さ・正確さを活かせる作業工程を、ご本人の希望を確認しながら検討します。'
+                    : 'ご本人の希望と得意な作業を確認しながら、無理のない作業工程を検討します。') + '\n\n' +
+        '2. 【通所リズム・自己管理】\n' +
+        'ご本人の希望と体調を確認しながら、無理のない通所ペースを相談して決めます。\n\n' +
         '3. 【環境適応・支援体制】\n' +
-        'スタッフとの報連相を継続的にサポートし、安心して本来の強みを発揮できるよう環境設定を行います。';
+        '困りごとを相談しやすい体制を整え、必要な配慮をご本人と確認しながら進めます。';
 
       return {
-        accuracyRank: accuracyRank,
+        accuracyRank: rank(isAccurate),
         accuracyText: accuracyText,
-        speedRank: speedRank,
+        speedRank: rank(isFast),
         speedText: speedText,
-        autonomyRank: autonomyRank,
+        autonomyRank: rank(isAutonomous),
         autonomyText: autonomyText,
-        commRank: commRank,
+        commRank: rank(isComm),
         commText: commText,
         summary: summaryStr,
         futurePlan: futurePlanStr
@@ -7899,7 +7932,7 @@
         '<h3 style="margin:0;color:var(--pri)">📄 体験利用報告書 プレビュー</h3>' +
         '<div style="display:flex;gap:8px">' +
         '<button class="bp" onclick="printTrialReport()" style="padding:8px 18px">🖨️ 印刷</button>' +
-        '<button class="bg" onclick=\'openTrialModal(' + JSON.stringify(t).replace(/\'/g, "&#39;") + ')\'>✏️ 編集画面に戻る</button>' +
+        '<button class="bg" onclick=\'openTrialModal(' + jsonAttr(t) + ')\'>✏️ 編集画面に戻る</button>' +
         '<button class="bg" onclick="closeModal(\'tr-modal\')">閉じる</button>' +
         '</div>' +
         '</div>' +
@@ -8048,7 +8081,25 @@
       var notesEl = document.getElementById('tr-notes');
       var userNotes = notesEl ? notesEl.value : '';
 
-      if (!name || !date) { await cAlert('氏名と予定日は必須です'); unlockUI(); return null; }
+      if (!name.trim() || !date) { await cAlert('氏名と予定日は必須です'); unlockUI(); return null; }
+      // 報告書として保存する場合（完了・一部入力あり・プレビュー時）は空欄を許さない。
+      // 予定だけの登録（報告書欄が全て空欄・未完了）は従来どおり保存できる。
+      var _reportFields = [
+        [evalAccuracyText, '作業精度・手先の器用さ'], [evalSpeedText, '作業速度・持続力'],
+        [evalAutonomyText, '自律性・自己管理'], [evalCommText, 'コミュニケーション・環境適応'],
+        [summary, '本日の体験利用の総括'], [futurePlan, '今後の支援・ステップアップの方向性提案']
+      ];
+      var _anyReport = _reportFields.some(function (f) { return String(f[0] || '').trim(); });
+      var _hasSchedDetail = schedRows.some(function (r) { return String(r.detail || '').trim(); });
+      if (status === '完了' || _anyReport || returnSavedObjectOnly) {
+        var _missing = _reportFields.filter(function (f) { return !String(f[0] || '').trim(); })
+          .map(function (f) { return f[1]; });
+        if (!_hasSchedDetail) _missing.unshift('当日の経過・タイムスケジュールの「ご様子・支援経過」');
+        if (_missing.length) {
+          await cAlert('報告書の次の項目が空欄です。入力してから保存してください：\n・' + _missing.join('\n・'));
+          unlockUI(); return null;
+        }
+      }
 
       var extraObj = {
         creator: creator,
@@ -13047,7 +13098,7 @@
         '  <div style="background:#faf8f5;border:1.5px solid #ded5cc;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:11.5px;line-height:1.6">' +
         '    <div style="display:flex;justify-content:space-between;border-bottom:1px solid #e5ded5;padding-bottom:6px;margin-bottom:6px">' +
         '      <div><strong>事業所名：</strong>' + esc(facName) + '　|　<strong>作業場所：</strong>訓練・作業室内 コーヒー専用テーブル</div>' +
-        '      <div><strong>衛生管理責任者：</strong>友田 篤賜</div>' +
+        '      <div><strong>衛生管理責任者：</strong>' + esc((getSession() || {}).name || '') + '</div>' +
         '    </div>' +
         '    <div><strong>運用ルール：</strong>作業日ごとに1行記録（良／不良／該当なし）。異常時は対象品を保留し、下段「異常・是正記録」へ記入。</div>' +
         '  </div>' +
@@ -13128,7 +13179,7 @@
         '  <div style="background:#faf8f5;border:1.5px solid #ded5cc;border-radius:8px;padding:12px 14px;margin-bottom:14px;font-size:11.5px;line-height:1.6">' +
         '    <div style="display:flex;justify-content:space-between;border-bottom:1px solid #e5ded5;padding-bottom:6px;margin-bottom:6px">' +
         '      <div><strong>管理目的：</strong>生豆の受入から焙煎・包装・出荷までを1行で行う、ロット追跡（トレーサビリティ）と品質を管理</div>' +
-        '      <div><strong>責任者：</strong>友田 篤賜</div>' +
+        '      <div><strong>責任者：</strong>' + esc((getSession() || {}).name || '') + '</div>' +
         '    </div>' +
         '    <div><strong>記録ルール：</strong>製造ロットID例：261113-01（年月日-連番）／ 判定欄は「良／不良」を入力 ／ 異常時は特記事項に記載。</div>' +
         '  </div>' +
@@ -13239,7 +13290,7 @@
         pestControlCheck: '良',
         reflection: '',
         checkDate: today(),
-        managerName: '友田 篤賜'
+        managerName: ((getSession() || {}).name || '')
       };
 
       var h = '';
@@ -13266,7 +13317,7 @@
         '      <div style="display:flex;justify-content:space-between;align-items:center">' +
         '        <div style="display:flex;gap:16px;align-items:center">' +
         '          <label style="font-size:12px;color:var(--sub)">確認日: <input type="date" id="hm-date" value="' + (curMonthCheck.checkDate || today()) + '"></label>' +
-        '          <label style="font-size:12px;color:var(--sub)">責任者確認: <input type="text" id="hm-manager" value="' + esc(curMonthCheck.managerName || '友田 篤賜') + '" style="width:120px"></label>' +
+        '          <label style="font-size:12px;color:var(--sub)">責任者確認: <input type="text" id="hm-manager" value="' + esc(curMonthCheck.managerName || ((getSession() || {}).name || '')) + '" style="width:120px"></label>' +
         '        </div>' +
         '        <button type="submit" class="bp" style="padding:8px 20px;font-weight:700">💾 月次点検を保存</button>' +
         '      </div>' +
@@ -13360,7 +13411,15 @@
 
     function el(id) { return document.getElementById(id); }
 
+    var _haccpSubmitInFlight = {};
+    function _haccpBeginSubmit(name) {
+      if (_haccpSubmitInFlight[name]) return false;
+      _haccpSubmitInFlight[name] = true;
+      return true;
+    }
+    function _haccpEndSubmit(name) { delete _haccpSubmitInFlight[name]; }
     async function saveHaccpMonthlyRecordForm() {
+      if (!_haccpBeginSubmit('monthly')) return;
       try {
         var curYear = _haccpMonth.slice(0, 4);
         var record = {
@@ -13378,7 +13437,8 @@
         var key = 'haccp_monthly_' + curYear;
         var list = await getHaccpJson(key, []);
         var idx = list.findIndex(function (x) { return x.ym === record.ym; });
-        if (idx >= 0) list[idx] = record;
+        /* 画面に無い既存項目を落とさない */
+        if (idx >= 0) list[idx] = Object.assign({}, list[idx], record);
         else list.push(record);
         await saveHaccpJson(key, list);
 
@@ -13386,7 +13446,7 @@
         renderHaccp(document.getElementById('content'));
       } catch (e) {
         await cAlert('月次点検の保存に失敗しました: ' + e);
-      }
+      } finally { _haccpEndSubmit('monthly'); }
     }
 
     // ─── モーダル編集（日常衛生 / 焙煎ロット / 異常是正） ─────────
@@ -13420,7 +13480,7 @@
 
       var dateVal = r ? r.date : today();
       var workerVal = r ? r.workerName : '';
-      var staffVal = r ? r.staffName : ((getSession() || {}).name || '友田 篤賜');
+      var staffVal = r ? r.staffName : ((getSession() || {}).name || '');
       var notesVal = r ? r.notes : '';
 
       var h = '<div id="haccp-edit-modal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:9999;display:flex;justify-content:center;align-items:center;padding:16px">' +
@@ -13455,28 +13515,42 @@
     }
 
     async function submitHaccpDailyModal(editId) {
+      if (!_haccpBeginSubmit('daily')) return;
       try {
       var dateStr = el('med-date').value;
       var ym = dateStr.slice(0, 7);
       var key = 'haccp_hygiene_' + ym;
       var list = await getHaccpJson(key, []);
 
-      var record = {
+      var existing = editId ? list.find(function (x) { return x.id === editId; }) : null;
+      var normExisting = existing ? _normHaccpDaily(existing) : null;
+      var workerName = el('med-worker').value;
+      /* 既存記録の上に編集項目だけ重ねる（answers・workerId・afterClean・
+         createdAt など画面に無い項目を落とさない） */
+      var record = Object.assign({}, existing || {}, {
         id: editId || ('hh_' + Date.now() + Math.random().toString(36).substr(2, 4)),
         date: dateStr,
-        workerId: '',
-        workerName: el('med-worker').value,
+        workerId: (existing && existing.workerName === workerName) ? (existing.workerId || '') : '',
+        workerName: workerName,
         healthCheck: el('med-health').value,
         handWash: el('med-wash').value,
         tableClean: el('med-clean').value,
         pestForeign: el('med-pest').value,
         areaSeparation: el('med-area').value,
         fireSafety: el('med-fire').value,
-        afterClean: '良',
+        afterClean: normExisting ? (normExisting.afterClean || '良') : '良',
         notes: el('med-notes').value,
         staffName: el('med-staff').value,
-        createdAt: new Date().toISOString()
-      };
+        verifierName: el('med-staff').value,
+        createdAt: (existing && existing.createdAt) || new Date().toISOString()
+      });
+      if (existing && existing.answers && typeof existing.answers === 'object') {
+        record.answers = Object.assign({}, existing.answers, {
+          q_health: record.healthCheck, q_wash: record.handWash, q_table: record.tableClean,
+          q_foreign: record.pestForeign, q_other: record.areaSeparation, q_fire: record.fireSafety,
+          q_clean: record.afterClean
+        });
+      }
 
       var idx = list.findIndex(function (x) { return x.id === record.id; });
       if (idx >= 0) list[idx] = record;
@@ -13487,6 +13561,7 @@
       toast('✅ 衛生記録を保存しました');
       renderHaccpDailyTab(document.getElementById('haccp-body'));
       } catch (e) { await cAlert('衛生記録の保存に失敗しました: ' + ((e && e.message) || e)); }
+      finally { _haccpEndSubmit('daily'); }
     }
 
     async function deleteHaccpDailyRecordPc(id, date) {
@@ -13591,9 +13666,11 @@
     }
 
     async function submitHaccpRoastModal(editId) {
+      if (!_haccpBeginSubmit('roast')) return;
       try {
       var list = await getHaccpJson('haccp_roast_batches', []);
-      var record = {
+      var existing = editId ? list.find(function (x) { return x.id === editId; }) : null;
+      var record = Object.assign({}, existing || {}, {
         id: editId || ('hr_' + Date.now() + Math.random().toString(36).substr(2, 4)),
         lotId: el('mro-lot').value,
         beanOrigin: el('mro-origin').value,
@@ -13615,8 +13692,8 @@
         labelCheck: el('mro-label').value,
         shipDate: el('mro-ship-date').value,
         shipNotes: el('mro-notes').value,
-        createdAt: new Date().toISOString()
-      };
+        createdAt: (existing && existing.createdAt) || new Date().toISOString()
+      });
 
       var idx = list.findIndex(function (x) { return x.id === record.id; });
       if (idx >= 0) list[idx] = record;
@@ -13627,6 +13704,7 @@
       toast('✅ ロット台帳を保存しました');
       renderHaccpRoastTab(document.getElementById('haccp-body'));
       } catch (e) { await cAlert('ロット台帳の保存に失敗しました: ' + ((e && e.message) || e)); }
+      finally { _haccpEndSubmit('roast'); }
     }
 
     async function deleteHaccpRoastPc(id) {
@@ -13667,7 +13745,7 @@
         '      <div class="field"><label>再発防止策</label><input type="text" id="minc-prevent" value="' + esc(inc ? inc.prevention : '') + '"></div>' +
         '    </div>' +
         '    <div class="grid2" style="margin-bottom:14px">' +
-        '      <div class="field"><label>責任者氏名</label><input type="text" id="minc-mgr" value="' + esc(inc ? inc.manager : '友田 篤賜') + '"></div>' +
+        '      <div class="field"><label>責任者氏名</label><input type="text" id="minc-mgr" value="' + esc(inc ? inc.manager : ((getSession() || {}).name || '')) + '"></div>' +
         '      <div class="field"><label>完了確認日</label><input type="date" id="minc-cdate" value="' + (inc ? inc.completeDate : today()) + '"></div>' +
         '    </div>' +
         '    <div style="display:flex;justify-content:flex-end;gap:10px">' +
@@ -13681,9 +13759,11 @@
     }
 
     async function submitHaccpIncidentModal(editId) {
+      if (!_haccpBeginSubmit('incident')) return;
       try {
       var list = await getHaccpJson('haccp_incidents', []);
-      var record = {
+      var existing = editId ? list.find(function (x) { return x.id === editId; }) : null;
+      var record = Object.assign({}, existing || {}, {
         id: editId || ('hi_' + Date.now() + Math.random().toString(36).substr(2, 4)),
         date: el('minc-date').value,
         process: el('minc-process').value,
@@ -13695,8 +13775,8 @@
         prevention: el('minc-prevent').value,
         manager: el('minc-mgr').value,
         completeDate: el('minc-cdate').value,
-        createdAt: new Date().toISOString()
-      };
+        createdAt: (existing && existing.createdAt) || new Date().toISOString()
+      });
 
       var idx = list.findIndex(function (x) { return x.id === record.id; });
       if (idx >= 0) list[idx] = record;
@@ -13707,6 +13787,7 @@
       toast('✅ 異常・是正記録を保存しました');
       renderHaccpMonthlyTab(document.getElementById('haccp-body'));
       } catch (e) { await cAlert('異常・是正記録の保存に失敗しました: ' + ((e && e.message) || e)); }
+      finally { _haccpEndSubmit('incident'); }
     }
 
     async function deleteHaccpIncidentPc(id) {
@@ -13765,7 +13846,7 @@
         '<td style="text-align:center;padding:4px">' + esc(mCheck.pestControlCheck || '良') + '</td>' +
         '<td style="padding:4px 6px">' + esc(mCheck.reflection || '日常衛生・製造点検ともに良好に実施。') + '</td>' +
         '<td style="text-align:center;padding:4px">' + esc(mCheck.checkDate || '') + '</td>' +
-        '<td style="text-align:center;padding:4px">' + esc(mCheck.managerName || '友田 篤賜') + '</td>' +
+        '<td style="text-align:center;padding:4px">' + esc(mCheck.managerName || '') + '</td>' +
         '</tr>';
 
       // 3. 異常是正行
@@ -13805,7 +13886,7 @@
         '  <tr>' +
         '    <th style="width:14%;padding:4px">事業所名</th><td style="width:26%;padding:4px">' + esc(facName) + '</td>' +
         '    <th style="width:12%;padding:4px">作業場所</th><td style="width:24%;padding:4px">訓練・作業室内 コーヒー専用テーブル</td>' +
-        '    <th style="width:14%;padding:4px">衛生管理責任者</th><td style="width:10%;padding:4px;text-align:center">友田 篤賜</td>' +
+        '    <th style="width:14%;padding:4px">衛生管理責任者</th><td style="width:10%;padding:4px;text-align:center">' + esc(mCheck.managerName || '') + '</td>' +
         '  </tr>' +
         '  <tr>' +
         '    <th style="padding:4px">対象年月</th><td style="padding:4px;font-weight:700">' + ymLabel + '</td>' +
@@ -13902,7 +13983,7 @@
         '  <tr>' +
         '    <th style="width:8%;padding:3px">事業所名</th><td style="width:22%;padding:3px">' + esc(facName) + '</td>' +
         '    <th style="width:8%;padding:3px">管理目的</th><td style="width:46%;padding:3px">生豆の受入から焙煎・包装・出荷までを1行で行う、ロット追跡（トレーサビリティ）と品質を管理</td>' +
-        '    <th style="width:8%;padding:3px">責任者</th><td style="width:8%;padding:3px;text-align:center">友田 篤賜</td>' +
+        '    <th style="width:8%;padding:3px">責任者</th><td style="width:8%;padding:3px;text-align:center"></td>' +
         '  </tr>' +
         '  <tr>' +
         '    <th style="padding:3px">記録ルール</th><td colspan="5" style="padding:3px">・製造ロットID例：261113-01（年月日-連番）　・判定／確認欄は「良／不良」を入力　・異常時等は特記事項欄等に記載（調整等可）</td>' +
@@ -15162,11 +15243,13 @@
             return;
           }
           showLoading('e-c', 'データを読み込み中...');
-          var u = S.users.find(function (x) { return x.id === uid; });
+          var u = S.users.find(function (x) { return String(x.id) === String(uid); }) ||
+            displayUsers.find(function (x) { return String(x.id) === String(uid); }) ||
+            { id: uid, name: '' };
           var att = await cachedGas('getAttendance', eM);
           if (!isCurrent()) return;
           var bentoPrice = Number(S.settings.bentoPrice) || 100;
-          var recs = att.filter(function (a) { return String(a.userId) === uid && ['出席', '遅刻', '早退'].indexOf(a.status) >= 0; });
+          var recs = att.filter(function (a) { return String(a.userId) === String(uid) && ['出席', '遅刻', '早退'].indexOf(a.status) >= 0; });
           var closedDaysP = [];
           try { closedDaysP = await cachedGas('getClosedDays', eM) || []; } catch (e) { closedDaysP = []; }
           var sumP = calcUserWageSummary(u, att, eM, closedDaysP, bentoPrice);
@@ -16902,7 +16985,7 @@
         });
         qualDisp = parts.join('');
       }
-      return '<tr style="' + st + ';cursor:pointer" onclick=\'openSM(' + JSON.stringify(s).replace(/\'/g, "&#39;") + ')\'>' +
+      return '<tr style="' + st + ';cursor:pointer" onclick=\'openSM(' + jsonAttr(s) + ')\'>' +
         '<td style="font-weight:600;white-space:nowrap">' + esc(s.name) + '</td>' +
         '<td style="white-space:nowrap">' + esc(s.role || '') + '</td>' +
         '<td style="white-space:nowrap">' + renderStaffPermBadge(s) + '</td>' +
@@ -18028,7 +18111,7 @@
               '<td style="font-size:11px;color:var(--sub)">' + esc(u.reason || '-') + '</td>' +
               '<td style="text-align:right;font-size:11px">' + u.days + '日</td>' +
               '<td></td>' +
-              ((_plSess && _plSess.name && _plSess.name.indexOf('友田') >= 0) ? '<td style="text-align:right"><button onclick="deletePLUsage(\'' + u.id + '\');event.stopPropagation()" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:11px">✕</button></td>' : '<td></td>') +
+              (_isAuthAdmin() ? '<td style="text-align:right"><button onclick="deletePLUsage(\'' + u.id + '\');event.stopPropagation()" style="background:none;border:none;color:#c62828;cursor:pointer;font-size:11px">✕</button></td>' : '<td></td>') +
               '</tr>';
           }).join('');
           h += '<tr id="' + detailId + '" style="display:none"><td colspan="6" style="padding:0"><table style="width:100%;font-size:12px;border-top:1px dashed #ddd">' +
@@ -18048,7 +18131,7 @@
         h += '<p style="color:var(--sub);padding:16px;text-align:center">取得記録がありません</p>';
       } else {
         var sorted = usages.slice().sort(function (a, b) { return (b.date || '').localeCompare(a.date || ''); });
-        var _isMgr = _plSess && _plSess.name && _plSess.name.indexOf('友田') >= 0;
+        var _isMgr = _isAuthAdmin();
         h += '<table style="font-size:12px"><thead><tr><th>取得日</th><th>日数</th><th>理由</th><th>充当付与回</th>' + (_isMgr ? '<th>操作</th>' : '') + '</tr></thead><tbody>';
         sorted.forEach(function (u) {
           h += '<tr><td>' + fmtDate(u.date) + '</td><td>' + u.days + '日</td><td>' + esc(u.reason || '-') + '</td>';
@@ -18147,7 +18230,7 @@
       a.download = '有給管理_' + String(s.name || '').replace(/[\\/:*?"<>|]/g, '_') + '_' + today() + '.csv'; a.click();
     }
 
-    // ─── スタッフ申請一覧・履歴（管理者・友田専用） ──────────────────
+    // ─── スタッフ申請一覧・履歴（管理者専用） ──────────────────
     var _reqFilterStaff = '', _reqFilterType = 'all', _reqFilterStatus = 'all', _reqFilterYM = '';
     var _cachedAdminRequests = null;
     var fmtD = function (s) { return typeof fmtDate === 'function' ? fmtDate(s) : (s || '-'); };
@@ -18156,7 +18239,7 @@
       var c = document.getElementById('staff-content');
       if (!c) return;
       if (!isAdminUser()) {
-        c.innerHTML = '<div class="card" style="padding:40px;text-align:center;color:#c62828">⚠️ この機能は管理者・友田のみ閲覧・操作可能です</div>';
+        c.innerHTML = '<div class="card" style="padding:40px;text-align:center;color:#c62828">⚠️ この機能は管理者のみ閲覧・操作可能です</div>';
         return;
       }
 
@@ -18662,8 +18745,10 @@
       if (!lockUI('手当設定を保存中...')) { loadW(); return; }
       try {
         var jsonStr = JSON.stringify(map);
-        await gas('saveSetting', 'userAllowanceMap', jsonStr);
-        S.settings.userAllowanceMap = jsonStr;
+        /* 保存側が他端末分とマージした値を画面キャッシュへ反映する。
+           マージ前の jsonStr で上書きすると2回目の保存で他端末分が消える。 */
+        var savedSetting = await gas('saveSetting', 'userAllowanceMap', jsonStr);
+        if (savedSetting && typeof savedSetting.value === 'string') S.settings.userAllowanceMap = savedSetting.value;
         window._customAllowanceMap[userId + '_' + alName] = next;
       } catch (e) {
         await cAlert('保存に失敗しました: ' + e);
@@ -21084,7 +21169,7 @@
 
       // 作業種別テーブル
       if (document.getElementById('wt-tb')) {
-        document.getElementById('wt-tb').innerHTML = S.workTypes.map(function (w) { return '<tr><td>' + esc(w.name) + '</td><td>¥' + Number(w.rate).toLocaleString() + '/h</td><td><button class="bg" onclick=\'openWT(' + JSON.stringify(w).replace(/\'/g, "&#39;") + ')\' style="font-size:11px;padding:3px 9px;margin-right:4px">編集</button><button class="br" onclick="delWT(\'' + w.id + '\')" style="font-size:11px;padding:3px 9px">削除</button></td></tr>'; }).join('');
+        document.getElementById('wt-tb').innerHTML = S.workTypes.map(function (w) { return '<tr><td>' + esc(w.name) + '</td><td>¥' + Number(w.rate).toLocaleString() + '/h</td><td><button class="bg" onclick=\'openWT(' + jsonAttr(w) + ')\' style="font-size:11px;padding:3px 9px;margin-right:4px">編集</button><button class="br" onclick="delWT(\'' + w.id + '\')" style="font-size:11px;padding:3px 9px">削除</button></td></tr>'; }).join('');
       }
       // 車両テーブル
       if (document.getElementById('vh-tb')) renderVhTable();
@@ -21312,7 +21397,7 @@
     function renderVhTable() {
       var el = document.getElementById('vh-tb'); if (!el) return;
       el.innerHTML = (S.vehicles || []).length === 0 ? '<tr><td colspan="5" style="text-align:center;color:var(--sub);padding:20px">車両が登録されていません</td></tr>' :
-        S.vehicles.map(function (v) { return '<tr><td style="font-weight:600">' + esc(v.name) + '</td><td>' + esc(v.type || '') + '</td><td>' + esc(v.capacity || '') + '名</td><td style="font-size:11px">' + esc(v.notes || '') + '</td><td><button class="bg" onclick=\'openVhModal(' + JSON.stringify(v).replace(/\'/g, "&#39;") + ')\' style="font-size:11px;padding:3px 9px;margin-right:4px">編集</button><button class="br" onclick="delVh(\'' + v.id + '\')" style="font-size:11px;padding:3px 9px">削除</button></td></tr>'; }).join('');
+        S.vehicles.map(function (v) { return '<tr><td style="font-weight:600">' + esc(v.name) + '</td><td>' + esc(v.type || '') + '</td><td>' + esc(v.capacity || '') + '名</td><td style="font-size:11px">' + esc(v.notes || '') + '</td><td><button class="bg" onclick=\'openVhModal(' + jsonAttr(v) + ')\' style="font-size:11px;padding:3px 9px;margin-right:4px">編集</button><button class="br" onclick="delVh(\'' + v.id + '\')" style="font-size:11px;padding:3px 9px">削除</button></td></tr>'; }).join('');
     }
     function openVhModal(v) {
       v = v || { name: '', type: '', capacity: '', notes: '' }; var isE = !!v.id;
@@ -22159,8 +22244,9 @@
       html += '<h1>' + y + '年' + m + '月 シフト表</h1>';
       // 凡例
       html += '<div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">';
+      var safeColor = function (c) { return /^[#a-zA-Z0-9(),. %]+$/.test(String(c || '')) ? esc(c) : '#666'; };
       pats.forEach(function (p) {
-        html += '<span style="background:' + p.color + ';color:#fff;padding:2px 8px;border-radius:8px;font-size:10px;font-weight:700">' + p.name + ' ' + p.startTime + '〜' + p.endTime + '</span>';
+        html += '<span style="background:' + safeColor(p.color) + ';color:#fff;padding:2px 8px;border-radius:8px;font-size:10px;font-weight:700">' + esc(p.name) + ' ' + esc(p.startTime) + '〜' + esc(p.endTime) + '</span>';
       });
       html += '</div>';
       html += '<table><thead><tr><th style="width:60px">氏名</th>';
@@ -22171,7 +22257,7 @@
       }
       html += '<th style="width:30px">日数</th></tr></thead><tbody>';
       activeStaff.forEach(function (s) {
-        html += '<tr><td style="text-align:left;padding:3px 4px;font-weight:600">' + s.name + '</td>';
+        html += '<tr><td style="text-align:left;padding:3px 4px;font-weight:600">' + esc(s.name) + '</td>';
         var cnt = 0;
         for (var d2 = 1; d2 <= dim; d2++) {
           var ds = _shiftYM + '-' + String(d2).padStart(2, '0');
@@ -22181,7 +22267,7 @@
           var patObj = pats.find(function (p) { return p.name === pat; });
           if (patObj) cnt++;
           html += '<td style="' + wkBg + '">';
-          if (patObj) html += '<span class="pat" style="background:' + patObj.color + '">' + patObj.name + '</span>';
+          if (patObj) html += '<span class="pat" style="background:' + safeColor(patObj.color) + '">' + esc(patObj.name) + '</span>';
           else if (pat === '有給') html += '<span class="pat" style="background:#1565c0">有給</span>';
           else if (pat === '有給（午前半休）') html += '<span class="pat" style="background:#1976d2">有給AM</span>';
           else if (pat === '有給（午後半休）') html += '<span class="pat" style="background:#0288d1">有給PM</span>';
@@ -22244,7 +22330,7 @@
           if ((t.content || '').length > 60) preview += '...';
           return '<tr><td style="font-weight:600">' + esc(t.name) + '</td>' +
             '<td style="font-size:11px;color:var(--sub);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(preview) + '</td>' +
-            '<td><button class="bg" onclick=\'openTplModal(' + JSON.stringify(t).replace(/\'/g, "&#39;") + ')\' style="font-size:11px;padding:3px 9px;margin-right:4px">編集</button>' +
+            '<td><button class="bg" onclick=\'openTplModal(' + jsonAttr(t) + ')\' style="font-size:11px;padding:3px 9px;margin-right:4px">編集</button>' +
             '<button class="br" onclick="delTpl(\'' + t.id + '\')" style="font-size:11px;padding:3px 9px">削除</button></td></tr>';
         }).join('') + '</tbody></table>';
     }

@@ -1,12 +1,12 @@
 <!DOCTYPE html>
 <html lang="ja">
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'sales_analytics'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="../Porte/supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'sales_analytics'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>📊 売上分析 | 駄菓子屋ひとつぎ</title>
 <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
 <link rel="apple-touch-icon" href="favicon-kuma.jpg">
-<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
 <style>
@@ -685,7 +685,10 @@ function renderRanking() {
       + '</div>'
       + '<div class="text-sm font-black text-right w-24 shrink-0" style="color:' + (colors[i] || '#94a3b8') + '">' + val + '</div>'
       + '</div>';
-  }).join('');
+  }).join('')
+    + (arr.length > 20
+      ? '<div class="text-xs text-slate-400 px-1 py-2">ほか ' + (arr.length - 20) + ' 件（全 ' + arr.length + ' 件中、上位20件を表示）</div>'
+      : '');
 }
 
 // ── 値段別構成 ─────────────────────────────────────
