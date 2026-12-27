@@ -16,5 +16,7 @@ window.HITOTSUGI_AUTH_CONFIG={
   {id:'dummy-staff-2',name:'職員B',role:'生活支援員'},
   {id:'dummy-staff-3',name:'職員C',role:'職業指導員'}
  ],
- loginPage:'index.html' /* セッション期限はauth-guard.js内の固定値 */
+ loginPage:'index.html', /* セッション期限はauth-guard.js内の固定値 */
+ // 未締め警告から除外する日（別日で売上を上げている日）。足す場合はここに追加する。
+ unclosedExcludedDates:['2026-04-07','2026-04-12','2026-08-18']
 };

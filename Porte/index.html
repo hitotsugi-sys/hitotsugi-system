@@ -10013,7 +10013,8 @@
       var td = today();
       var to = (!toDate || toDate > td) ? td : toDate;
       var from = fromDate || '';
-      var inRange = function (d) { return !!d && (!from || d >= from) && d <= to; };
+      var excluded = (window.HITOTSUGI_AUTH_CONFIG && HITOTSUGI_AUTH_CONFIG.unclosedExcludedDates) || [];
+      var inRange = function (d) { return !!d && (!from || d >= from) && d <= to && excluded.indexOf(d) === -1; };
       try {
         var sb = _getShopClient();
         if (sb && sb.rpc) {

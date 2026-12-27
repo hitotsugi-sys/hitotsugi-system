@@ -416,7 +416,8 @@ function renderUnclosed() {
     var d = normDateStr(r.ts);
     if (d && inPeriod(d)) detailDates[d] = true;
   });
-  var unclosed = Object.keys(detailDates).filter(function(d) { return !closed[d]; }).sort();
+  var excluded = (window.HITOTSUGI_AUTH_CONFIG && HITOTSUGI_AUTH_CONFIG.unclosedExcludedDates) || [];
+  var unclosed = Object.keys(detailDates).filter(function(d) { return !closed[d] && excluded.indexOf(d) === -1; }).sort();
   if (!unclosed.length) { el.classList.add('hidden'); el.textContent = ''; return; }
   el.classList.remove('hidden');
   el.textContent = '⚠ 対象期間に未締めの日があります（' + unclosed.length + '日）: ' +

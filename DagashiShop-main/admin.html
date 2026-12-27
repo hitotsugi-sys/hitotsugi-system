@@ -2187,7 +2187,8 @@
       const closed = {};
       (g_allData || []).forEach(function (r) { if (!r.isCarryover) closed[normDateStr(r['日付'])] = true; });
       const today = todayJST();
-      const unclosed = (detailDates || []).filter(function (d) { return d <= today && !closed[d]; }).sort();
+      const excluded = (window.HITOTSUGI_AUTH_CONFIG && HITOTSUGI_AUTH_CONFIG.unclosedExcludedDates) || [];
+      const unclosed = (detailDates || []).filter(function (d) { return d <= today && !closed[d] && excluded.indexOf(d) === -1; }).sort();
       if (!unclosed.length) { el.classList.add('hidden'); el.textContent = ''; return; }
       el.classList.remove('hidden');
       el.textContent = '⚠ 未締めの日があります（' + unclosed.length + '日）: ' +
