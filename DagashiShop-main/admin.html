@@ -2256,10 +2256,17 @@
           document.getElementById('in-fixed').value = g_fixed;
         }
         const dateInput = document.getElementById('target-date-input');
+        const fallbackDate = (firstReal ? normDateStr(firstReal['日付']) : '') || todayJST();
         return GAS.getLatestOrderDate().then(function (latestOrderDate) {
-          const latestDate = firstReal ? normDateStr(firstReal['日付']) : todayJST();
-          if (!dateInput.value) dateInput.value = latestOrderDate || latestDate || todayJST();
+          if (!dateInput.value) dateInput.value = latestOrderDate || fallbackDate;
           g_currentDate = dateInput.value;
+          return loadSalesForDate(g_currentDate);
+        }).catch(function (e) {
+          // 最新注文日が取れなくても、日計表・残高などの表示まで止めない
+          if (!dateInput.value) dateInput.value = fallbackDate;
+          g_currentDate = dateInput.value;
+          showNotify('最新注文日の取得に失敗したため、' + g_currentDate +
+            ' の売上を表示します。日付を確認してください: ' + ((e && e.message) || e), 'error');
           return loadSalesForDate(g_currentDate);
         });
       }).then(function () {
@@ -2543,16 +2550,22 @@
     // ── 明細管理 ─────────────────────────────────
     function initDetailDate() {
       const el = document.getElementById('detail-date-input');
-      if (!el.value) {
-        const latestDate = g_allData && g_allData.length > 0 ? g_allData[0]['日付'] : todayJST();
-        GAS.getLatestOrderDate().then(function (latestOrderDate) {
-          el.value = latestOrderDate || latestDate;
-          loadDetailData();
-        }).catch(function () {
-          el.value = latestDate;
-          loadDetailData();
-        });
+      if (el.value) {
+        // 2回目以降もタブ表示のたびに取り直す（他画面で増えた明細を古いまま見ない）
+        loadDetailData();
+        return;
       }
+      const latestDate = (g_allData && g_allData.length > 0
+        ? normDateStr(g_allData[0]['日付']) : '') || todayJST();
+      GAS.getLatestOrderDate().then(function (latestOrderDate) {
+        el.value = latestOrderDate || latestDate;
+        loadDetailData();
+      }).catch(function (e) {
+        el.value = latestDate;
+        showNotify('最新注文日の取得に失敗したため、' + latestDate +
+          ' の明細を表示します。日付を確認してください: ' + ((e && e.message) || e), 'error');
+        loadDetailData();
+      });
     }
 
     let g_detailSeq = 0;

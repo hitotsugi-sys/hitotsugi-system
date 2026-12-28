@@ -3268,9 +3268,11 @@
           + '</div>'
           + '<span style="flex:1;font-size:14px;font-weight:700;color:var(--tx);">' + escapeHtml(cat.name) + '</span>'
           + '<button type="button" class="btn btn-sub btn-sm" onclick="editCategoryName(' + idx + ')" style="font-size:11px;padding:4px 10px;">✏️ 編集</button>'
-          + '<button type="button" class="btn btn-sub btn-sm" onclick="deleteCategoryFromSettings(' + idx + ')" style="font-size:11px;padding:4px 10px;color:var(--red);">🗑️ 削除</button>'
+          + '<button type="button" class="btn btn-sub btn-sm" data-admin-only="1" title="カテゴリの削除は管理者だけができます" onclick="deleteCategoryFromSettings(' + idx + ')" style="font-size:11px;padding:4px 10px;color:var(--red);">🗑️ 削除</button>'
           + '</div>';
       }).join('');
+      // 動的に作ったボタンにも現在の役割を反映する（職員一般には見せない）
+      applyAdminOnlyVisibility();
     }
 
     function addCategoryFromSettings() {
@@ -3328,6 +3330,7 @@
     async function deleteCategoryFromSettings(idx) {
       var cat = SETTINGS_CATEGORIES_DATA[idx];
       if (!cat) return;
+      if (!(await ensureAdminRole('カテゴリの削除'))) return;
       if (!(await showConfirmModal('カテゴリ「' + cat.name + '」を削除してもよろしいですか？'))) return;
       GAS.deleteCategory(cat.id)
         .then(function () {
@@ -3414,6 +3417,15 @@
       }).join('');
     }
 
+    // 保存失敗時は画面内データだけ変更された状態にしない。
+    // 変更前の並びに戻して再描画し、候補一覧も保存済みの内容に合わせる。
+    function rollbackMakers(prevMakers, err, label) {
+      SETTINGS_MAKERS_DATA = prevMakers;
+      renderSettingsMakerList();
+      if (typeof loadMakersForDatalist === 'function') loadMakersForDatalist();
+      showAlertModal(label + 'エラー: ' + ((err && err.message) || err) + '\n変更は元に戻しました。');
+    }
+
     function addMakerFromSettings() {
       var input = document.getElementById('newMakerInput');
       var name = (input ? input.value : '').trim();
@@ -3430,6 +3442,7 @@
         showAlertModal('そのメーカーは既に登録されています');
         return;
       }
+      var prevMakers = SETTINGS_MAKERS_DATA.slice();
       SETTINGS_MAKERS_DATA.push(name);
       GAS.saveMakers(SETTINGS_MAKERS_DATA)
         .then(function () {
@@ -3439,7 +3452,7 @@
           showAlertModal('メーカー「' + name + '」を追加しました！');
         })
         .catch(function (err) {
-          showAlertModal('メーカー追加エラー: ' + (err.message || err));
+          rollbackMakers(prevMakers, err, 'メーカー追加');
         });
     }
 
@@ -3449,6 +3462,7 @@
       if (!newName || newName.trim() === '' || newName.trim() === curName) return;
 
       var updatedName = newName.trim();
+      var prevMakers = SETTINGS_MAKERS_DATA.slice();
       SETTINGS_MAKERS_DATA[idx] = updatedName;
       GAS.saveMakers(SETTINGS_MAKERS_DATA)
         .then(function () {
@@ -3457,7 +3471,7 @@
           showAlertModal('メーカー名を更新しました！');
         })
         .catch(function (err) {
-          showAlertModal('メーカー更新エラー: ' + (err.message || err));
+          rollbackMakers(prevMakers, err, 'メーカー更新');
         });
     }
 
@@ -3465,6 +3479,7 @@
       var curName = typeof SETTINGS_MAKERS_DATA[idx] === 'string' ? SETTINGS_MAKERS_DATA[idx] : (SETTINGS_MAKERS_DATA[idx].name || '');
       if (!(await showConfirmModal('「' + curName + '」を削除しますか？'))) return;
 
+      var prevMakers = SETTINGS_MAKERS_DATA.slice();
       SETTINGS_MAKERS_DATA.splice(idx, 1);
       GAS.saveMakers(SETTINGS_MAKERS_DATA)
         .then(function () {
@@ -3473,13 +3488,14 @@
           showAlertModal('メーカーを削除しました');
         })
         .catch(function (err) {
-          showAlertModal('メーカー削除エラー: ' + (err.message || err));
+          rollbackMakers(prevMakers, err, 'メーカー削除');
         });
     }
 
     function moveMakerFromSettings(idx, dir) {
       var targetIdx = idx + dir;
       if (targetIdx < 0 || targetIdx >= SETTINGS_MAKERS_DATA.length) return;
+      var prevMakers = SETTINGS_MAKERS_DATA.slice();
       var tmp = SETTINGS_MAKERS_DATA[idx];
       SETTINGS_MAKERS_DATA[idx] = SETTINGS_MAKERS_DATA[targetIdx];
       SETTINGS_MAKERS_DATA[targetIdx] = tmp;
@@ -3490,7 +3506,7 @@
           if (typeof loadMakersForDatalist === 'function') loadMakersForDatalist();
         })
         .catch(function (err) {
-          showAlertModal('並び替え保存エラー: ' + (err.message || err));
+          rollbackMakers(prevMakers, err, '並び替え保存');
         });
     }
 
@@ -3632,10 +3648,12 @@ var IS_STOCK_RESETTING = false;
           '<td style="cursor:pointer;" onclick="openEditStoreById(' + s.id + ')" title="タップして編集">' + escapeHtml(s.memo || '-') + '</td>' +
           '<td style="white-space:nowrap;">' +
           '<button class="btn btn-sub btn-sm" onclick="openEditStoreById(' + s.id + ')" style="margin-right:6px;">✏️ 編集</button>' +
-          '<button class="btn btn-sub btn-sm" onclick="deleteStore(' + s.id + ')" style="color:var(--red);">🗑️ 削除</button>' +
+          '<button class="btn btn-sub btn-sm" data-admin-only="1" title="仕入れ先の削除は管理者だけができます" onclick="deleteStore(' + s.id + ')" style="color:var(--red);">🗑️ 削除</button>' +
           '</td>';
         tbody.appendChild(tr);
       });
+      // 動的に作ったボタンにも現在の役割を反映する（職員一般には見せない）
+      applyAdminOnlyVisibility();
     }
 
     function openAddStoreModal() {
@@ -3734,6 +3752,7 @@ var IS_STOCK_RESETTING = false;
     }
 
     async function deleteStore(id) {
+      if (!(await ensureAdminRole('仕入れ先の削除'))) return;
       if (!(await showConfirmModal('この店舗を削除してもよろしいですか？'))) return;
       GAS.deleteSupplier(id)
         .then(function () {
@@ -5174,7 +5193,11 @@ var SAVING_LOT_EDITS = {};
           existing.packs = nextPacks;
           existing.buyPrice = perPackBuyPrice * nextPacks;
           existing.checked = false;
-          await saveShoppingList();
+          var savedExisting = await saveShoppingList();
+          if (!savedExisting) {
+            showAlertModal('⚠️ クラウド保存に失敗しました。予定数の変更はこの端末にだけ残っていて、他の端末には反映されていません。通信を確認してください（画面に戻ると再保存を試みます）。');
+            return;
+          }
 
           var existingBtn = document.getElementById('pdetAddShopBtn');
           if (existingBtn) {
@@ -5243,7 +5266,11 @@ var SAVING_LOT_EDITS = {};
           sellPrice: sellPrice,
           checked: false
         });
-        await saveShoppingList();
+        var savedNew = await saveShoppingList();
+        if (!savedNew) {
+          showAlertModal('⚠️ クラウド保存に失敗しました。「' + prodName + '」の追加はこの端末にだけ残っていて、他の端末には反映されていません。通信を確認してください（画面に戻ると再保存を試みます）。');
+          return;
+        }
 
         var btn = document.getElementById('pdetAddShopBtn');
         if (btn) {
@@ -6273,8 +6300,12 @@ var IS_SAVING_PRICE_ALL = false;
       SHOPPING_LIST.forEach(function (item) {
         item.store = storeName;
       });
-      saveShoppingList();
-      showAlertModal('買い物リスト内の全商品の問屋/店舗を「' + storeName + '」に一括指定しました！✨');
+      var savedBatch = await saveShoppingList();
+      if (savedBatch) {
+        showAlertModal('買い物リスト内の全商品の問屋/店舗を「' + storeName + '」に一括指定しました！✨');
+      } else {
+        showAlertModal('⚠️ クラウド保存に失敗しました。店舗の一括指定はこの端末にだけ残っていて、他の端末には反映されていません。通信を確認してください（画面に戻ると再保存を試みます）。');
+      }
     }
 
     function renderShoppingList() {
@@ -6393,7 +6424,11 @@ function openProductSelectForShopModal() {
             sellPrice: defaults.sellPrice,
             checked: false
           });
-          saveShoppingList();
+          saveShoppingList().then(function (saved) {
+            if (!saved) {
+              showAlertModal('⚠️ クラウド保存に失敗しました。追加はこの端末にだけ残っていて、他の端末には反映されていません。通信を確認してください（画面に戻ると再保存を試みます）。');
+            }
+          });
           closeModal('productModal');
           switchTab('shopTab');
         };
@@ -6548,6 +6583,8 @@ function openProductSelectForShopModal() {
       _shopPendingSaves++;
       updateShopSyncBadge('saving');
 
+      // 呼び出し側が成功表示を出してよいか判断できるよう、
+      // この保存の成否を boolean で返す（失敗しても reject しない）。
       _shopSaveChain = _shopSaveChain.then(function () {
         return pushRemoteShoppingList(snapshot);
       }).then(function () {
@@ -6557,6 +6594,7 @@ function openProductSelectForShopModal() {
         if (_shopPendingSaves === 0) {
           updateShopSyncBadge('ok');
         }
+        return true;
       }).catch(function (err) {
         console.error('Shopping list cloud save failed:', err);
         _shopSaveFailed = true;
@@ -6564,6 +6602,7 @@ function openProductSelectForShopModal() {
         if (_shopPendingSaves === 0) {
           updateShopSyncBadge('error');
         }
+        return false;
       });
 
       return _shopSaveChain;
@@ -7089,7 +7128,8 @@ var IS_SAVING_BATCH = false;
           }
           if (removeIdx >= 0) SHOPPING_LIST.splice(removeIdx, 1);
         });
-        if (savedItems.length) await saveShoppingList();
+        var shopSaveOk = true;
+        if (savedItems.length) shopSaveOk = await saveShoppingList();
 
         // 検品リストからは成功分を除き、失敗分と未検品分だけ残す
         INSPECT_ITEMS = INSPECT_ITEMS.filter(function (it) {
@@ -7105,6 +7145,10 @@ var IS_SAVING_BATCH = false;
           }
           return '❌ ' + r.item.name + ': ' + r.error;
         });
+
+        if (!shopSaveOk) {
+          lines.push('⚠️ 買い物リストの更新（成功分の除去）をクラウドに保存できませんでした。他の端末では成功分が残って見える場合があります。通信を確認してください（画面に戻ると再保存を試みます）。');
+        }
 
         renderStats();
         renderExpiryList();
@@ -7126,7 +7170,10 @@ var IS_SAVING_BATCH = false;
           renderBatchInspectSlide(0);
           showAlertModal('一括保存の結果: 成功 ' + successCount + ' 件 / 失敗 ' + failCount + ' 件\n' +
             lines.join('\n') +
-            '\n\n成功した分は買い物リストから除きました。失敗した分だけ直して、もう一度保存してください。');
+            '\n\n' + (shopSaveOk
+              ? '成功した分は買い物リストから除きました。'
+              : '成功した分はこの端末の買い物リストから除きましたが、クラウドには未反映です。') +
+            '失敗した分だけ直して、もう一度保存してください。');
         }
       } finally {
         IS_SAVING_BATCH = false;

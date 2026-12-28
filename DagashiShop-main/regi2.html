@@ -480,6 +480,11 @@
           dlog('Realtime UPDATE受信');
           renderState(payload.new);
         })
+        // 行がまだ無い端末では最初の表示がINSERTになるため、INSERTも受け取る
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'display_state', filter: 'id=eq.' + displayId }, function (payload) {
+          dlog('Realtime INSERT受信');
+          renderState(payload.new);
+        })
         .subscribe(function (status) {
           dlog('channel status: ' + status);
           if (status === 'SUBSCRIBED') {

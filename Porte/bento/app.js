@@ -677,18 +677,18 @@ function loadData() {
 }
 
 function saveMaster() {
-  saveMasterToSupabase();
+  saveMasterToSupabase().catch(function () { /* 失敗表示は保存処理側で済み */ });
 }
 
 function saveTodaysMenu() {
-  saveTodaysMenuToSupabase();
+  saveTodaysMenuToSupabase().catch(function () { /* 失敗表示は保存処理側で済み */ });
 }
 
 function savePorteUsers() {
   const todayKey = getTodayKey();
   localStorage.setItem('bento_porte_users', JSON.stringify(porteUsers));
   localStorage.setItem('bento_porte_users_date', todayKey);
-  savePorteUsersToSupabase();
+  savePorteUsersToSupabase().catch(function () { /* 失敗表示は保存処理側で済み */ });
   updateAndSaveDailyOrdersAndHistory();
 }
 
@@ -787,12 +787,12 @@ function updateAndSaveDailyOrdersAndHistory() {
 }
 
 function saveOrderHistory() {
-  saveOrderHistoryToSupabase();
+  saveOrderHistoryToSupabase().catch(function () { /* 失敗表示は保存処理側で済み */ });
 }
 
 function saveDailyOrders() {
   localStorage.setItem('bento_daily_orders', JSON.stringify(dailyOrders));
-  saveDailyOrdersToSupabase();
+  saveDailyOrdersToSupabase().catch(function () { /* 失敗表示は保存処理側で済み */ });
 }
 
 let _bentoSaveWarnedAt = 0;

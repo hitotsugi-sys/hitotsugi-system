@@ -1610,7 +1610,7 @@
         }, 120000);
       } catch (e) {
         if (e && (e.name === 'AbortError' || /abort/i.test(String(e.message || '')))) {
-          return fail('AIの応答が60秒以内に返らなかったため打ち切りました', 'ai_timeout');
+          return fail('AIの応答が120秒以内に返らなかったため打ち切りました', 'ai_timeout');
         }
         return fail('AI機能に接続できませんでした（通信エラー）', 'network_error');
       }

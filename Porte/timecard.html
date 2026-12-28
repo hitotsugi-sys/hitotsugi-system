@@ -285,7 +285,12 @@ async function clockIn(userId,signatureDataUrl){
       var ir=await sb.from('出欠').insert([safe]).select();
       if(!ir.error){_mustAffected(ir);break;}
       if(ir.error.message&&ir.error.message.indexOf('Could not find the')>=0){
-        var m=ir.error.message.match(/find the '([^']+)'/);if(m){delete safe[m[1]];continue;}
+        var m=ir.error.message.match(/find the '([^']+)'/);
+        if(m){
+          /* 値のある列（サイン等）を黙って捨てて成功表示にしない */
+          if(safe[m[1]]!==undefined&&safe[m[1]]!==null&&safe[m[1]]!=='')throw new Error('保存先に列「'+m[1]+'」がないため打刻できませんでした。職員に確認してください');
+          delete safe[m[1]];continue;
+        }
       }
       if(ir.error.code==='23505')throw new Error('すでに打刻されています。画面を更新してください');
       throw ir.error;

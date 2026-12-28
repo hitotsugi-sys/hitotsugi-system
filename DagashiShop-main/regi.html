@@ -3719,8 +3719,8 @@ function cfgDelTab(tabName) {
     if (currentCategory === tabName) {
         currentCategory = fallback;
     }
+    // cfgSaveToGas がタブ一覧も含めて保存するので、ここでは一本化する
     cfgSaveToGas();
-    saveCustomCategories();
     renderCfgTabList();
     updateCfgCategorySelects();
     renderCategoryTabs();

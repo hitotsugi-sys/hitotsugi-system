@@ -5336,6 +5336,7 @@
     }
 
     async function deleteAssess(assessId, userId) {
+      if (!isAdminUser()) { await cAlert('アセスメントの削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('このアセスメントを削除しますか？')) return;
       try { await gas('deleteAssessment', assessId); _assessData = await gas('getAssessment', userId); renderAssessArea(userId); }
       catch (e) { await cAlert('削除失敗'); }
@@ -5916,8 +5917,8 @@
       if (!lockUI()) return;
       try {
         /* メール送信キーは画面メモリに常駐させず、送信のときだけ取得する */
-        var _mailCfg = {};
-        try { _mailCfg = await gas('getEmailSettings'); } catch (e) { _mailCfg = {}; }
+        var _mailCfg = {}; var _mailCfgErr = null;
+        try { _mailCfg = await gas('getEmailSettings'); } catch (e) { _mailCfg = {}; _mailCfgErr = e; }
         var prov = _mailCfg.emailProvider || (S.settings && S.settings.emailProvider) || 'emailjs';
         var apiKey = _mailCfg.emailApiKey || '';
         var serviceId = _mailCfg.emailServiceId || '';
@@ -5957,7 +5958,7 @@
           await cAlert('✅ メールを送信しました！（Web画面から直接送信完了）');
         } else {
           unlockUI();
-          var choice = await cConfirm('Webから直接送信するためのAPIキー設定（設定画面）がまだ完了していません。\n\n今すぐお使いのメールソフト（Outlook / Mail等）を起動して送信しますか？\n（[キャンセル]を押すと設定のご案内を表示します）');
+          var choice = await cConfirm((_mailCfgErr ? 'メール送信設定を取得できませんでした（' + _mailCfgErr + '）。' : 'Webから直接送信するためのAPIキー設定（設定画面）がまだ完了していません。') + '\n\n今すぐお使いのメールソフト（Outlook / Mail等）を起動して送信しますか？\n（[キャンセル]を押すと設定のご案内を表示します）');
           if (choice) {
             launchMailClient(to, cc, subject, body);
           } else {
@@ -6466,6 +6467,7 @@
       } finally { unlockUI(); }
     }
     async function deleteMtg(meetingId, userId, planId) {
+      if (!isAdminUser()) { await cAlert('会議録の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この会議録を削除しますか？')) return;
       var delDone = [];
       try {
@@ -6554,6 +6556,7 @@
       catch (e) { await cAlert('保存失敗: ' + e); } finally { unlockUI(); }
     }
     async function deletePlan(planId, userId) {
+      if (!isAdminUser()) { await cAlert('個別支援計画の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この個別支援計画を削除しますか？')) return;
       try { await gas('deleteSupportPlan', planId); _planData = await gas('getSupportPlans', userId); renderPlanArea(userId); }
       catch (e) { await cAlert('削除失敗'); }
@@ -6890,6 +6893,7 @@
     }
 
     async function deleteSchedulePlan(userId, planId) {
+      if (!isAdminUser()) { await cAlert('個別支援計画の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この個別支援計画を削除しますか？')) return;
       if (!lockUI()) return;
       try { await gas('deleteSupportPlan', planId); _planData = await gas('getSupportPlans', userId); renderSchedule(userId); }
@@ -7210,6 +7214,7 @@
       catch (e) { await cAlert('設定失敗: ' + e); } finally { unlockUI(); }
     }
     async function deleteGlobalPlan(userId, planId) {
+      if (!isAdminUser()) { await cAlert('個別支援計画の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この個別支援計画を削除しますか？')) return;
       if (!lockUI()) return;
       try { await gas('deleteSupportPlan', planId); _psAllPlans = await gas('getAllSupportPlans'); renderPlanSchedule(document.getElementById('content')); }
@@ -8160,7 +8165,7 @@
       }
     }
 
-    async function delTrial(id) { if (!await cConfirm('削除しますか？')) return; try { await gas('deleteTrial', id); S.trials = await gas('getTrials'); if (S.tab === 'trials') renderTrials(document.getElementById('content')); } catch (e) { await cAlert('削除失敗'); } }
+    async function delTrial(id) { if (!isAdminUser()) { await cAlert('見学・体験記録の削除は管理者のみ行えます。管理者に依頼してください'); return; } if (!await cConfirm('削除しますか？')) return; try { await gas('deleteTrial', id); S.trials = await gas('getTrials'); if (S.tab === 'trials') renderTrials(document.getElementById('content')); } catch (e) { await cAlert('削除失敗'); } }
 
     // ═══ 出欠・日報 ═══
     var attDate = today(), attData = [], dailyData = [];
@@ -9594,6 +9599,7 @@
       if (_delRouteBusy) return;
       _delRouteBusy = true;
       try {
+        if (!isAdminUser()) { await cAlert('送迎ルートの削除は管理者のみ行えます。管理者に依頼してください'); return; }
         if (!await cConfirm('このルートを削除しますか？')) return;
         if (!lockUI()) return;
         try { await gas('deleteRouteRecord', id); loadRoutes(); }
@@ -11046,6 +11052,7 @@
     }
 
     async function deleteWorkTypeConfirm(wtId) {
+      if (!isAdminUser()) { await cAlert('作業種別の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この作業種別を削除してもよろしいですか？')) return;
       if (!lockUI()) return;
       try {
@@ -18216,7 +18223,6 @@
         // 有給取得記録を削除
         await gas('deletePaidLeaveUsage', id);
         // 連鎖：シフトの有給パターンも削除
-        // 削除は管理者のみ（修正SQL_18）のため一般職員ではここで失敗し得る。
         // 握りつぶすと有給記録だけ消えてシフトに有給が残るので、部分失敗として知らせる
         if (target && target.date) {
           try {
@@ -18224,7 +18230,7 @@
           } catch (e) {
             _plUsages[_plStaffId] = await gas('getPaidLeaveUsages', _plStaffId) || [];
             renderPaidLeave();
-            await cAlert('有給取得記録は削除しましたが、シフトの有給表示を消せませんでした（削除は管理者のみ）。管理者にシフトの修正を依頼してください: ' + e);
+            await cAlert('有給取得記録は削除しましたが、シフトの有給表示を消せませんでした。画面を再読み込みして、シフト表示が残っていたら管理者に修正を依頼してください: ' + e);
             return;
           }
         }
@@ -18916,6 +18922,7 @@
     }
 
     async function deleteIncident(id) {
+      if (!isAdminUser()) { await cAlert('この報告の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この報告を削除しますか？')) return;
       if (!lockUI()) return;
       try { await gas('deleteIncident', id); _incidentData = await gas('getIncidents'); toast('削除しました'); loadIncidentList(); }
@@ -19059,6 +19066,7 @@
     }
 
     async function deleteComplaint(id) {
+      if (!isAdminUser()) { await cAlert('この記録の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この記録を削除しますか？')) return;
       if (!lockUI()) return;
       try { await gas('deleteComplaint', id); _complaintData = await gas('getComplaints'); toast('削除しました'); loadComplaintList(); }
@@ -19326,6 +19334,7 @@
     }
 
     async function deleteTraining(id) {
+      if (!isAdminUser()) { await cAlert('研修・委員会の削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('この研修・委員会を削除しますか？報告書も削除されます。')) return;
       if (!lockUI()) return;
       try { await gas('deleteTraining', id); _trainData = await gas('getTrainings'); _trainReports = await gas('getTrainingReports'); toast('削除しました'); loadTrainingList(); }
@@ -19561,7 +19570,11 @@
         try { _commData = JSON.parse((S.settings && S.settings.communityActivities) || '[]'); } catch (e) { }
         toast('削除しました');
         loadCommunityList();
-      } catch (e) { await cAlert('削除エラー: ' + e); } finally { unlockUI(); }
+      } catch (e) {
+        try { _commData = JSON.parse((S.settings && S.settings.communityActivities) || '[]'); } catch (e2) { }
+        loadCommunityList();
+        await cAlert('削除エラー: ' + e);
+      } finally { unlockUI(); }
     }
     async function copyCommunityForWam() {
       var fy = _commFY || _getFY();
@@ -19723,7 +19736,11 @@
         await gas('updateSetting', 'userSurveys', jsonStr);
         try { _survData = JSON.parse((S.settings && S.settings.userSurveys) || '{"answers":[],"improvements":{}}'); } catch (e) { }
         toast('削除しました'); loadUserSurveyView();
-      } catch (e) { await cAlert('削除エラー: ' + e); } finally { unlockUI(); }
+      } catch (e) {
+        try { _survData = JSON.parse((S.settings && S.settings.userSurveys) || '{"answers":[],"improvements":{}}'); } catch (e2) { }
+        loadUserSurveyView();
+        await cAlert('削除エラー: ' + e);
+      } finally { unlockUI(); }
     }
     async function saveSurveyImprovement() {
       var fy = _survFY || _getFY();
@@ -21449,7 +21466,7 @@
         S.vehicles = await gas('getVehicles'); closeModal('vh-modal'); renderSettings(document.getElementById('content'));
       } catch (e) { await cAlert('保存失敗: ' + e); }
     }
-    async function delVh(id) { if (!await cConfirm('この車両を削除しますか？')) return; try { await gas('deleteVehicle', id); S.vehicles = await gas('getVehicles'); renderSettings(document.getElementById('content')); } catch (e) { await cAlert('失敗'); } }
+    async function delVh(id) { if (!isAdminUser()) { await cAlert('車両の削除は管理者のみ行えます。管理者に依頼してください'); return; } if (!await cConfirm('この車両を削除しますか？')) return; try { await gas('deleteVehicle', id); S.vehicles = await gas('getVehicles'); renderSettings(document.getElementById('content')); } catch (e) { await cAlert('失敗'); } }
 
     // ═══ 有給申請 承認・却下 ═══
     async function approvePLR(reqId, staffId, date, type) {
@@ -22174,7 +22191,9 @@
             await gas('deletePaidLeaveUsage', plTarget.id);
             _plUsages[staffId] = usages.filter(function (u) { return u.id !== plTarget.id; });
           } catch (e) {
-            console.error('有給取得記録削除エラー:', e);
+            /* 消せていないのにシフトだけ変えると「取り消しました」と嘘の成功表示になるため中止する */
+            await cAlert('有給取得記録を削除できないため、シフトの変更を中止しました。画面を再読み込みして確認してください: ' + e);
+            return;
           }
         }
       }
@@ -22215,11 +22234,10 @@
       if (cur === '有給' || cur === '有給（午前半休）' || cur === '有給（午後半休）') {
         var existing = usages.find(function (u) { return u.date === date; });
         if (existing) {
-          /* 旧記録を消せないまま新規追加すると有給が二重計上されるため、ここで止める
-             （削除は管理者のみ。修正SQL_18） */
+          /* 旧記録を消せないまま新規追加すると有給が二重計上されるため、ここで止める */
           try { await gas('deletePaidLeaveUsage', existing.id); }
           catch (e) {
-            await cAlert('既存の有給記録を削除できないため設定を中止しました（削除は管理者のみ）。管理者に依頼してください: ' + e);
+            await cAlert('既存の有給記録を削除できないため設定を中止しました。画面を再読み込みして確認してください: ' + e);
             return;
           }
           _plUsages[s.id] = usages.filter(function (u) { return u.id !== existing.id; });
@@ -22388,6 +22406,7 @@
       } catch (e) { await cAlert('保存に失敗: ' + e); }
     }
     async function delTpl(id) {
+      if (!isAdminUser()) { await cAlert('テンプレートの削除は管理者のみ行えます。管理者に依頼してください'); return; }
       if (!await cConfirm('このテンプレートを削除しますか？')) return;
       try {
         await gas('deleteTemplate', id);
@@ -22439,6 +22458,7 @@
       } catch (e) { await cAlert('保存失敗: ' + e); } finally { unlockUI(); }
     }
     async function saveEmailSettings() {
+      if (!isAdminUser()) { await cAlert('メール自動送信設定の保存・変更は管理者のみ行えます'); return; }
       if (!lockUI()) return;
       try {
         await gas('updateSetting', 'emailProvider', document.getElementById('se-provider').value);
@@ -22452,7 +22472,7 @@
       finally { unlockUI(); }
     }
     function openWT(w) { w = w || { name: '', rate: 200 }; document.getElementById('wt-modal').innerHTML = '<div class="overlay" onclick="closeModal(\'wt-modal\')"><div class="modal" style="width:420px" onclick="event.stopPropagation()"><div class="modal-hd"><h3>作業種別</h3><button class="modal-close" onclick="closeModal(\'wt-modal\')">✕</button></div><div class="field"><label>名前</label><input id="wt-n" value="' + esc(w.name) + '" style="width:100%"></div><div class="field"><label>時給</label><input type="number" id="wt-r" value="' + w.rate + '" style="width:100%"></div><div class="btns"><button class="bg" onclick="closeModal(\'wt-modal\')">取消</button><button class="bp" onclick="saveWT(\'' + (w.id || '') + '\')">保存</button></div></div></div>'; }
-    async function saveWT(id) { if (!lockUI()) return; var d = { name: document.getElementById('wt-n').value, rate: Number(document.getElementById('wt-r').value) }; if (!d.name) return; try { if (id) { d.id = id; await gas('updateWorkType', d); } else { await gas('addWorkType', d); } S.workTypes = await gas('getWorkTypes'); closeModal('wt-modal'); renderSettings(document.getElementById('content')); } catch (e) { await cAlert('失敗'); } finally { unlockUI(); } }
+    async function saveWT(id) { var d = { name: document.getElementById('wt-n').value, rate: Number(document.getElementById('wt-r').value) }; if (!d.name) { await cAlert('作業種別の名前を入力してください'); return; } if (!lockUI()) return; try { if (id) { d.id = id; await gas('updateWorkType', d); } else { await gas('addWorkType', d); } S.workTypes = await gas('getWorkTypes'); closeModal('wt-modal'); renderSettings(document.getElementById('content')); } catch (e) { await cAlert('失敗'); } finally { unlockUI(); } }
     async function delWT(id) { if (!isAdminUser()) { await cAlert('作業種別の削除は管理者のみ行えます'); return; } if (!await cConfirm('この作業種別を削除しますか？\n過去の工賃計算で単価が見つからなくなります。')) return; try { await gas('deleteWorkType', id); S.workTypes = await gas('getWorkTypes'); renderSettings(document.getElementById('content')); } catch (e) { await cAlert('失敗'); } }
 
     async function openTimecard() {

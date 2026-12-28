@@ -333,6 +333,7 @@ header{background:var(--pri);color:#fff;padding:12px 16px;border-radius:12px;mar
 // ─── 初期化 ─────────────────────────
 var SB = (window.HitotsugiAuth && HitotsugiAuth.getClient()) || supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 var ME = null, PATS = [], PL_USAGES = [], PL_GRANTS = [], PLR_LIST = [];
+var PL_PROFILE_FAILED = false; // 有給プロフィール取得失敗（残日数を0と誤表示しないため）
 var PLR_TYPE = '有給', SHIFT_YM = '', ATT_YM = '', TC_REC = null, TC_DATE = '';
 var ALL_STAFF = [], ADMIN_SHIFT_REQS = [], ADMIN_PAID_REQS = [], MY_SHIFT_REQS = [];
 
@@ -766,13 +767,18 @@ async function boot(){
     if(window.PorteAuth)await PorteAuth.ensureAuth(SB);
     await verifyAuthProfile(ME && ME.id);
     // 有給付与計算に必要な入職日・週勤務日数を本人分だけ取得する（修正SQL_14）
+    PL_PROFILE_FAILED=false;
     try{
       var _pp=await SB.rpc('get_my_paid_leave_profile');
-      if(!_pp.error&&_pp.data&&_pp.data.length){
+      if(_pp.error)throw _pp.error;
+      if(_pp.data&&_pp.data.length){
         if(_pp.data[0].startDate)ME.startDate=_pp.data[0].startDate;
         if(_pp.data[0].weeklyDays!==null&&_pp.data[0].weeklyDays!==undefined)ME.weeklyDays=_pp.data[0].weeklyDays;
+      }else if(!ME.startDate){
+        PL_PROFILE_FAILED=true;
       }
-    }catch(e){}
+    }catch(e){ PL_PROFILE_FAILED=true; }
+    if(PL_PROFILE_FAILED)alert('有給の付与情報を取得できませんでした。残日数の表示・有給申請はできません。画面を更新してください');
     // 勤務パターン
     var r1=await SB.from('設定').select('value').eq('key','shiftPatterns').limit(1);
     if(r1.error)throw r1.error;
@@ -1117,12 +1123,14 @@ function renderPaid(){
   });
   var unalloc=PL_USAGES.filter(function(u){return !u.grantId;});
   if(unalloc.length)uh+='<p style="color:#c62828;font-size:11px;padding:8px 0">※付与回が未設定の取得記録が'+unalloc.length+'件あります。残日数に反映されていないため管理者に確認してください</p>';
-  if(!PL_GRANTS.length)uh+='<p style="color:#c62828;font-size:11px;padding:8px 0">※入職日が未登録のため付与履歴を計算できません</p>';
+  if(PL_PROFILE_FAILED)uh+='<p style="color:#c62828;font-size:11px;padding:8px 0">※有給の付与情報を取得できませんでした。残日数は表示できません。画面を更新してください</p>';
+  else if(!PL_GRANTS.length)uh+='<p style="color:#c62828;font-size:11px;padding:8px 0">※入職日が未登録のため付与履歴を計算できません</p>';
   el('pl-used').innerHTML=uh||'<p style="color:var(--sub);text-align:center;padding:12px">取得履歴がありません</p>';
 }
 
 // 有給申請
 el('btn-plr').onclick=async function(){
+  if(PL_PROFILE_FAILED){alert('有給の付与情報を取得できていないため申請できません。画面を更新してください');return;}
   var date=el('plr-date').value, reason=el('plr-reason').value.trim(), btn=this;
   if(!isValidDateStr(date)){alert('取得日を正しく選択してください');return;}
   if(reason.length>200){alert('理由は200文字以内で入力してください');return;}
@@ -1574,7 +1582,7 @@ function renderAdminReqs(){
     html+='<div class="plr-i '+_stCls+'" style="margin-bottom:10px;padding:12px;">'+
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'+
         '<div><span class="pat" style="background:'+typeBadgeBg+';margin-right:6px;">'+typeTitle+'</span><b>'+esc(sName)+'</b></div>'+
-        '<span class="badge '+stCls+'">'+sl+'</span>'+
+        '<span class="badge '+_stCls+'">'+sl+'</span>'+
       '</div>'+
       '<div style="font-size:13px;margin:4px 0;">対象日: <b>'+fmtD(r.date)+'</b> ｜ '+detailText+'</div>'+
       (reqReason?'<div style="font-size:12px;color:#333;margin-top:6px;background:#f5f0ea;padding:6px 10px;border-radius:6px;">💬 <b>申請メッセージ:</b> '+esc(reqReason)+'</div>':'')+
@@ -1784,10 +1792,11 @@ function renderMyShiftReqs(){
       else info='修正: <b>'+esc(d.startTime||'')+'〜'+esc(d.endTime||'')+'</b>';
       if(!reqReason && d && d.reason) reqReason = d.reason;
     }catch(e){}
-    html+='<div class="plr-i '+_cls+'" style="padding:8px 10px;margin-bottom:6px;">'+
+    var _stCls2=['pending','approved','rejected','cancelled'].indexOf(r.status)>=0?r.status:'rejected';
+    html+='<div class="plr-i '+_stCls2+'" style="padding:8px 10px;margin-bottom:6px;">'+
       '<div style="display:flex;justify-content:space-between;align-items:center;">'+
         '<span><b>'+fmtD(r.date)+'</b> <span style="font-size:11px;color:var(--sub);">('+tLabel+')</span></span>'+
-        '<span class="badge '+stCls+'">'+sl+'</span>'+
+        '<span class="badge '+_stCls2+'">'+sl+'</span>'+
       '</div>'+
       '<div style="font-size:12px;margin-top:2px;">'+info+'</div>'+
       (reqReason?'<div style="font-size:11px;color:#333;margin-top:4px;background:#f9f6f0;padding:4px 8px;border-radius:4px;">💬 <b>申請メッセージ:</b> '+esc(reqReason)+'</div>':'')+

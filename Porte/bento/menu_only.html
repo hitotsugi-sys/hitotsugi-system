@@ -1488,15 +1488,15 @@
           deductBentoStockFIFO(newBento, 1);
         }
       }
-      saveMasterToSupabase();
+      saveMasterToSupabase().catch(function () { /* 失敗バナーは保存処理側で表示済み */ });
 
       user.selectedBentoIds[slotIndex] = newBentoId;
       user.selectedBentoId = user.selectedBentoIds[0] || '';
       user.selectionDate = user.selectedBentoIds.some(Boolean) ? getTodayKey() : '';
 
       localStorage.setItem('bento_porte_users', JSON.stringify(porteUsers));
-      savePorteUsersToSupabase();
-      updateAndSaveDailyOrdersAndHistory();
+      savePorteUsersToSupabase().catch(function () { /* 失敗バナーは保存処理側で表示済み */ });
+      updateAndSaveDailyOrdersAndHistory().catch(function () { /* 失敗バナーは保存処理側で表示済み */ });
     }
 
     function assignUserBento(userIndex, newBentoId) {

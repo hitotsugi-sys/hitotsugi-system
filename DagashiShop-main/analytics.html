@@ -271,8 +271,30 @@ document.addEventListener('dblclick', function(e) {
   e.preventDefault();
 }, { passive: false });
 
+// 認証ガード（requireRole）が通るまではデータ取得を始めない。
+// ガード通過時に hitotsugi-auth-ready が飛ぶ。リスナー登録前に
+// 通過していた場合は、プロフィール取得済み＋画面表示済みで判定する。
+var g_authReady = false;
+var g_loadPending = false;
+function authAlreadyPassed() {
+  try {
+    return !!(window.HitotsugiAuth && HitotsugiAuth.profile &&
+      document.documentElement.style.visibility !== 'hidden' &&
+      document.getElementById('period-type'));
+  } catch (e) { return false; }
+}
+window.addEventListener('hitotsugi-auth-ready', function() {
+  if (g_authReady) return;
+  g_authReady = true;
+  if (g_loadPending) {
+    g_loadPending = false;
+    loadAll();
+  }
+});
+
 window.onload = function() {
   initMonthSelector();
+  if (authAlreadyPassed()) g_authReady = true;
   onPeriodChange();
 };
 
@@ -373,6 +395,15 @@ async function fetchAllItems(from, to, headers) {
 }
 
 async function loadAll() {
+  if (!g_authReady) {
+    if (authAlreadyPassed()) {
+      g_authReady = true;
+    } else {
+      // ガード完了後にあらためて取得する
+      g_loadPending = true;
+      return;
+    }
+  }
   var range = getDateRange();
   if (!range) return;
   var seq = ++g_loadSeq;

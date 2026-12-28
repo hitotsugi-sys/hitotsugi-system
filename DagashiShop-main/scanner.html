@@ -784,6 +784,9 @@ function registerBarcode(productId, productName) {
         pendingBarcode = null;
         document.getElementById('register-barcode-card').style.display = 'none';
         loadProducts();
+      }).catch(function (e) {
+        // 通信例外でも無反応にしない。読み取ったバーコードは残して再試行できるようにする
+        showToast('登録エラー: ' + ((e && e.message) || e) + '（通信を確認して、もう一度商品を選んでください）', 'warn');
       });
     }
 
