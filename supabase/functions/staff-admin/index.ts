@@ -164,6 +164,17 @@ function pinPassword(pin: string): string {
   return "hitotsugi-" + pin;
 }
 
+// 上流（DB/Auth API）エラーの安全な要約。ステータスとエラーコードだけを返し、
+// 本文・キー・PINは含めない（画面表示・操作ログ・サーバーログ共用）。
+function upstreamInfo(e: unknown): { status: number | null; code: string; label: string } {
+  const status = typeof (e as { status?: unknown })?.status === "number"
+    ? (e as { status: number }).status : null;
+  const rawCode = String((e as { code?: unknown })?.code || "");
+  const code = /^[A-Za-z0-9_.-]{1,64}$/.test(rawCode) ? rawCode : "";
+  const parts = [status ? "HTTP " + status : "", code].filter(Boolean);
+  return { status, code, label: parts.length ? "：" + parts.join(" / ") : "" };
+}
+
 function staffEmail(legacyStaffId: string): string {
   return "staff-" + legacyStaffId + "@hitotsugi.local";
 }
@@ -338,13 +349,17 @@ async function handleResetPin(
   const storeId = await authorizeTarget(deps, caller, target, "reset_pin");
   try {
     await deps.authUpdateUser(target.id, { password: pinPassword(pin) });
-  } catch (_e) {
+  } catch (e) {
+    const up = upstreamInfo(e);
     await writeLog(deps, caller.profile, storeId, "reset_pin", target.legacy_staff_id ?? target.id, {
       target_role: target.role,
       result: "failure",
       error_code: "auth_update_failed",
+      upstream_status: up.status,
+      upstream_code: up.code,
     });
-    throw new ApiError(502, "auth_update_failed", "PINの再設定に失敗しました。時間をおいて再度お試しください。");
+    throw new ApiError(502, "auth_update_failed",
+      "PINの再設定に失敗しました（Auth更新エラー" + up.label + "）。時間をおいて再度お試しください。");
   }
   const logged = await writeLog(
     deps, caller.profile, storeId, "reset_pin", target.legacy_staff_id ?? target.id,
@@ -403,13 +418,17 @@ async function handleResetRegisterPin(
   }
   try {
     await deps.authUpdateUser(target.id, { password: pinPassword(pin) });
-  } catch (_e) {
+  } catch (e) {
+    const up = upstreamInfo(e);
     await writeLog(deps, caller.profile, storeId, "reset_register_pin", "register", {
       target_role: target.role,
       result: "failure",
       error_code: "auth_update_failed",
+      upstream_status: up.status,
+      upstream_code: up.code,
     });
-    throw new ApiError(502, "auth_update_failed", "レジ用PINの変更に失敗しました。時間をおいて再度お試しください。");
+    throw new ApiError(502, "auth_update_failed",
+      "レジ用PINの変更に失敗しました（Auth更新エラー" + up.label + "）。時間をおいて再度お試しください。");
   }
   const logged = await writeLog(
     deps, caller.profile, storeId, "reset_register_pin", "register",
@@ -740,11 +759,29 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
           throw new ApiError(400, "unknown_action", "不明な操作です。");
       }
     } catch (e) {
-      if (e instanceof ApiError) return errorResponse(e);
-      // 想定外エラー: 詳細（キーやPINが混ざりうる）は返さず、ログにも本文を出さない
-      console.error("staff-admin: unexpected error", (e as Error)?.name || "Error");
+      if (e instanceof ApiError) {
+        // DB上流エラーの status は上流値（401等）のため、応答は502に寄せて
+        // 「ログイン切れ」と誤読されないようにする。コードと文言で理由は分かる。
+        if (e.code === "db_request_failed" || /^[0-9A-Z]{5}$/.test(e.code)) {
+          console.error("staff-admin: db request failed", e.status, e.code);
+          return errorResponse(new ApiError(502, "db_request_failed", e.message));
+        }
+        return errorResponse(e);
+      }
+      // 想定外エラー: 詳細（キーやPINが混ざりうる）は返さず、ログにも本文を出さない。
+      // ただし原因特定のため、例外名と上流ステータス/コードだけはログと応答に残す。
+      const up = upstreamInfo(e);
+      console.error("staff-admin: unexpected error",
+        (e as Error)?.name || "Error", up.status, up.code);
+      if (up.status) {
+        return errorResponse(
+          new ApiError(502, "upstream_failed",
+            "サーバー側でエラーが発生しました" + up.label + "。時間をおいて再度お試しください。"),
+        );
+      }
       return errorResponse(
-        new ApiError(500, "internal_error", "サーバー側でエラーが発生しました。時間をおいて再度お試しください。"),
+        new ApiError(500, "internal_error",
+          "サーバー側でエラーが発生しました。時間をおいて再度お試しください。"),
       );
     }
   };
@@ -858,10 +895,17 @@ function createSupabaseDeps(): Deps {
         preferredAdminKey = key;
         return data;
       }
-      const err = new Error("rest request failed") as Error & { status: number; code?: string };
+      const dbCode = String((data as { code?: string } | null)?.code || "");
+      const err = new ApiError(
+        res.status === 401 || res.status === 403 ? 502 : 502,
+        "db_request_failed",
+        "データベースへの接続に失敗しました（HTTP " + res.status +
+          (dbCode ? " / " + dbCode : "") + "）。サーバー設定（キー・権限）を確認してください。",
+      ) as ApiError & { upstreamStatus?: number };
+      // create_staff の衝突判定が見る status/code は上流の値を保持する
       err.status = res.status;
-      err.code = (data as { code?: string } | null)?.code;
-      lastErr = err;
+      err.code = dbCode || "db_request_failed";
+      lastErr = err as unknown as Error & { status: number; code?: string };
       // 認証エラーだけ次のキー候補を試す（401/403の書き込みは実行されていない）
       if (res.status !== 401 && res.status !== 403) throw err;
     }
@@ -889,10 +933,13 @@ function createSupabaseDeps(): Deps {
         preferredAdminKey = key;
         return data;
       }
-      const err = new Error("auth admin request failed") as Error & { status: number; code?: string };
+      const authCode = String(data.code || data.error_code || "");
+      const err = new ApiError(502, "auth_admin_failed",
+        "認証サーバーへの接続に失敗しました（HTTP " + res.status +
+          (authCode ? " / " + authCode : "") + "）。") as ApiError;
       err.status = res.status;
-      err.code = String(data.code || data.error_code || "");
-      lastErr = err;
+      err.code = authCode || "auth_admin_failed";
+      lastErr = err as unknown as Error & { status: number; code?: string };
       if (res.status !== 401 && res.status !== 403) throw err;
     }
     throw lastErr;
@@ -909,12 +956,14 @@ function createSupabaseDeps(): Deps {
   return {
     async getCallerUser(jwt: string) {
       for (const key of publicKeys) {
-        const res = await fetch(url + "/auth/v1/user", {
-          headers: { apikey: key, Authorization: "Bearer " + jwt },
-        });
-        if (!res.ok) continue;
-        const user = (await res.json()) as { id?: string; email?: string };
-        if (user.id) return { id: user.id, email: user.email ?? null };
+        try {
+          const res = await fetch(url + "/auth/v1/user", {
+            headers: { apikey: key, Authorization: "Bearer " + jwt },
+          });
+          if (!res.ok) continue;
+          const user = (await res.json()) as { id?: string; email?: string };
+          if (user.id) return { id: user.id, email: user.email ?? null };
+        } catch (_e) { /* 次のキー候補へ。全部失敗したら未ログイン扱い */ }
       }
       return null;
     },
@@ -1003,10 +1052,11 @@ function createSupabaseDeps(): Deps {
       // Auth Admin API のメール絞り込み。完全一致だけを返す。
       for (const key of orderedAdminKeys()) {
         const res = await fetch(
-          url + "/auth/v1/admin/users?email=" + encodeURIComponent(email),
+          url + "/auth/v1/admin/users?email=" + encodeURIComponent(email) + "&per_page=1000",
           { headers: adminHeaders(key) },
         );
         if (!res.ok) {
+          console.error("staff-admin: register email lookup failed", res.status);
           if (res.status === 401 || res.status === 403) continue;
           return null;
         }

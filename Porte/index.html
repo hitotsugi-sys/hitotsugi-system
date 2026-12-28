@@ -17898,7 +17898,7 @@
         if (pin2El) pin2El.value = '';
         toast('✅ レジ用PINを変更しました');
       } catch (e) {
-        await cAlert('レジ用PINの変更に失敗しました。\n' + ((e && e.message) || e));
+        await cAlert('レジ用PINの変更に失敗しました。\n' + ((e && e.message) || e) + ((e && e.code) ? '\n（エラーコード: ' + e.code + '）' : ''));
       } finally { unlockUI(); }
     }
     async function saveS(id) {
