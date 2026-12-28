@@ -779,6 +779,19 @@ async function _getStaffAllOrNames() {
   return r.data || [];
 }
 
+/* 利用者テーブルの contacts / addresses / relatedOrgs / scheduleHistory は
+   text列にJSON文字列で保存する。画面はJSON文字列で渡すため、そのまま送る。
+   配列・オブジェクトで渡された場合だけJSON文字列化する（型不一致の防止）。 */
+function _normalizeUserJsonTextCols(obj) {
+  if (!obj) return obj;
+  ['contacts', 'addresses', 'relatedOrgs', 'scheduleHistory'].forEach(function (k) {
+    var v = obj[k];
+    if (v === undefined || v === null || typeof v === 'string') return;
+    obj[k] = JSON.stringify(v);
+  });
+  return obj;
+}
+
 async function gas(fn) {
   _getSupabase();
   await _ensureAuthSession();
@@ -799,18 +812,10 @@ async function gas(fn) {
       });
     case 'addUser':
       a1.id = _genId('u');
-      // JSONカラムは文字列→オブジェクト変換
-      if (typeof a1.contacts === 'string') { try { a1.contacts = JSON.parse(a1.contacts); } catch (e) { } }
-      if (typeof a1.addresses === 'string') { try { a1.addresses = JSON.parse(a1.addresses); } catch (e) { } }
-      if (typeof a1.relatedOrgs === 'string') { try { a1.relatedOrgs = JSON.parse(a1.relatedOrgs); } catch (e) { } }
-      if (typeof a1.scheduleHistory === 'string') { try { a1.scheduleHistory = JSON.parse(a1.scheduleHistory); } catch (e) { } }
+      _normalizeUserJsonTextCols(a1);
       return _add('利用者', a1);
     case 'updateUser':
-      // JSONカラムは文字列→オブジェクト変換
-      if (typeof a1.contacts === 'string') { try { a1.contacts = JSON.parse(a1.contacts); } catch (e) { } }
-      if (typeof a1.addresses === 'string') { try { a1.addresses = JSON.parse(a1.addresses); } catch (e) { } }
-      if (typeof a1.relatedOrgs === 'string') { try { a1.relatedOrgs = JSON.parse(a1.relatedOrgs); } catch (e) { } }
-      if (typeof a1.scheduleHistory === 'string') { try { a1.scheduleHistory = JSON.parse(a1.scheduleHistory); } catch (e) { } }
+      _normalizeUserJsonTextCols(a1);
       return _update('利用者', a1);
     case 'deleteUser': return _del('利用者', a1);
 

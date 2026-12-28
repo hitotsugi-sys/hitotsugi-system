@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja">
 
-<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:'porte'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="supabase-lib.js"></script><script src="../auth-config.js"></script><script src="../menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="../auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'../index.html',screen:(new URLSearchParams(location.search).get('emergency')==='1'?'emergency_card':'porte')});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
   <meta http-equiv="Expires" content="0">
@@ -1971,6 +1971,8 @@
           init = await fetchInitWithTimeout(25000);
         }
         S.users = init.users || []; S.workTypes = init.workTypes || []; S.settings = init.settings || {}; S.staff = init.staff || [];
+        /* トップの「救急カード」カードから来た場合は利用者選択（一覧）から開く */
+        try { if (new URLSearchParams(window.location.search).get('emergency') === '1') S.tab = 'users'; } catch (e) { }
         S.ready = true; render();
         gas('getDeferredData').then(function (def) {
           S.vehicles = def.vehicles || []; S.templates = def.templates || []; S.trials = def.trials || [];
@@ -3557,7 +3559,9 @@
     var uFilter = 'active', uKana = '', uSearch = '', uStaff = '';
     function renderUsers(c) {
       var all = S.users.length, act = S.users.filter(function (u) { return !isUserEndedNow(u); }).length, end = S.users.filter(function (u) { return isUserEndedNow(u); }).length;
-      c.innerHTML = '<div class="hd-row"><h2>👥 利用者一覧</h2><button class="bp" onclick="openUserModal()">＋ 利用者登録</button></div>' +
+      var _emMode = false; try { _emMode = new URLSearchParams(window.location.search).get('emergency') === '1'; } catch (e) { }
+      c.innerHTML = '<div class="hd-row"><h2>' + (_emMode ? '🚑 救急カード' : '👥 利用者一覧') + '</h2><button class="bp" onclick="openUserModal()">＋ 利用者登録</button></div>' +
+        (_emMode ? '<div class="card" style="margin-bottom:12px;border-left:4px solid #b33a3a;background:#fdf2f2;font-size:13px;line-height:1.7">利用者を選んで、右端の「🚑 印刷」を押してください。緊急搬送時に救急隊へ渡すA4カードが開きます。</div>' : '') +
         '<div class="card">' +
         // ステータスフィルター
         '<div class="filter-tabs">' +
@@ -3577,7 +3581,7 @@
         S.staff.filter(function (s) { return _isStaffActive(s); }).map(function (s) { return '<option value="' + s.id + '"' + (uStaff === s.id ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>' +
         '</div>' +
         // テーブル
-        '<div class="tbl-wrap"><table style="min-width:850px"><thead><tr><th style="white-space:nowrap">受給者証番号</th><th style="white-space:nowrap">種類</th><th style="white-space:nowrap">氏名</th><th style="white-space:nowrap">担当</th><th style="white-space:nowrap">利用開始日</th><th style="white-space:nowrap">受給者証満了日</th><th style="white-space:nowrap">利用終了日</th><th style="white-space:nowrap">状態</th></tr></thead><tbody id="u-tbody"></tbody></table></div>' +
+        '<div class="tbl-wrap"><table style="min-width:920px"><thead><tr><th style="white-space:nowrap">受給者証番号</th><th style="white-space:nowrap">種類</th><th style="white-space:nowrap">氏名</th><th style="white-space:nowrap">担当</th><th style="white-space:nowrap">利用開始日</th><th style="white-space:nowrap">受給者証満了日</th><th style="white-space:nowrap">利用終了日</th><th style="white-space:nowrap">状態</th><th style="white-space:nowrap">救急カード</th></tr></thead><tbody id="u-tbody"></tbody></table></div>' +
         '<div id="u-count" style="margin-top:8px;font-size:11px;color:var(--sub)"></div>' +
         '</div><div id="u-modal"></div>';
       filterU();
@@ -3599,7 +3603,7 @@
       if (uStaff) list = list.filter(function (u) { return u.staffId === uStaff; });
 
       document.getElementById('u-tbody').innerHTML = list.length === 0
-        ? '<tr><td colspan="8" style="text-align:center;color:var(--sub);padding:28px">該当する利用者がいません</td></tr>'
+        ? '<tr><td colspan="9" style="text-align:center;color:var(--sub);padding:28px">該当する利用者がいません</td></tr>'
         : list.map(function (u) {
           var isActive = !isUserEndedNow(u);
           var statusBadge = isActive
@@ -3613,7 +3617,8 @@
             '<td style="font-size:11px;white-space:nowrap">' + fmtDate(u.enrollDate) + '</td>' +
             '<td style="font-size:11px;white-space:nowrap">' + fmtDate(u.supportEndDate) + '</td>' +
             '<td style="font-size:11px;white-space:nowrap">' + fmtDate(u.endDate) + '</td>' +
-            '<td style="white-space:nowrap">' + statusBadge + '</td></tr>';
+            '<td style="white-space:nowrap">' + statusBadge + '</td>' +
+            '<td style="white-space:nowrap"><button class="bg" style="font-size:11px;padding:4px 10px;font-weight:700;color:#b33a3a;border-color:#b33a3a" onclick="event.stopPropagation();printEmergencyCard(\'' + esc(u.id) + '\')">🚑 印刷</button></td></tr>';
         }).join('');
       document.getElementById('u-count').textContent = '表示: ' + list.length + '件 / 全' + S.users.length + '件';
       // タブのアクティブ表示を更新
@@ -3656,7 +3661,7 @@
 
     function hasUnsavedChanges() {
       // 1. 利用者編集モーダル（uf-nameが存在する場合）
-      if (document.getElementById('uf-name')) {
+      if (document.getElementById('uf-name') || document.getElementById('uf-em-doctor')) {
         if (window._ueInitialSnapshot) {
           try {
             var curU = JSON.stringify(collectCurrentUserData());
@@ -4165,6 +4170,179 @@
       renderSchedulePeriodsBar();
     }
 
+
+    // ═══ 救急カード（緊急搬送用） ═══
+    // 既存の利用者情報を引っ張り、Porteに無い項目（かかりつけ医・意思疎通・注意点）は
+    // 設定JSON（emergencyCard_<利用者ID>）に保存する。DB列追加は不要。
+    // 確定仕様（2026-12-29）: 血液型・アレルギー・服薬・受給者証番号・事業所情報は載せない。
+    function _emergencyCardKey(userId) { return 'emergencyCard_' + userId; }
+    function _readEmergencyExtra(userId) {
+      var empty = { primaryDoctor: '', communication: '', cautions: '' };
+      if (!userId) return empty;
+      try {
+        var raw = S.settings && S.settings[_emergencyCardKey(userId)];
+        if (!raw) return empty;
+        var o = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        Object.keys(empty).forEach(function (k) { if (o && o[k]) empty[k] = o[k]; });
+        return empty;
+      } catch (e) { return empty; }
+    }
+    function _collectEmergencyExtraFromForm() {
+      if (!document.getElementById('uf-em-doctor')) return null;
+      var gv = function (id) { var el = document.getElementById(id); return el ? el.value : ''; };
+      return {
+        primaryDoctor: gv('uf-em-doctor'), communication: gv('uf-em-communication'), cautions: gv('uf-em-cautions')
+      };
+    }
+    function _emergencyAge(birthdate) {
+      if (!birthdate) return '';
+      var b = new Date(String(birthdate).slice(0, 10) + 'T00:00:00');
+      if (isNaN(b.getTime())) return '';
+      var n = new Date();
+      var age = n.getFullYear() - b.getFullYear();
+      if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) age--;
+      return age >= 0 ? age + '歳' : '';
+    }
+    function _emergencyParseList(v) {
+      if (!v) return [];
+      if (Array.isArray(v)) return v;
+      try { var o = JSON.parse(v); return Array.isArray(o) ? o : []; } catch (e) { return []; }
+    }
+    function _emergencyContacts(u) {
+      var list = _emergencyParseList(u.contacts).filter(function (c) { return c && (c.phone || c.note); });
+      if (!list.length) {
+        if (u.emergencyPhone || u.emergencyContact) list.push({ label: '緊急連絡先', phone: u.emergencyPhone || '', note: u.emergencyContact || '' });
+        if (u.contact) list.push({ label: '本人', phone: u.contact, note: '' });
+        if (u.contact2) list.push({ label: '家族', phone: u.contact2, note: '' });
+        if (u.contact3) list.push({ label: '世話人', phone: u.contact3, note: '' });
+      }
+      return list;
+    }
+    function _emergencyRelatedOrgs(u) {
+      return _emergencyParseList(u.relatedOrgs).filter(function (ro) {
+        return ro && (ro.service || ro.name || ro.contact);
+      });
+    }
+    function _emergencyAddress(u) {
+      var list = _emergencyParseList(u.addresses);
+      var a = list.find(function (x) { return x && x.isPickup; }) || list[0];
+      if (a) return [a.prefecture, a.city, a.address].filter(Boolean).join('');
+      return [u.prefecture, u.city, u.address].filter(Boolean).join('');
+    }
+    function _emergencyCardCss() {
+      return '.em-sheet{background:#fff;color:#222;border:2.5px solid #b33a3a;border-radius:8px;padding:18px 20px;max-width:190mm;margin:0 auto;font-family:"Yu Gothic","Meiryo",sans-serif}' +
+        '.em-hdr{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #b33a3a;padding-bottom:8px;margin-bottom:12px}' +
+        '.em-title{font-size:24px;font-weight:800;color:#b33a3a;letter-spacing:.06em}' +
+        '.em-sub{font-size:11px;color:#555;text-align:right;line-height:1.6}' +
+        '.em-name{font-size:30px;font-weight:800;line-height:1.25}' +
+        '.em-furi{font-size:13px;color:#555}' +
+        '.em-sec{margin-bottom:12px;break-inside:avoid}' +
+        '.em-sec-t{font-size:14px;font-weight:800;color:#fff;background:#b33a3a;border-radius:4px;padding:4px 10px;margin-bottom:6px}' +
+        '.em-tbl{width:100%;border-collapse:collapse}' +
+        '.em-tbl th,.em-tbl td{border:1px solid #bbb;padding:6px 9px;font-size:13.5px;line-height:1.55;vertical-align:top}' +
+        '.em-tbl th{background:#fdf2f2;text-align:left;width:22%;color:#7a1f1f;white-space:nowrap}' +
+        '.em-big{font-size:17px;font-weight:800}' +
+        '.em-blank{display:block;border-bottom:1px solid #999;min-height:22px}' +
+        '.em-blank2{display:block;border-bottom:1px solid #999;min-height:44px}' +
+        '.em-ftr{margin-top:12px;font-size:10.5px;color:#555;border-top:1px solid #ddd;padding-top:6px;line-height:1.6}';
+    }
+    function buildEmergencyCardHtml(u, extra) {
+      u = u || {}; extra = extra || {};
+      var nl = function (t) { return esc(t || '').replace(/\n/g, '<br>'); };
+      var val = function (t, tall) { return t ? nl(t) : '<span class="' + (tall ? 'em-blank2' : 'em-blank') + '"></span>'; };
+      var contacts = _emergencyContacts(u);
+      var contactRows = contacts.length
+        ? contacts.map(function (c) {
+            return '<tr><th>' + esc(c.label || '連絡先') + '</th><td>' + (c.note ? esc(c.note) + '　' : '') + (c.phone ? '<span class="em-big">' + esc(_fixPhone(c.phone)) + '</span>' : val('')) + '</td></tr>';
+          }).join('')
+        : '<tr><th>氏名・続柄</th><td>' + val('') + '</td></tr><tr><th>電話番号</th><td>' + val('') + '</td></tr>';
+      var relOrgs = _emergencyRelatedOrgs(u);
+      var relOrgRows = relOrgs.length
+        ? relOrgs.map(function (ro) {
+            return '<tr><td>' + val(ro.service) + '</td><td>' + val(ro.name) + '</td><td>' + val(ro.contact) + '</td></tr>';
+          }).join('')
+        : '<tr><td>' + val('') + '</td><td>' + val('') + '</td><td>' + val('') + '</td></tr>';
+      var disText = [u.disability, u.disabilityName].filter(Boolean).join('／');
+      var bookText = [u.handicapBook, u.handicapGrade].filter(Boolean).join(' ');
+      var birthText = u.birthdate ? fmtDate(u.birthdate) + (_emergencyAge(u.birthdate) ? '（' + _emergencyAge(u.birthdate) + '）' : '') : '';
+      /* 確定仕様の項目順: 氏名等 → 住所 → 緊急連絡先 → 関係先事業所 → 既往歴 →
+         かかりつけ医 → 障がい種別・手帳 → 意思疎通・注意点 */
+      return '<div class="em-sheet">' +
+        '<div class="em-hdr"><div><div class="em-title">🚑 救急カード</div><div style="font-size:11px;color:#555">緊急搬送時に救急隊へお渡しください</div></div>' +
+        '<div class="em-sub">作成日：' + fmtDate(today()) + '</div></div>' +
+        '<div style="margin-bottom:12px">' +
+        '<div class="em-furi">' + esc(u.furigana || '') + '</div><div class="em-name">' + esc(u.name || '') + ' 様</div>' +
+        '<div style="font-size:14px;margin-top:4px">' + esc([birthText, u.gender].filter(Boolean).join('　')) + '</div></div>' +
+        '<div class="em-sec"><table class="em-tbl">' +
+        '<tr><th>住所</th><td>' + val(_emergencyAddress(u)) + '</td></tr>' +
+        '</table></div>' +
+        '<div class="em-sec"><div class="em-sec-t">緊急連絡先</div><table class="em-tbl">' + contactRows + '</table></div>' +
+        '<div class="em-sec"><div class="em-sec-t">関係先事業所</div><table class="em-tbl">' +
+        '<tr><th style="width:auto">サービス</th><th style="width:auto">事業所名</th><th style="width:auto">担当者／連絡先</th></tr>' +
+        relOrgRows + '</table></div>' +
+        '<div class="em-sec"><div class="em-sec-t">医療情報</div><table class="em-tbl">' +
+        '<tr><th>既往歴</th><td>' + val(u.medicalHistory, true) + '</td></tr>' +
+        '<tr><th>かかりつけ医</th><td>' + val(extra.primaryDoctor) + '</td></tr>' +
+        '</table></div>' +
+        '<div class="em-sec"><div class="em-sec-t">障がい種別・手帳</div><table class="em-tbl">' +
+        '<tr><th>障がい種別・疾患名</th><td>' + val(disText) + '</td></tr>' +
+        '<tr><th>手帳・等級</th><td>' + val(bookText) + '</td></tr>' +
+        '</table></div>' +
+        '<div class="em-sec"><div class="em-sec-t">意思疎通・注意点</div><table class="em-tbl">' +
+        '<tr><th>意思疎通の方法</th><td>' + val(extra.communication, true) + '</td></tr>' +
+        '<tr><th>注意点・発作時の対応</th><td>' + val(extra.cautions, true) + '</td></tr>' +
+        '</table></div>' +
+        '<div class="em-ftr">※情報は作成日時点のものです。空欄は手書きでご記入ください。個人情報を含むため、取り扱いにご注意ください。</div>' +
+        '</div>';
+    }
+    function printEmergencyCard(userId) {
+      var u = S.users.find(function (x) { return String(x.id) === String(userId); });
+      var extra = _collectEmergencyExtraFromForm();
+      if (extra && window._ueCurrentData && String(window._ueCurrentData.id) === String(userId)) {
+        /* 編集中の画面では未保存の入力も印刷に反映する */
+        u = Object.assign({}, u || {}, collectCurrentUserData());
+      } else {
+        extra = _readEmergencyExtra(userId);
+      }
+      if (!u) { cAlert('利用者が見つかりません。画面を再読み込みしてください。'); return; }
+      var html = '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><title>救急カード（' + esc(u.name || '') + '様）</title>' +
+        '<style>@page{size:A4;margin:10mm}body{margin:0;padding:16px;background:#fff}' +
+        '.no-print{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px;max-width:190mm;margin-left:auto;margin-right:auto}' +
+        '.no-print button{padding:8px 18px;border-radius:6px;border:none;cursor:pointer;font-weight:700;font-size:13px}' +
+        _emergencyCardCss() +
+        '@media print{body{padding:0}.no-print{display:none!important}}' +
+        '</style></head><body>' +
+        '<div class="no-print"><button onclick="window.print()" style="background:#b33a3a;color:#fff">🖨️ 印刷 / PDFとして保存</button><button onclick="window.close()" style="background:#eee;color:#333">閉じる</button></div>' +
+        buildEmergencyCardHtml(u, extra) +
+        '<scr' + 'ipt>window.onload=function(){setTimeout(function(){window.print();},300);};</scr' + 'ipt></body></html>';
+      var w = window.open('', '_blank', 'width=900,height=1100');
+      if (w) { w.document.open(); w.document.write(html); w.document.close(); }
+      else { cAlert('ポップアップがブロックされました。ブラウザの設定でポップアップを許可してください。'); }
+    }
+    function refreshEmergencyPreview() {
+      var el = document.getElementById('em-preview');
+      if (!el) return;
+      var extra = _collectEmergencyExtraFromForm();
+      var u = Object.assign({}, window._ueCurrentData || {}, collectCurrentUserData());
+      el.innerHTML = buildEmergencyCardHtml(u, extra);
+    }
+    function renderEmergencyTab(d) {
+      var extra = d._emergencyExtra || _readEmergencyExtra(d.id);
+      var html = '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-top:0">🚑 救急カード（緊急搬送用）</div>' +
+        '<div style="font-size:12px;color:var(--sub);line-height:1.7;margin-bottom:12px">氏名・住所・緊急連絡先・関係先事業所・既往歴などは利用者情報から自動で入ります。下の追加項目はPorteに無い情報なので、ここで入力して「登録」で保存してください。空欄のまま印刷した場合は、手書き欄として使えます。</div>' +
+        '<div class="field"><label>かかりつけ医・病院（電話含む）</label><input id="uf-em-doctor" oninput="refreshEmergencyPreview()" value="' + esc(extra.primaryDoctor || '') + '" placeholder="例：○○病院 内科 06-0000-0000" style="width:100%"></div>' +
+        '<div class="field"><label>意思疎通の方法</label><textarea id="uf-em-communication" rows="2" oninput="refreshEmergencyPreview()" style="width:100%" placeholder="例：短い言葉でゆっくり。筆談可。補聴器使用">' + esc(extra.communication || '') + '</textarea></div>' +
+        '<div class="field"><label>注意点・発作時の対応</label><textarea id="uf-em-cautions" rows="2" oninput="refreshEmergencyPreview()" style="width:100%" placeholder="例：てんかん発作時は横向きに。大きな音が苦手">' + esc(extra.cautions || '') + '</textarea></div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;flex-wrap:wrap">' +
+        '<button class="bp" onclick="saveUser(\'' + esc(d.id || '') + '\')" style="font-size:13px;padding:8px 24px;font-weight:700">💾 登録（保存）</button>' +
+        '<button onclick="printEmergencyCard(\'' + esc(d.id || '') + '\')" style="font-size:13px;padding:8px 24px;font-weight:700;border:none;border-radius:8px;background:#b33a3a;color:#fff;cursor:pointer">🖨️ A4で印刷</button></div>' +
+        '<div style="font-size:11px;color:var(--sub);margin-top:8px;text-align:right">印刷には未保存の入力も反映されます。保存は「登録」を押してください。</div></div>' +
+        '<div class="card" style="margin-bottom:12px;overflow-x:auto"><div class="section-title" style="margin-top:0">プレビュー（A4 1枚）</div>' +
+        '<style>' + _emergencyCardCss() + '</style><div id="em-preview">' + buildEmergencyCardHtml(d, extra) + '</div></div>';
+      return html;
+    }
+    // ═══ /救急カード ═══
+
     function openUserModal(u, isTabSwitch) {
       var d = u || {
         name: '', furigana: '', birthdate: '', gender: '男性', disability: '', serviceType: '就労B型', staffId: '',
@@ -4232,6 +4410,7 @@
       html += '<button onclick="switchUserTab(\'plan\')" style="padding:8px 14px;font-size:13px;font-weight:600;border:none;cursor:pointer;white-space:nowrap;flex-shrink:0;border-bottom:3px solid ' + (ueTab === 'plan' ? 'var(--pri)' : 'transparent') + ';background:' + (ueTab === 'plan' ? '#f5f0ea' : 'transparent') + ';color:' + (ueTab === 'plan' ? 'var(--pri)' : 'var(--sub)') + '">📄 個別支援計画</button>';
       html += '<button onclick="switchUserTab(\'schedule\')" style="padding:8px 14px;font-size:13px;font-weight:600;border:none;cursor:pointer;white-space:nowrap;flex-shrink:0;border-bottom:3px solid ' + (ueTab === 'schedule' ? 'var(--pri)' : 'transparent') + ';background:' + (ueTab === 'schedule' ? '#f5f0ea' : 'transparent') + ';color:' + (ueTab === 'schedule' ? 'var(--pri)' : 'var(--sub)') + '">📅 予定表</button>';
       html += '<button onclick="switchUserTab(\'eval\')" style="padding:8px 14px;font-size:13px;font-weight:600;border:none;cursor:pointer;white-space:nowrap;flex-shrink:0;border-bottom:3px solid ' + (ueTab === 'eval' ? 'var(--pri)' : 'transparent') + ';background:' + (ueTab === 'eval' ? '#f5f0ea' : 'transparent') + ';color:' + (ueTab === 'eval' ? 'var(--pri)' : 'var(--sub)') + '">🎓 評価・引き継ぎシート</button>';
+      if (isEdit) html += '<button onclick="switchUserTab(\'emergency\')" style="padding:8px 14px;font-size:13px;font-weight:700;border:none;cursor:pointer;white-space:nowrap;flex-shrink:0;border-bottom:3px solid ' + (ueTab === 'emergency' ? '#b33a3a' : 'transparent') + ';background:' + (ueTab === 'emergency' ? '#fdf2f2' : 'transparent') + ';color:' + (ueTab === 'emergency' ? '#b33a3a' : 'var(--sub)') + '">🚑 救急カード</button>';
       html += '</div>';
 
       if (ueTab === 'basic') {
@@ -4314,7 +4493,7 @@
 
         // 関係先事業所
         var relOrgs = [];
-        if (d.relatedOrgs) { try { relOrgs = JSON.parse(d.relatedOrgs); } catch (e) { } }
+        relOrgs = _emergencyParseList(d.relatedOrgs);
         html += '<div class="card" style="margin-bottom:12px"><div class="section-title" style="margin-top:0">関係先事業所</div>';
         html += '<div style="overflow-x:auto"><table style="width:100%;font-size:12px;border-collapse:collapse;border:1px solid #ddd">';
         html += '<thead><tr style="background:#f5f5f5"><th style="padding:6px 8px;border:1px solid #ddd;text-align:left">サービス</th>';
@@ -4463,6 +4642,9 @@
         // ===== 評価・引き継ぎシートタブ =====
         html += '<div id="eval-area"><div style="text-align:center;padding:20px;color:var(--sub)">読み込み中...</div></div><div id="eval-modal"></div>';
         setTimeout(function () { loadEvalSheets(d.id); }, 50);
+      } else if (ueTab === 'emergency' && d.id) {
+        // ===== 救急カードタブ =====
+        html += renderEmergencyTab(d);
       } // end tab
 
       // ボタン（全タブ共通 - ヘッダーに移動済み。削除ボタンのみ残す）
@@ -5765,7 +5947,7 @@
       h += '<div style="border:1px solid #ddd;border-radius:8px;padding:16px;margin-bottom:16px">';
       h += '<div class="field"><label>関係先事業所</label>';
       var relOrgs = [];
-      if (u.relatedOrgs) { try { relOrgs = JSON.parse(u.relatedOrgs); } catch (e) { } }
+      relOrgs = _emergencyParseList(u.relatedOrgs);
       if (relOrgs.length > 0) {
         h += '<div style="font-size:12px">';
         relOrgs.forEach(function (ro) { h += '<span style="margin-right:12px">' + esc(ro.name || '') + (ro.service ? ' (' + esc(ro.service) + ')' : '') + '</span>'; });
@@ -6953,6 +7135,8 @@
       });
       // 障がい種別は2つのIDがある
       var dis2 = gv('uf-dis2'); if (dis2 !== undefined) d.disability = dis2;
+      var emExtra = _collectEmergencyExtraFromForm();
+      d._emergencyExtra = emExtra || _readEmergencyExtra(d.id);
       if (hasDays) d.scheduleDays = days.join(',');
       // 関係先事業所
       if (document.getElementById('rel-org-body')) { d.relatedOrgs = JSON.stringify(collectRelOrgs()); }
@@ -7120,7 +7304,7 @@
         workHistory: gv('uf-workhist', existing.workHistory || ''), otherHistory: gv('uf-otherhist', existing.otherHistory || '')
       };
       if (!data.name) { unlockUI(); await cAlert('氏名を入力してください'); return; }
-      try { if (id) { data.id = id; await gas('updateUser', data); } else { var res = await gas('addUser', data); if (res && res.id) id = res.id; } var exChk = document.getElementById('uf-svc-exclude'); if (exChk && id) { var exMap = {}; try { exMap = JSON.parse((S.settings && S.settings.svcTimeExcludeMap) || '{}'); } catch (e) { } if (exChk.checked) { exMap[id] = true; } else { delete exMap[id]; } var exStr = JSON.stringify(exMap); await gas('updateSetting', 'svcTimeExcludeMap', exStr); } S.users = await gas('getUsers'); var updated = S.users.find(function (x) { return x.id === id; }); if (updated) { window._ueCurrentData = updated; openUserModal(updated, false); } else { window._ueInitialSnapshot = null; renderUsers(document.getElementById('content')); } toast('保存しました'); }
+      try { if (id) { data.id = id; await gas('updateUser', data); } else { var res = await gas('addUser', data); if (res && res.id) id = res.id; } var emSave = _collectEmergencyExtraFromForm(); if (emSave && id) { emSave.updatedAt = today(); await gas('updateSetting', _emergencyCardKey(id), JSON.stringify(emSave)); if (S.settings) S.settings[_emergencyCardKey(id)] = JSON.stringify(emSave); } var exChk = document.getElementById('uf-svc-exclude'); if (exChk && id) { var exMap = {}; try { exMap = JSON.parse((S.settings && S.settings.svcTimeExcludeMap) || '{}'); } catch (e) { } if (exChk.checked) { exMap[id] = true; } else { delete exMap[id]; } var exStr = JSON.stringify(exMap); await gas('updateSetting', 'svcTimeExcludeMap', exStr); } S.users = await gas('getUsers'); var updated = S.users.find(function (x) { return x.id === id; }); if (updated) { window._ueCurrentData = updated; openUserModal(updated, false); } else { window._ueInitialSnapshot = null; renderUsers(document.getElementById('content')); } toast('保存しました'); }
       catch (e) { await cAlert('保存に失敗: ' + e); } finally { unlockUI(); }
     }
     async function delUser(id) {
