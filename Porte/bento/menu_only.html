@@ -710,7 +710,44 @@
       return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
         (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
     }
-    async function saveSettingToSupabase(keyName, jsonValueStr) {
+    /* 同じキーの保存は直列化し、CAS競合時は読み直して再試行する
+       （お弁当本体 app.js と同じ方式。並行保存で注文が端末内だけに
+       残るのを防ぐ） */
+    const _bentoMenuSaveQueues = {};
+    function saveSettingToSupabase(keyName, jsonValueStr) {
+      let q = _bentoMenuSaveQueues[keyName];
+      if (!q) q = _bentoMenuSaveQueues[keyName] = { running: false, pending: null };
+      if (q.running) {
+        if (!q.pending) q.pending = { value: jsonValueStr, waiters: [] };
+        else q.pending.value = jsonValueStr;
+        return new Promise((resolve, reject) => q.pending.waiters.push({ resolve, reject }));
+      }
+      q.running = true;
+      const run = async (value) => {
+        try {
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try { return await saveSettingToSupabaseNow(keyName, value); }
+            catch (e) {
+              if (attempt < 2 && /保存できませんでした（他の端末/.test(String((e && e.message) || e))) continue;
+              throw e;
+            }
+          }
+        } finally {
+          const pending = q.pending;
+          q.pending = null;
+          if (pending) {
+            run(pending.value).then(
+              v => pending.waiters.forEach(w => w.resolve(v)),
+              e => pending.waiters.forEach(w => w.reject(e))
+            );
+          } else {
+            q.running = false;
+          }
+        }
+      };
+      return run(jsonValueStr);
+    }
+    async function saveSettingToSupabaseNow(keyName, jsonValueStr) {
       try {
         if (!_bentoDbStateKnown) {
           await syncFromSupabase();

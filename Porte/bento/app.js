@@ -1337,8 +1337,11 @@ async function saveMasterToSupabase() {
       description: b.desc || '',
       lots: b.lots || []
     }));
-    var _r1 = await SB.from('bento_master').upsert(rows);
-    if (_r1.error) console.warn('bento_master secondary save:', _r1.error);
+    var _r1 = await SB.from('bento_master').upsert(rows).select('id');
+    if (_r1.error || !_r1.data || _r1.data.length !== rows.length) {
+      console.warn('bento_master secondary save:', _r1.error || ('affected ' + ((_r1.data || []).length) + '/' + rows.length));
+      setBentoSyncStatus('error', '⚠️ 副次保存失敗（主保存は済み）');
+    }
   } catch(e) { console.warn('bento_master secondary save:', e); }
 }
 
@@ -1356,8 +1359,11 @@ async function saveTodaysMenuToSupabase() {
       id: 'today',
       todays_ids: todaysMenuIds,
       updated_at: new Date().toISOString()
-    });
-    if (_r2.error) console.warn('bento_todays_menu secondary save:', _r2.error);
+    }).select('id');
+    if (_r2.error || !_r2.data || _r2.data.length === 0) {
+      console.warn('bento_todays_menu secondary save:', _r2.error || 'affected 0');
+      setBentoSyncStatus('error', '⚠️ 副次保存失敗（主保存は済み）');
+    }
   } catch(e) { console.warn('bento_todays_menu secondary save:', e); }
 }
 
@@ -1378,8 +1384,11 @@ async function saveOrderHistoryToSupabase() {
         category: top.category,
         order_date: top.date,
         created_at: new Date().toISOString()
-      });
-      if (_r3.error) console.warn('bento_orders secondary save:', _r3.error);
+      }).select('id');
+      if (_r3.error || !_r3.data || _r3.data.length === 0) {
+        console.warn('bento_orders secondary save:', _r3.error || 'affected 0');
+        setBentoSyncStatus('error', '⚠️ 副次保存失敗（主保存は済み）');
+      }
     }
   } catch(e) { console.warn('bento_orders secondary save:', e); }
 }

@@ -1208,7 +1208,7 @@ function openShiftCR(row){
       var _dup=await fetchAllStrict(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).eq('type','shift').eq('date',date).eq('status','pending').order('id',{ascending:true});},'変更申請');
       if(_dup.length){alert('同じ日付で承認待ちのシフト変更申請があります');return;}
       var reqData = JSON.stringify({requestedPattern:pat, reason:reason});
-      var r=await safeInsert('変更申請',{id:'cr'+Date.now(),staffId:ME.id,type:'shift',date:date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
+      var r=await safeInsert('変更申請',{id:'cr'+Date.now()+Math.random().toString(36).substr(2,5),staffId:ME.id,type:'shift',date:date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
       MY_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請');
       renderMyShiftReqs();
       if(isAdminUser()) await loadAdminReqs();
@@ -1367,7 +1367,7 @@ function openAttCR(target){
       var _dup2=await fetchAllStrict(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).eq('type','attendance').eq('date',rec.date).eq('status','pending').order('id',{ascending:true});},'変更申請');
       if(_dup2.length){alert('同じ日付で承認待ちの勤怠修正申請があります');return;}
       var reqData = JSON.stringify({startTime:st,endTime:et,breakMin:brk,reason:reason});
-      var r=await safeInsert('変更申請',{id:'cr'+Date.now(),staffId:ME.id,type:'attendance',date:rec.date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
+      var r=await safeInsert('変更申請',{id:'cr'+Date.now()+Math.random().toString(36).substr(2,5),staffId:ME.id,type:'attendance',date:rec.date,requestData:reqData,reason:reason,status:'pending',comment:'',createdAt:new Date().toISOString()});
       MY_SHIFT_REQS=await safeQueryAll(function(){return SB.from('変更申請').select('*').eq('staffId',ME.id).order('createdAt',{ascending:false}).order('id',{ascending:false});},'変更申請');
       renderMyShiftReqs();
       await checkAndRenderMissingAttendanceAlert();

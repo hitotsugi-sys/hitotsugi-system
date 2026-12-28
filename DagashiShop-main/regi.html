@@ -2253,8 +2253,13 @@ function saveCustomCategories() {
             .then(function() {
                 if (typeof showRegiToast === 'function') showRegiToast('タブ設定を保存しました');
             }).catch(function(e) {
-                if (typeof showRegiToast === 'function') showRegiToast('タブ設定の保存に失敗しました。保存前の設定に戻します');
-                initSettings(true);
+                initSettings(true).then(function(ok) {
+                    if (typeof showRegiToast === 'function') {
+                        showRegiToast(ok
+                            ? 'タブ設定の保存に失敗しました。保存前の設定に戻しました'
+                            : 'タブ設定の保存に失敗し、保存前の設定にも戻せませんでした。再読み込みしてください');
+                    }
+                });
             });
     } else if (typeof GAS !== 'undefined' && GAS.saveCategories) {
         GAS.saveCategories(JSON.stringify(customCategories)).catch(function(e) {
@@ -2271,9 +2276,9 @@ function loadCustomDiscounts() {
 
 // 起動時・定期同期：Supabaseから設定を取得
 function initSettings(isSilent) {
-    if (typeof GAS === 'undefined' || !GAS.getSettings) return Promise.resolve();
+    if (typeof GAS === 'undefined' || !GAS.getSettings) return Promise.resolve(false);
     return GAS.getSettings().then(function(data) {
-        if (!data) return;
+        if (!data) return false;
         let updated = false;
         if (Array.isArray(data.customCategories) && data.customCategories.length > 0) {
             var oldCat = JSON.stringify(customCategories);
@@ -2316,8 +2321,10 @@ function initSettings(isSilent) {
             if (typeof renderCfgTabList === 'function') renderCfgTabList();
             if (typeof updateCfgCategorySelects === 'function') updateCfgCategorySelects();
         }
+        return true;
     }).catch(function(err) {
         console.warn('initSettings failed:', err);
+        return false;
     });
 }
 
@@ -3148,7 +3155,8 @@ function saveQueue(q) {
     updateQueueBadge();
 }
 function saveDeadQueue(q) {
-    try { localStorage.setItem(DEAD_KEY, JSON.stringify(q)); } catch (e) {}
+    // 保存できなければ例外にする（握りつぶすと要確認へ移した会計が消える）
+    localStorage.setItem(DEAD_KEY, JSON.stringify(q));
     updateQueueBadge();
 }
 function updateQueueBadge() {
@@ -3187,8 +3195,15 @@ function onQueueBadgeClick() {
         if (confirm('送信できなかった会計が ' + dead.length + '件あります。\n「OK」で再送キューに戻します。「キャンセル」で書き出しを確認します。')) {
             var q = loadQueue();
             dead.forEach(function(item) { item._attempts = 0; delete item._nextRetryAt; q.push(item); });
-            saveDeadQueue([]);
-            saveQueue(q);
+            try {
+                // 先に再送キューへ保存してから要確認を空にする（逆順だと保存失敗で消える）
+                saveQueue(q);
+                saveDeadQueue([]);
+            } catch (e) {
+                alert('端末への保存に失敗しました。要確認の会計はそのまま残しています。\n' + ((e && e.message) || e));
+                updateQueueBadge();
+                return;
+            }
             sendQueueAsync(true);
             return;
         }
@@ -3316,11 +3331,20 @@ function sendQueueItem(item) {
             q2[idx]._attempts = (q2[idx]._attempts || 0) + 1;
             q2[idx]._lastError = String((e && e.message) || e).slice(0, 200);
             if (q2[idx]._attempts >= 5) {
-                // 詰まり退避: 後続を止め続けず、要確認キューへ移す
-                const deadItem = q2.splice(idx, 1)[0];
+                // 詰まり退避: 後続を止め続けず、要確認キューへ移す。
+                // 要確認へ保存できてから未送信キューから外す（保存失敗で消さない）
                 const dead = loadDeadQueue();
-                dead.push(deadItem);
-                saveDeadQueue(dead);
+                dead.push(q2[idx]);
+                try {
+                    saveDeadQueue(dead);
+                } catch (e2) {
+                    try { saveQueue(q2); } catch (e3) {}
+                    scheduleQueueRetry(60000);
+                    showRegiToast('要確認への退避に失敗しました。未送信のまま残しています');
+                    updateQueueBadge();
+                    return;
+                }
+                q2.splice(idx, 1);
                 saveQueue(q2);
                 showRegiToast('送信できない会計を要確認に退避しました（未送信バッジをタップ）');
                 if (q2.length > 0) sendQueueAsync();
@@ -3904,8 +3928,12 @@ function cfgSaveToGas() {
             })
             .catch(function(err) {
                 console.error('Failed to save settings:', err);
-                showRegiToast('クラウド保存に失敗しました。保存前の設定に戻します');
-                initSettings(true); // サーバーの設定へ戻す（ローカル先行反映を残さない）
+                // サーバーの設定へ戻す（ローカル先行反映を残さない）。戻せたかで文言を分ける
+                initSettings(true).then(function(ok) {
+                    showRegiToast(ok
+                        ? 'クラウド保存に失敗しました。保存前の設定に戻しました'
+                        : 'クラウド保存に失敗し、保存前の設定にも戻せませんでした。再読み込みしてください');
+                });
             });
     }
 }

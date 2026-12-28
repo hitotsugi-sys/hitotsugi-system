@@ -390,10 +390,30 @@ function _assertAffected(data) {
   return data;
 }
 
+/* 保存対象の値が全部「保存先に無い列」として落ちた場合に、空の登録・
+   idだけの更新を成功扱いしないための確認。
+   出欠の調整メタ等、列でなくnotesへ畳む既知の項目は対象から除く。 */
+var _TRANSIENT_FIELDS = ['actualHours', 'dailyBonus', 'transportationAllowance',
+  'mealRate', 'absenceAddition', 'offsiteSupport', 'in', 'out', '_dupConflict',
+  '__expectedBaseline'];
+function _assertHasSavableFields(table, obj, safe) {
+  var ignore = { id: 1, store_id: 1, createdAt: 1, updatedAt: 1 };
+  _TRANSIENT_FIELDS.forEach(function (k) { ignore[k] = 1; });
+  /* 空文字クリアだけの更新（meetingDate:'' 等）も保存対象として数える */
+  var hasInput = Object.keys(obj || {}).some(function (k) {
+    return !ignore[k] && obj[k] !== undefined;
+  });
+  var hasSafe = Object.keys(safe || {}).some(function (k) { return !ignore[k]; });
+  if (hasInput && !hasSafe) {
+    throw new Error('保存先「' + table + '」に保存できる列が無いため保存できませんでした（値を黙って捨てずに停止しました）');
+  }
+}
+
 // 追加（不明カラム自動除去リトライ付き）
 async function _add(table, obj) {
   if (table === '出欠') _encodeAttendanceAdj(obj);
   var safe = await _filterCols(table, obj);
+  _assertHasSavableFields(table, obj, safe);
   for (var retry = 0; retry < 10; retry++) {
     var r = await supabase.from(table).insert([safe]).select();
     if (!r.error) { _assertAffected(r.data); return r.data[0]; }
@@ -410,6 +430,7 @@ async function _add(table, obj) {
 async function _update(table, obj) {
   if (table === '出欠') _encodeAttendanceAdj(obj);
   var id = obj.id; var safe = await _filterCols(table, obj);
+  _assertHasSavableFields(table, obj, safe);
   for (var retry = 0; retry < 10; retry++) {
     var r = await supabase.from(table).update(safe).eq('id', id).select();
     if (!r.error) { _assertAffected(r.data); return r.data[0]; }
@@ -1197,9 +1218,11 @@ async function gas(fn) {
     case 'calcOptimalRoute': return _calcOptimalRoute(a1, a2, a3);
     case 'calcFixedOrderRoute': return _calcFixedOrderRoute(a1, a2, a3);
 
-    // ── メール送信（クライアント側メールソフト連携/コピー対応）──
+    // ── メール送信 ──
+    // 実際には送信していないのに成功を返さない。メール送信は画面側の
+    // execSendEmail / execSendEmailDirect が行う。
     case 'sendPlanEmail':
-      return { success: true, method: 'client' };
+      throw new Error('Supabaseアダプター: 「sendPlanEmail」は未対応です（メールは画面の送信ボタンから送ってください）');
 
     // ── 国保連レセプトCSV生成 ──
     case 'generateKokuhoReceiptCSV': return _generateKokuhoReceiptCSV(a1, a2, a3);
@@ -2112,7 +2135,7 @@ async function _saveBmiRecordHelper(obj) {
   if (!obj || !obj.userId || !/^\d{4}-\d{2}-\d{2}$/.test(String(obj.date || ''))) {
     throw new Error('対象者と測定日が正しく指定されていません');
   }
-  ['height', 'weight'].forEach(function (kk) {
+  ['height', 'weight', 'heightCm', 'weightKg'].forEach(function (kk) {
     if (obj[kk] !== undefined && obj[kk] !== '' && obj[kk] !== null && (isNaN(Number(obj[kk])) || Number(obj[kk]) <= 0)) {
       throw new Error('身長・体重に正の数値を入力してください');
     }

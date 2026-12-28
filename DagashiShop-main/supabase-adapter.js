@@ -86,7 +86,7 @@ function sbErrorMessage(d) {
 
 // 更新・削除・登録の影響件数確認。RLSで0件になった場合に成功扱いしない。
 function sbAssertAffected(rows) {
-  if (Array.isArray(rows) && rows.length === 0) {
+  if (!Array.isArray(rows) || rows.length === 0) {
     throw new Error('権限がないため保存できませんでした（対象が見つからないか、更新・削除の権限がありません）');
   }
   return rows;
@@ -111,12 +111,21 @@ function sbDelete(table, query, opts) {
   return sbFetch(table + '?' + query, { method:'DELETE', prefer:'return=representation' })
     .then(function(rows) { return (opts && opts.allowZero) ? rows : sbAssertAffected(rows); });
 }
-// settings の upsert（merge-duplicates）。0件なら権限不足として失敗にする
+// settings の upsert（merge-duplicates）。0件なら権限不足として失敗にする。
+// store_id は所属がちょうど1店舗のときだけ明示する（新規キー登録で
+// store_id自動付与トリガーだけに依存しない。0件・複数件は付けず
+// トリガー／RLSの判定に委ねる）。
 function sbUpsertSetting(key, value) {
-  return sbFetch('settings', {
-    method: 'POST',
-    body: JSON.stringify({ key: key, value: value }),
-    prefer: 'resolution=merge-duplicates,return=representation'
+  var storePromise = (typeof sbResolveStoreId === 'function')
+    ? sbResolveStoreId() : Promise.resolve(null);
+  return storePromise.then(function(storeId) {
+    var body = { key: key, value: value };
+    if (storeId) body.store_id = storeId;
+    return sbFetch('settings', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      prefer: 'resolution=merge-duplicates,return=representation'
+    });
   }).then(sbAssertAffected);
 }
 
@@ -620,7 +629,7 @@ GAS.updateRestockStatus = function(id, status) {
 
 // ─ deleteRestock ─
 GAS.deleteRestock = function(id) {
-  return sbRequireRole('staff', '仕入れロットの削除').then(function() { return sbDeleteRestockInner(id); });
+  return sbRequireRole('admin', '仕入れロットの削除').then(function() { return sbDeleteRestockInner(id); });
 };
 function sbDeleteRestockInner(id) {
   return sbDelete('restock', 'id=eq.' + id).then(function() { return { ok: true }; });
@@ -726,12 +735,21 @@ GAS.getSupplierColors = function() {
 
 // ─ saveSupplierColor ─
 GAS.saveSupplierColor = function(supplierIdOrName, colorHex) {
+  var entries = {};
+  entries[String(supplierIdOrName)] = colorHex;
+  return GAS.saveSupplierColors(entries);
+};
+// 複数キー（idと名前）を1回の読み書きで保存する。
+// 並行に読んで書くと後勝ちで片方の色が消えるため、必ずこちらを使う。
+GAS.saveSupplierColors = function(entries) {
   return GAS.getSupplierColors().then(function(map) {
-    if (colorHex) {
-      map[String(supplierIdOrName)] = colorHex;
-    } else {
-      delete map[String(supplierIdOrName)];
-    }
+    Object.keys(entries || {}).forEach(function(k) {
+      if (entries[k]) {
+        map[String(k)] = entries[k];
+      } else {
+        delete map[String(k)];
+      }
+    });
     return sbUpsertSetting('supplierColors', JSON.stringify(map))
       .then(function() { return map; });
   });
@@ -763,9 +781,10 @@ GAS.addSupplier = function(s) {
     .then(function(res) {
       var r = Array.isArray(res)?res[0]:res;
       if (s.color) {
-        var colorSaves = [GAS.saveSupplierColor(r.id, s.color)];
-        if (s.name) colorSaves.push(GAS.saveSupplierColor(s.name, s.color));
-        return Promise.all(colorSaves).then(function() { return { ok:true, id:r.id }; })
+        var colorEntries = {};
+        colorEntries[String(r.id)] = s.color;
+        if (s.name) colorEntries[String(s.name)] = s.color;
+        return GAS.saveSupplierColors(colorEntries).then(function() { return { ok:true, id:r.id }; })
           .catch(function(e) { throw new Error('仕入れ先は登録しましたが、色の保存に失敗しました: ' + (e.message || e)); });
       }
       return { ok:true, id:r.id };
@@ -777,9 +796,10 @@ GAS.updateSupplier = function(s) {
   return sbPatch('suppliers', 'id=eq.' + s.id, { name:s.name, fax:s.fax, tel:s.tel, address:s.address, memo:s.memo })
     .then(function() {
       if (s.color !== undefined) {
-        var colorSaves = [GAS.saveSupplierColor(s.id, s.color)];
-        if (s.name) colorSaves.push(GAS.saveSupplierColor(s.name, s.color));
-        return Promise.all(colorSaves).then(function() { return { ok:true }; })
+        var colorEntries = {};
+        colorEntries[String(s.id)] = s.color;
+        if (s.name) colorEntries[String(s.name)] = s.color;
+        return GAS.saveSupplierColors(colorEntries).then(function() { return { ok:true }; })
           .catch(function(e) { throw new Error('仕入れ先は更新しましたが、色の保存に失敗しました: ' + (e.message || e)); });
       }
       return { ok:true };
@@ -848,7 +868,7 @@ GAS.saveOrder = function(data) {
 
 // ─ deleteOrder ─
 GAS.deleteOrder = function(orderId) {
-  return sbRequireRole('staff', '発注の削除').then(function() { return sbDeleteOrderInner(orderId); });
+  return sbRequireRole('admin', '発注の削除').then(function() { return sbDeleteOrderInner(orderId); });
 };
 function sbDeleteOrderInner(orderId) {
   return sbDelete('purchase_orders', 'order_id=eq.' + orderId)
@@ -1568,7 +1588,7 @@ GAS.saveProductSupplier = function(data) {
 
 // ─ deleteProductSupplier ─
 GAS.deleteProductSupplier = function(id) {
-  return sbRequireRole('staff', '仕入れ先紐付けの削除').then(function() { return sbDeleteProductSupplierInner(id); });
+  return sbRequireRole('admin', '仕入れ先紐付けの削除').then(function() { return sbDeleteProductSupplierInner(id); });
 };
 function sbDeleteProductSupplierInner(id) {
   return sbDelete('product_suppliers', 'id=eq.' + id)

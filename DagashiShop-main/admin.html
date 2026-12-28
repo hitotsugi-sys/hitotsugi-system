@@ -4138,12 +4138,20 @@
       saveBtn.disabled = true;
       saveBtn.textContent = '保存中...';
 
-      const p = HitotsugiAuth.sessionHeaders({
-        'Content-Type': 'application/json',
-        'Prefer': 'return=representation'
-      }).then(headers => editId
-        ? fetch(SUPABASE_URL + '/rest/v1/petty_cash?id=eq.' + editId, { method: 'PATCH', headers, body: JSON.stringify(payload) })
-        : fetch(SUPABASE_URL + '/rest/v1/petty_cash', { method: 'POST', headers, body: JSON.stringify(payload) }));
+      const p = Promise.all([
+        HitotsugiAuth.sessionHeaders({
+          'Content-Type': 'application/json',
+          'Prefer': 'return=representation'
+        }),
+        // 新規登録は store_id を明示する（所属1店舗のとき。自動付与トリガーだけに依存しない）
+        (!editId && typeof sbResolveStoreId === 'function')
+          ? sbResolveStoreId().catch(() => null) : Promise.resolve(null)
+      ]).then(([headers, storeId]) => {
+        if (!editId && storeId) payload.store_id = storeId;
+        return editId
+          ? fetch(SUPABASE_URL + '/rest/v1/petty_cash?id=eq.' + editId, { method: 'PATCH', headers, body: JSON.stringify(payload) })
+          : fetch(SUPABASE_URL + '/rest/v1/petty_cash', { method: 'POST', headers, body: JSON.stringify(payload) });
+      });
 
       p.then(async res => {
         if (!res.ok) throw new Error('保存失敗');

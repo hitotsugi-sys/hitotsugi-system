@@ -800,11 +800,20 @@ var _displayGen = 0; // 新しい表示操作のたびに進める。古いク�
         return storePromise.then(function(storeId) {
           var body = Object.assign({}, payload, { updated_at: new Date().toISOString() });
           if (storeId) body.store_id = storeId;
-          return sb.from('display_state').update(body).eq('id', displayId).select();
+          return sb.from('display_state').update(body).eq('id', displayId).select()
+            .then(function (res) {
+              if (res && !res.error && (!res.data || res.data.length === 0)) {
+                // その端末の行がまだ無ければ作る（?display=2 等の2台目。
+                // id明示insertの後は採番ずれ防止に修正SQL_20の再実行が必要）
+                var insertBody = Object.assign({ id: displayId }, body);
+                return sb.from('display_state').insert(insertBody).select();
+              }
+              return res;
+            });
         }).then(function (res) {
           if (res && res.error) showToast('表示更新エラー: ' + res.error.message, 'warn');
           else if (res && (!res.data || res.data.length === 0)) {
-            showToast('表示更新エラー: 客側表示（id=' + displayId + '）の初期データがありません', 'warn');
+            showToast('表示更新エラー: 客側表示（id=' + displayId + '）を保存できませんでした', 'warn');
           }
         }).catch(function(e) {
           showToast('表示更新エラー: ' + ((e && e.message) || e), 'warn');

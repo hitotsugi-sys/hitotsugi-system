@@ -5027,6 +5027,7 @@ var SAVING_LOT_EDITS = {};
     }
 
     async function deleteRestockLotInModal(restockId, productId) {
+      if (!(await ensureAdminRole('仕入れロットの削除'))) return;
       if (!(await showConfirmModal('この仕入れロット記録を削除してもよろしいですか？'))) return;
       GAS.deleteRestock(restockId)
         .then(function () {
@@ -5259,6 +5260,7 @@ var SAVING_LOT_EDITS = {};
     }
 
     async function deleteRestockLot(restockId) {
+      if (!(await ensureAdminRole('仕入れロットの削除'))) return;
       if (!(await showConfirmModal('この仕入れロット記録をデータベースから削除してもよろしいですか？'))) return;
       GAS.deleteRestock(restockId)
         .then(function () {
@@ -6426,6 +6428,7 @@ function openProductSelectForShopModal() {
 
     var _shopSaveChain = Promise.resolve();
     var _shopPendingSaves = 0;
+    var _shopSaveFailed = false; // クラウド未保存のローカル変更がある間は再取得で上書きしない
     var _shopLastSyncAt = 0;
 
     function formatSyncTimeHHMM() {
@@ -6474,10 +6477,21 @@ function openProductSelectForShopModal() {
       if (typeof GAS !== 'undefined' && typeof GAS.saveShoppingList === 'function') {
         return GAS.saveShoppingList(snapshot);
       }
-      return sbFetch('settings', {
-        method: 'POST',
-        body: JSON.stringify({ key: 'shoppingList', value: JSON.stringify(Array.isArray(snapshot) ? snapshot : []) }),
-        prefer: 'resolution=merge-duplicates,return=representation'
+      var storePromise = (typeof sbResolveStoreId === 'function')
+        ? sbResolveStoreId() : Promise.resolve(null);
+      return storePromise.then(function (storeId) {
+        var body = { key: 'shoppingList', value: JSON.stringify(Array.isArray(snapshot) ? snapshot : []) };
+        if (storeId) body.store_id = storeId;
+        return sbFetch('settings', {
+          method: 'POST',
+          body: JSON.stringify(body),
+          prefer: 'resolution=merge-duplicates,return=representation'
+        });
+      }).then(function (rows) {
+        if (!Array.isArray(rows) || rows.length === 0) {
+          throw new Error('権限がないため買い物リストを保存できませんでした');
+        }
+        return rows;
       });
     }
 
@@ -6505,6 +6519,11 @@ function openProductSelectForShopModal() {
 
     function loadShoppingListFromCloud(silent) {
       if (silent && _shopPendingSaves > 0) return Promise.resolve();
+      if (_shopSaveFailed) {
+        // 未保存のローカル変更をクラウドの古い内容で上書きしない。再保存を試す
+        updateShopSyncBadge('error');
+        return saveShoppingList();
+      }
       if (!silent) updateShopSyncBadge('loading');
 
       return _shopSaveChain.then(function () {
@@ -6533,12 +6552,14 @@ function openProductSelectForShopModal() {
         return pushRemoteShoppingList(snapshot);
       }).then(function () {
         _shopPendingSaves = Math.max(0, _shopPendingSaves - 1);
+        if (_shopPendingSaves === 0) _shopSaveFailed = false;
         _shopLastSyncAt = Date.now();
         if (_shopPendingSaves === 0) {
           updateShopSyncBadge('ok');
         }
       }).catch(function (err) {
         console.error('Shopping list cloud save failed:', err);
+        _shopSaveFailed = true;
         _shopPendingSaves = Math.max(0, _shopPendingSaves - 1);
         if (_shopPendingSaves === 0) {
           updateShopSyncBadge('error');
@@ -7733,8 +7754,19 @@ var IS_DELETING_PRODUCT = false;
 
       updatePromise
         .then(function () {
-          // 商品×店舗マスタも税込金額で同期する（失敗しても更新自体は止めない）
-          return upsertProductSupplierForPurchase(productId, storeName, buyPrice, iri);
+          // 商品×店舗マスタも税込金額で同期する。失敗したら成功表示にしない
+          // （ロットだけ直って台帳が古いまま、を防ぐ。再保存で直せる）
+          return upsertProductSupplierForPurchase(productId, storeName, buyPrice, iri)
+            .then(function (psResult) {
+              if (!psResult.ok) {
+                throw new Error('仕入れ先マスタの保存に失敗しました: ' + psResult.error +
+                  '（もう一度保存してください）');
+              }
+              if (psResult.warnings && psResult.warnings.length) {
+                throw new Error('仕入れ先マスタの保存で警告があります: ' +
+                  psResult.warnings.join(' / ') + '（再読み込みして確認してください）');
+              }
+            });
         })
         .then(function () {
           return syncProductToActiveLot(productId, {

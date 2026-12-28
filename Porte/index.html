@@ -6106,9 +6106,8 @@
       if (!map[String(meetingId)]) return;
       delete map[String(meetingId)];
       var jsonStr = JSON.stringify(map);
-      try {
-        await gas('updateSetting', 'meetingDecisionMeta', jsonStr);
-      } catch (e) { }
+      /* 失敗を握りつぶすと「一部だけ削除」の表示にならず、残った記録に気づけない */
+      await gas('updateSetting', 'meetingDecisionMeta', jsonStr);
     }
     function _renderMtgParticipationBadge(m, userName) {
       var meta = _getMeetingDecisionMeta(m && m.id);
@@ -15890,7 +15889,7 @@
       window._envItemSaveTimer = setTimeout(async function () {
         try {
           await gas('saveSetting', 'envItemOffsets', jsonStr);
-        } catch (e) { }
+        } catch (e) { toast('⚠️ 位置調整を保存できませんでした（再読み込みすると元に戻ります）: ' + ((e && e.message) || e)); }
       }, 600);
     }
 
@@ -15902,7 +15901,7 @@
       try {
         await gas('saveSetting', 'envItemOffsets', jsonStr);
         toast('すべての項目別位置調整をリセットしました');
-      } catch (e) { }
+      } catch (e) { toast('⚠️ リセットを保存できませんでした（再読み込みすると元に戻ります）: ' + ((e && e.message) || e)); }
     }
 
     function toggleEnvEditMode() {
@@ -15929,7 +15928,7 @@
         try {
           await gas('saveSetting', 'envTopOffset', String(window._envTopOffset));
           await gas('saveSetting', 'envLeftOffset', String(window._envLeftOffset));
-        } catch (e) { }
+        } catch (e) { toast('⚠️ 位置調整を保存できませんでした（再読み込みすると元に戻ります）: ' + ((e && e.message) || e)); }
       }, 600);
     }
 
@@ -15943,7 +15942,7 @@
         await gas('saveSetting', 'envTopOffset', '0');
         await gas('saveSetting', 'envLeftOffset', '0');
         toast('位置調整を初期化(0mm)にリセットしました');
-      } catch (e) { }
+      } catch (e) { toast('⚠️ リセットを保存できませんでした（再読み込みすると元に戻ります）: ' + ((e && e.message) || e)); }
     }
 
     // ═══ 給料袋印刷（角形8号） ═══
@@ -16631,7 +16630,7 @@
       try {
         await gas('updateSetting', 'nextYearTargetWage', String(targetWage));
         await gas('updateSetting', 'nextYearWageEffort', effort);
-      } catch (e) { }
+      } catch (e) { toast('⚠️ 目標工賃の設定を保存できませんでした（印刷は入力値で続けます）: ' + ((e && e.message) || e)); }
       var idxs = [];
       document.querySelectorAll('.wn-uchk:checked').forEach(function (cb) { idxs.push(Number(cb.value)); });
       if (idxs.length === 0) { cAlert('印刷する利用者を1名以上選択してください'); return; }
@@ -18217,10 +18216,17 @@
         // 有給取得記録を削除
         await gas('deletePaidLeaveUsage', id);
         // 連鎖：シフトの有給パターンも削除
+        // 削除は管理者のみ（修正SQL_18）のため一般職員ではここで失敗し得る。
+        // 握りつぶすと有給記録だけ消えてシフトに有給が残るので、部分失敗として知らせる
         if (target && target.date) {
           try {
             await gas('saveShiftCell', { staffId: _plStaffId, date: target.date, pattern: '' });
-          } catch (e) { }
+          } catch (e) {
+            _plUsages[_plStaffId] = await gas('getPaidLeaveUsages', _plStaffId) || [];
+            renderPaidLeave();
+            await cAlert('有給取得記録は削除しましたが、シフトの有給表示を消せませんでした（削除は管理者のみ）。管理者にシフトの修正を依頼してください: ' + e);
+            return;
+          }
         }
         _plUsages[_plStaffId] = await gas('getPaidLeaveUsages', _plStaffId) || [];
         renderPaidLeave();
@@ -22209,7 +22215,13 @@
       if (cur === '有給' || cur === '有給（午前半休）' || cur === '有給（午後半休）') {
         var existing = usages.find(function (u) { return u.date === date; });
         if (existing) {
-          try { await gas('deletePaidLeaveUsage', existing.id); } catch (e) { }
+          /* 旧記録を消せないまま新規追加すると有給が二重計上されるため、ここで止める
+             （削除は管理者のみ。修正SQL_18） */
+          try { await gas('deletePaidLeaveUsage', existing.id); }
+          catch (e) {
+            await cAlert('既存の有給記録を削除できないため設定を中止しました（削除は管理者のみ）。管理者に依頼してください: ' + e);
+            return;
+          }
           _plUsages[s.id] = usages.filter(function (u) { return u.id !== existing.id; });
           usages = _plUsages[s.id];
         }

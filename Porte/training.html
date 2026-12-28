@@ -3229,7 +3229,12 @@
           await upsertTrainingRecordsToTable(sb, dedupeLatestRecords(changedRecs));
           var keepIds = {};
           mergedRecs.forEach(function (r) { if (r.id) keepIds[String(r.id)] = true; });
-          var deleteIds = Object.keys(_knownRecordIds).filter(function (id) { return !keepIds[id]; });
+          /* 削除伝播は「読み込み時にあった行を今回消した分」だけ。
+             重複記録の整理（dedupe）で落ちた行まで消そうとすると、
+             削除は管理者のみのRLSで職員一般の提出保存自体が失敗する。
+             重複行の整理は管理者が別途行う。 */
+          var deleteIds = baseRecs.map(function (r) { return r.id ? String(r.id) : ''; })
+            .filter(function (id) { return id && !keepIds[id]; });
           if (deleteIds.length) await deleteRowsFromTable(sb, '研修受講記録', deleteIds);
           _knownRecordIds = keepIds;
           _trainingRecords = mergedRecs;
@@ -3280,7 +3285,8 @@
           await upsertCommitteeMinutesToTable(sb, changedMins);
           var keepMinIds = {};
           mergedMins.forEach(function (m) { if (m.id) keepMinIds[String(m.id)] = true; });
-          var deleteMinIds = Object.keys(_knownMinuteIds).filter(function (id) { return !keepMinIds[id]; });
+          var deleteMinIds = baseMins.map(function (m) { return m.id ? String(m.id) : ''; })
+            .filter(function (id) { return id && !keepMinIds[id]; });
           if (deleteMinIds.length) await deleteRowsFromTable(sb, '委員会議事録', deleteMinIds);
           _knownMinuteIds = keepMinIds;
           _committeeMinutes = mergedMins;
