@@ -3,6 +3,7 @@
 //
 // できること（管理者だけ）:
 //   reset_pin        … 他スタッフのログイン用PIN再設定（Authパスワード更新）
+//   reset_register_pin … レジ用（register）アカウントのPIN再設定
 //   create_staff     … 新規スタッフのログイン作成（Auth + staff_profiles + staff_stores）
 //   retire_staff     … 退職時のログイン停止（Auth ban + staff_profiles.is_active=false）
 //   reactivate_staff … 復帰（Auth unban + is_active=true）
@@ -29,7 +30,11 @@
 //     できない（なりすまし・締め出し防止）。自分のPIN再設定はできる。
 //     hq は他の管理者も操作できる。ただし自分自身のログイン停止は誰もできない
 //     （管理者が全員入れなくなる事故防止。退職する管理者は別の管理者が止める）。
-//   - レジ用（register）はこの関数では扱わない（PIN変更はダッシュボードで）。
+//   - レジ用（register）はPIN再設定（reset_register_pin）だけ扱う。
+//     停止・復帰・役割変更は扱わない。対象はログイン用メール
+//     user@hitotsugi.local のAuthアカウント（無ければ login_name='USER'）で特定し、
+//     role='register' であることと、呼び出し元管理者と所属店舗が
+//     重なること（hq は全店舗）を確認してから変更する。
 //   - create_staff で作れる役割は staff / store_admin のみ（hq / register は不可）。
 //     store_admin が自店舗の store_admin を作ることは許可するが、操作ログに残る。
 //   - 停止は ban（約100年）+ is_active=false、復帰で戻せる（データは消さない）。
@@ -130,6 +135,8 @@ const LEGACY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const STORE_CODE_RE = /^[a-z0-9_-]{1,32}$/;
 const BAN_FOREVER = "876000h"; // 約100年。復帰は ban_duration="none"
+const REGISTER_EMAIL = "user@hitotsugi.local"; // レジ用ログイン用メール（auth-config.js と同じ）
+const REGISTER_LOGIN_NAME = "USER"; // レジ用プロフィールの login_name（設計上の値）
 const MAX_BODY_BYTES = 16 * 1024;
 
 const CORS_HEADERS: Record<string, string> = {
@@ -226,11 +233,11 @@ async function authorizeTarget(
   target: Profile,
   action: string,
 ): Promise<string | null> {
-  if (target.role === "register") {
+  if (target.role === "register" && action !== "reset_register_pin") {
     throw new ApiError(
       403,
       "register_not_managed",
-      "レジ用アカウントはこの画面では変更できません（Supabaseダッシュボードで変更してください）。",
+      "レジ用アカウントの停止・役割変更はこの画面ではできません（PIN変更だけできます）。",
     );
   }
   const isSelf = target.id === caller.profile.id;
@@ -348,6 +355,70 @@ async function handleResetPin(
     action: "reset_pin",
     legacy_staff_id: target.legacy_staff_id,
     display_name: target.display_name,
+    ...(logged ? {} : { log_failed: true }),
+  });
+}
+
+// レジ用アカウントの特定。ログイン画面が実際に使うメールアドレスの
+// Authアカウントを正とし、そのプロフィールが role='register' の場合だけ対象にする。
+// メールで引けない環境向けに login_name='USER' でも引く（こちらも role 確認必須）。
+async function resolveRegisterTarget(deps: Deps): Promise<Profile> {
+  if (deps.authFindUserByEmail) {
+    const authUser = await deps.authFindUserByEmail(REGISTER_EMAIL).catch(() => null);
+    if (authUser) {
+      const profile = await deps.getProfileById(authUser.id);
+      if (profile && profile.role === "register") return profile;
+      throw new ApiError(
+        404,
+        "register_not_found",
+        "レジ用アカウントの登録（役割 register）が見つかりません。登録状態を確認してください。",
+      );
+    }
+  }
+  const byLogin = await deps.getProfileByLoginName(REGISTER_LOGIN_NAME);
+  if (byLogin && byLogin.role === "register") return byLogin;
+  throw new ApiError(
+    404,
+    "register_not_found",
+    "レジ用アカウントが見つかりません。登録状態を確認してください。",
+  );
+}
+
+async function handleResetRegisterPin(
+  deps: Deps,
+  caller: { profile: Profile; storeIds: string[] },
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const pin = requirePin(body.pin);
+  const target = await resolveRegisterTarget(deps);
+  // 所属店舗の重なり確認（hq は全店舗可）。他店のレジ用PINを変えて
+  // その店のレジ用ログインを奪う／締め出すことを防ぐ。
+  const storeId = await authorizeTarget(deps, caller, target, "reset_register_pin");
+  if (!target.is_active) {
+    throw new ApiError(
+      409,
+      "register_inactive",
+      "レジ用アカウントが停止中です。PINを変更してもログインできません。登録状態を確認してください。",
+    );
+  }
+  try {
+    await deps.authUpdateUser(target.id, { password: pinPassword(pin) });
+  } catch (_e) {
+    await writeLog(deps, caller.profile, storeId, "reset_register_pin", "register", {
+      target_role: target.role,
+      result: "failure",
+      error_code: "auth_update_failed",
+    });
+    throw new ApiError(502, "auth_update_failed", "レジ用PINの変更に失敗しました。時間をおいて再度お試しください。");
+  }
+  const logged = await writeLog(
+    deps, caller.profile, storeId, "reset_register_pin", "register",
+    { target_role: target.role, result: "success" },
+  );
+  return jsonResponse(200, {
+    ok: true,
+    action: "reset_register_pin",
+    display_name: target.display_name || "レジ用",
     ...(logged ? {} : { log_failed: true }),
   });
 }
@@ -655,6 +726,8 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       switch (body.action) {
         case "reset_pin":
           return await handleResetPin(deps, caller, body);
+        case "reset_register_pin":
+          return await handleResetRegisterPin(deps, caller, body);
         case "create_staff":
           return await handleCreateStaff(deps, caller, body);
         case "retire_staff":

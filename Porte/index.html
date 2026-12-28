@@ -17074,8 +17074,19 @@
     }
     function renderStaffList() {
       var addBtn = isAdminUser() ? '<button class="bp" onclick="openSM()">＋ 新規登録</button>' : '<span style="font-size:12px;color:var(--sub)">※スタッフ個人情報の追加・変更は管理者のみ可能です</span>';
+      // レジ用アカウントはスタッフ一覧には出ないため、管理者向けに専用のPIN変更カードを出す
+      var regCard = isAdminUser() ?
+        '<div class="card" style="margin-top:16px">' +
+        '<div style="font-weight:700;font-size:15px;margin-bottom:6px">🧾 レジ用アカウント</div>' +
+        '<div style="font-size:12px;color:var(--sub);margin-bottom:12px;line-height:1.7">ログイン画面の「レジ用」カードのPINを変更します。変更すると今のPINは使えなくなり、レジ用でログイン中の端末はログアウトされます。新しいPINはレジを使う人に伝えてください。</div>' +
+        '<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">' +
+        '<div class="field" style="margin:0"><label>新しいPIN（4桁）</label><input type="password" id="reg-pin" value="" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" style="width:160px" placeholder="4桁の数字"></div>' +
+        '<div class="field" style="margin:0"><label>確認のためもう一度</label><input type="password" id="reg-pin2" value="" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="new-password" style="width:160px" placeholder="同じ4桁を入力"></div>' +
+        '<button class="bp" onclick="resetRegisterPin()">レジ用PINを変更</button>' +
+        '</div></div>' : '';
       document.getElementById('staff-content').innerHTML = '<div style="text-align:right;margin-bottom:8px">' + addBtn + '</div>' +
-        '<div class="card"><div class="tbl-wrap"><table style="min-width:820px"><thead><tr><th style="white-space:nowrap">氏名</th><th style="white-space:nowrap">役職</th><th style="white-space:nowrap">権限</th><th style="white-space:nowrap">雇用形態</th><th style="white-space:nowrap">入職日</th><th style="white-space:nowrap">退職日</th><th style="white-space:nowrap">資格・免許</th><th style="white-space:nowrap">担当数</th></tr></thead><tbody id="st-tb"></tbody></table></div></div>';
+        '<div class="card"><div class="tbl-wrap"><table style="min-width:820px"><thead><tr><th style="white-space:nowrap">氏名</th><th style="white-space:nowrap">役職</th><th style="white-space:nowrap">権限</th><th style="white-space:nowrap">雇用形態</th><th style="white-space:nowrap">入職日</th><th style="white-space:nowrap">退職日</th><th style="white-space:nowrap">資格・免許</th><th style="white-space:nowrap">担当数</th></tr></thead><tbody id="st-tb"></tbody></table></div></div>' +
+        regCard;
       renderSTbl();
     }
     function _isStaffActive(s, ym) {
@@ -17869,6 +17880,25 @@
         toast('▶ ログインを再開しました');
       } catch (e) {
         await cAlert('ログイン再開に失敗しました。\n' + ((e && e.message) || e));
+      } finally { unlockUI(); }
+    }
+    async function resetRegisterPin() {
+      if (!isAdminUser()) { await cAlert('管理者以外はレジ用PINを変更できません'); return; }
+      var pinEl = document.getElementById('reg-pin');
+      var pin2El = document.getElementById('reg-pin2');
+      var pin = pinEl ? pinEl.value.trim() : '';
+      var pin2 = pin2El ? pin2El.value.trim() : '';
+      if (!/^\d{4}$/.test(pin)) { await cAlert('PINは4桁の数字で入力してください'); return; }
+      if (pin !== pin2) { await cAlert('確認用のPINが一致しません。同じ4桁を入力してください'); return; }
+      if (!await cConfirm('レジ用PINを変更しますか？\n\n・今のPINは使えなくなります\n・レジ用でログイン中の端末はログアウトされます\n・新しいPINをレジを使う人に伝えてください')) return;
+      if (!lockUI()) return;
+      try {
+        await staffAdminCall('reset_register_pin', { pin: pin });
+        if (pinEl) pinEl.value = '';
+        if (pin2El) pin2El.value = '';
+        toast('✅ レジ用PINを変更しました');
+      } catch (e) {
+        await cAlert('レジ用PINの変更に失敗しました。\n' + ((e && e.message) || e));
       } finally { unlockUI(); }
     }
     async function saveS(id) {
