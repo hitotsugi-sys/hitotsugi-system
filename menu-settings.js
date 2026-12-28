@@ -38,7 +38,7 @@
     { key: 'support_plan',     name: '個別支援計画',         url: 'Porte/support-plan-builder.html',     minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kiroku.jpg',          desc: '個別支援計画の作成支援',             pcOrder: 12, mobileOrder: 17,   rounded: true },
     { key: 'bento_admin',      name: 'お弁当（管理・集計）', url: 'Porte/bento/index.html',              minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/obentou.jpg',         desc: 'お弁当の注文・集計',                 pcOrder: 13, mobileOrder: 18,   rounded: true },
     { key: 'work_schedule',    name: '作業スケジュール',     url: 'Porte/work-schedule.html',            minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-schedule.png',   desc: '熟練度優先の自動割当<br>1時間単位の作業予定表', pcOrder: 14, mobileOrder: 12,   rounded: true },
-    { key: 'emergency_card', name: '救急カード',           url: 'Porte/index.html?emergency=1',        minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kuma.png',            desc: '利用者を選んで<br>緊急搬送用に印刷',   pcOrder: 15, mobileOrder: 9,    rounded: false },
+    { key: 'emergency_card', name: '救急カード',           url: 'emergency-card.html',        minRole: 'staff',    devices: ['pc', 'mobile'], icon: 'DagashiShop-main/kuma.png',            desc: '利用者を選んで<br>緊急搬送用に印刷',   pcOrder: 15, mobileOrder: 9,    rounded: false },
     /* 旧店舗TOP。メニューからは外し済みで、設定対象にもしない。
        直接URLでも管理者以外はTOPメニューへ戻す（重複メニューを残さない）。 */
     { key: 'store_top',        name: '店舗TOP',             url: 'DagashiShop-main/index.html',         minRole: 'register', devices: ['pc', 'mobile'], icon: 'DagashiShop-main/icon-home.png',       desc: '',                                   pcOrder: 99, mobileOrder: 99,   rounded: false, menu: false }

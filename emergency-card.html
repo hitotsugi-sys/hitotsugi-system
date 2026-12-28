@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head><!-- HITOTSUGI_AUTH_GUARD_START --><script src="Porte/supabase-lib.js"></script><script src="auth-config.js"></script><script src="menu-settings.js"></script><script>window.HitotsugiAuth=window.HitotsugiAuth||{requireRole:function(){document.documentElement.style.visibility='hidden';document.addEventListener('DOMContentLoaded',function(){document.body.innerHTML='<main style="font-family:sans-serif;padding:32px;line-height:1.7"><h1>ログイン機能を読み込めませんでした</h1><p>画面を再読み込みしてください。</p></main>';document.documentElement.style.visibility='';});return Promise.resolve(null);}};</script><script src="auth-guard.js"></script><script>HitotsugiAuth.requireRole('staff',{loginPage:'index.html',screen:'emergency_card'});</script><!-- HITOTSUGI_AUTH_GUARD_END -->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="google" content="notranslate">
+  <title>救急カード</title>
+  <link rel="icon" type="image/jpeg" href="favicon-kuma.jpg">
+  <link rel="apple-touch-icon" href="favicon-kuma.jpg">
+  <script src="Porte/supabase-lib.js"></script>
+  <script src="Porte/supabase-config.js?v=20261228"></script>
+  <script src="Porte/supabase-adapter.js?v=20261228"></script>
+  <script src="emergency-card.js?v=20261229"></script>
+  <style>
+    :root{--bg:#f7f2ec;--card:#fff;--pri:#5d4037;--red:#b33a3a;--red-bg:#fdf2f2;--txt:#332a24;--sub:#756a61;--bdr:#e5d9cd}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--txt);font-family:"Yu Gothic","Meiryo","Noto Sans JP",sans-serif;font-size:15px}
+    header{background:var(--red);color:#fff;padding:14px 18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:10}
+    header img{width:40px;height:40px;border-radius:50%;object-fit:cover;background:#fff}
+    header h1{font-size:22px;margin:0;letter-spacing:.04em}
+    header .sub{font-size:12px;opacity:.92}
+    header .spacer{flex:1}
+    .btn{border:none;border-radius:10px;padding:12px 20px;font-size:15px;font-weight:800;cursor:pointer;font-family:inherit}
+    .btn:disabled{opacity:.5;cursor:default}
+    .btn-back{background:#fff;color:var(--red)}
+    .btn-save{background:var(--pri);color:#fff}
+    .btn-print{background:var(--red);color:#fff}
+    .btn-sub{background:#efe7dc;color:var(--pri)}
+    main{max-width:1080px;margin:0 auto;padding:16px 14px 48px}
+    .card{background:var(--card);border:1px solid var(--bdr);border-radius:14px;padding:16px;margin-bottom:14px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
+    .card h2{margin:0 0 10px;font-size:17px;color:var(--pri)}
+    .note{font-size:13px;color:var(--sub);line-height:1.7}
+    .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+    .toolbar input[type=search]{flex:1;min-width:200px;padding:12px 14px;font-size:16px;border:1.5px solid var(--bdr);border-radius:10px;font-family:inherit}
+    .toolbar label{font-size:14px;font-weight:700;display:flex;align-items:center;gap:6px;cursor:pointer}
+    .toolbar input[type=checkbox]{width:20px;height:20px;accent-color:var(--red)}
+    .user-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+    .user-btn{text-align:left;background:#fdfbf7;border:2px solid var(--bdr);border-radius:12px;padding:14px;cursor:pointer;font-family:inherit}
+    .user-btn:hover{border-color:var(--red)}
+    .user-btn.sel{border-color:var(--red);background:var(--red-bg)}
+    .user-btn .nm{font-size:18px;font-weight:800}
+    .user-btn .furi{font-size:12px;color:var(--sub)}
+    .user-btn .ended{font-size:11px;color:var(--red);font-weight:800}
+    .field{margin-bottom:14px}
+    .field label{display:block;font-weight:800;font-size:14px;margin-bottom:6px;color:var(--pri)}
+    .field input,.field textarea{width:100%;padding:12px 14px;font-size:16px;border:1.5px solid var(--bdr);border-radius:10px;font-family:inherit;background:#fff}
+    .actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:6px}
+    .status{font-size:13px;font-weight:700;min-height:20px;margin-top:10px;text-align:right}
+    .status.ok{color:#2e7d32}.status.err{color:var(--red)}
+    .dirty{color:var(--red);font-weight:800;font-size:13px}
+    .preview-wrap{overflow-x:auto}
+    .empty{padding:28px;text-align:center;color:var(--sub);font-weight:700}
+    .err-box{background:var(--red-bg);border-left:4px solid var(--red);border-radius:8px;padding:12px 14px;font-size:14px;line-height:1.7}
+  </style>
+</head>
+<body>
+  <header>
+    <img src="favicon-kuma.jpg" alt="">
+    <div>
+      <h1>🚑 救急カード</h1>
+      <div class="sub">緊急搬送時に救急隊へ渡すA4カード（情報はPorteの利用者データから自動で入ります）</div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn btn-back" onclick="goTop()">← トップに戻る</button>
+  </header>
+  <main>
+    <div class="card">
+      <h2>利用者を選んでください</h2>
+      <div class="toolbar">
+        <input type="search" id="search" placeholder="氏名・ふりがなで検索..." oninput="renderUserList()">
+        <label><input type="checkbox" id="active-only" checked onchange="renderUserList()">利用中のみ</label>
+        <button class="btn btn-sub" id="reload-btn" onclick="loadAll(true)">🔄 最新に更新</button>
+      </div>
+      <div id="user-area"><div class="empty">読み込み中...</div></div>
+    </div>
+
+    <div class="card" id="edit-card" style="display:none">
+      <h2 id="edit-title">追加項目</h2>
+      <div class="note" style="margin-bottom:12px">
+        氏名・住所・緊急連絡先・関係先事業所・既往歴などはPorteの利用者情報から自動で入ります。
+        下の3項目はここでもPorteの利用者編集「救急カード」タブでも入力でき、どちらで保存しても両方に反映されます。
+        空欄のまま印刷した場合は手書き欄になります。
+      </div>
+      <div class="field">
+        <label for="em-doctor">かかりつけ医・病院（電話含む）</label>
+        <input id="em-doctor" placeholder="例：○○病院 内科 06-0000-0000" oninput="onInput()">
+      </div>
+      <div class="field">
+        <label for="em-communication">意思疎通の方法</label>
+        <textarea id="em-communication" rows="2" placeholder="例：短い言葉でゆっくり。筆談可。補聴器使用" oninput="onInput()"></textarea>
+      </div>
+      <div class="field">
+        <label for="em-cautions">注意点・発作時の対応</label>
+        <textarea id="em-cautions" rows="2" placeholder="例：てんかん発作時は横向きに。大きな音が苦手" oninput="onInput()"></textarea>
+      </div>
+      <div class="actions">
+        <span class="dirty" id="dirty-mark" style="display:none;align-self:center">未保存の入力があります</span>
+        <button class="btn btn-save" id="save-btn" onclick="saveExtra()">💾 保存</button>
+        <button class="btn btn-print" onclick="printCard()">🖨️ A4で印刷</button>
+      </div>
+      <div class="status" id="status"></div>
+      <div class="note" style="text-align:right">印刷には未保存の入力も反映されます。保存は「保存」を押してください。</div>
+    </div>
+
+    <div class="card" id="preview-card" style="display:none">
+      <h2>プレビュー（A4 1枚）</h2>
+      <div class="preview-wrap" id="preview"></div>
+    </div>
+  </main>
+
+  <script>
+    var EC = window.EmergencyCard;
+    var users = [];
+    var settings = {};
+    var selectedId = null;
+    var loadedExtra = EC.emptyExtra();
+    var saving = false;
+
+    function esc(s) { return EC.esc(s); }
+    function el(id) { return document.getElementById(id); }
+    function selectedUser() {
+      return users.find(function (u) { return String(u.id) === String(selectedId); }) || null;
+    }
+    function collectExtra() {
+      return {
+        primaryDoctor: el('em-doctor').value,
+        communication: el('em-communication').value,
+        cautions: el('em-cautions').value
+      };
+    }
+    function isDirty() {
+      return !!selectedId && !EC.extraEquals(collectExtra(), loadedExtra);
+    }
+    function setStatus(msg, kind) {
+      var s = el('status');
+      s.textContent = msg || '';
+      s.className = 'status' + (kind ? ' ' + kind : '');
+    }
+    function goTop() {
+      if (isDirty() && !confirm('未保存の入力があります。保存せずにトップに戻りますか？')) return;
+      location.href = 'index.html';
+    }
+    function sortUsers(list) {
+      return (list || []).slice().sort(function (a, b) {
+        return String(a.furigana || a.name || '').localeCompare(String(b.furigana || b.name || ''), 'ja');
+      });
+    }
+
+    async function loadAll(keepSelection) {
+      el('reload-btn').disabled = true;
+      if (!users.length) el('user-area').innerHTML = '<div class="empty">読み込み中...</div>';
+      try {
+        var res = await Promise.all([gas('getUsers'), gas('getSettings')]);
+        users = sortUsers(res[0]);
+        settings = res[1] || {};
+        renderUserList();
+        if (keepSelection && selectedId && selectedUser()) {
+          if (!isDirty()) applyExtra(EC.readExtra(settings, selectedId));
+          renderPreview();
+        }
+      } catch (e) {
+        el('user-area').innerHTML = '<div class="err-box">利用者情報を読み込めませんでした（' +
+          esc(e && e.message ? e.message : e) + '）。通信・ログインを確認して「最新に更新」を押してください。</div>';
+      } finally {
+        el('reload-btn').disabled = false;
+      }
+    }
+
+    function renderUserList() {
+      var q = (el('search').value || '').trim().toLowerCase();
+      var activeOnly = el('active-only').checked;
+      var list = users.filter(function (u) {
+        if (activeOnly && EC.isEnded(u)) return false;
+        if (!q) return true;
+        return String(u.name || '').toLowerCase().indexOf(q) >= 0 ||
+          String(u.furigana || '').toLowerCase().indexOf(q) >= 0;
+      });
+      if (!list.length) {
+        el('user-area').innerHTML = '<div class="empty">該当する利用者がいません</div>';
+        return;
+      }
+      el('user-area').innerHTML = '<div class="user-grid">' + list.map(function (u) {
+        var sel = String(u.id) === String(selectedId) ? ' sel' : '';
+        return '<button class="user-btn' + sel + '" onclick="selectUser(\'' + esc(u.id) + '\')">' +
+          '<div class="furi">' + esc(u.furigana || '') + '</div>' +
+          '<div class="nm">' + esc(u.name || '') + ' 様</div>' +
+          (EC.isEnded(u) ? '<div class="ended">利用終了</div>' : '') +
+          '</button>';
+      }).join('') + '</div>';
+    }
+
+    async function selectUser(id) {
+      if (String(id) === String(selectedId)) return;
+      if (isDirty() && !confirm('未保存の入力があります。保存せずに利用者を切り替えますか？')) return;
+      selectedId = id;
+      renderUserList();
+      var u = selectedUser();
+      el('edit-card').style.display = '';
+      el('preview-card').style.display = '';
+      el('edit-title').textContent = '追加項目（' + (u ? u.name : '') + ' 様）';
+      setStatus('最新の入力内容を読み込み中...');
+      /* Porte側で入力された分も反映するため、選択のたびに最新を読み直す */
+      try {
+        var res = await Promise.all([gas('getUsers'), gas('getSettings')]);
+        if (Array.isArray(res[0]) && res[0].length) users = sortUsers(res[0]);
+        settings = res[1] || {};
+        renderUserList();
+        setStatus('');
+      } catch (e) {
+        setStatus('最新の読み込みに失敗しました。表示は前回取得分です（' + (e && e.message ? e.message : e) + '）', 'err');
+      }
+      if (String(id) !== String(selectedId)) return;
+      applyExtra(EC.readExtra(settings, selectedId));
+      renderPreview();
+      el('edit-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function applyExtra(extra) {
+      loadedExtra = {
+        primaryDoctor: extra.primaryDoctor || '',
+        communication: extra.communication || '',
+        cautions: extra.cautions || ''
+      };
+      el('em-doctor').value = loadedExtra.primaryDoctor;
+      el('em-communication').value = loadedExtra.communication;
+      el('em-cautions').value = loadedExtra.cautions;
+      el('dirty-mark').style.display = 'none';
+    }
+    function onInput() {
+      el('dirty-mark').style.display = isDirty() ? '' : 'none';
+      renderPreview();
+    }
+    function renderPreview() {
+      var u = selectedUser();
+      if (!u) return;
+      el('preview').innerHTML = '<style>' + EC.css() + '</style>' + EC.buildHtml(u, collectExtra());
+    }
+
+    async function saveExtra() {
+      if (!selectedId || saving) return;
+      saving = true;
+      el('save-btn').disabled = true;
+      setStatus('保存中...');
+      try {
+        var res = await gas('updateSetting', EC.key(selectedId), EC.serializeExtra(collectExtra()));
+        var savedRaw = res && res.value !== undefined ? res.value : EC.serializeExtra(collectExtra());
+        settings[EC.key(selectedId)] = savedRaw;
+        applyExtra(EC.parseExtra(savedRaw));
+        renderPreview();
+        setStatus('保存しました。Porteの救急カードタブにも反映されます。', 'ok');
+      } catch (e) {
+        setStatus('保存できませんでした（' + (e && e.message ? e.message : e) + '）', 'err');
+      } finally {
+        saving = false;
+        el('save-btn').disabled = false;
+      }
+    }
+
+    function printCard() {
+      var u = selectedUser();
+      if (!u) return;
+      if (!EC.openPrint(u, collectExtra())) {
+        alert('ポップアップがブロックされました。ブラウザの設定でポップアップを許可してください。');
+      }
+    }
+
+    window.addEventListener('beforeunload', function (e) {
+      if (isDirty()) { e.preventDefault(); e.returnValue = ''; }
+    });
+    window.addEventListener('DOMContentLoaded', function () { loadAll(false); });
+  </script>
+</body>
+</html>
