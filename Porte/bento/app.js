@@ -837,6 +837,12 @@ function saveSettingToSupabase(keyName, jsonValueStr) {
   return run(jsonValueStr);
 }
 
+function _bentoIsMissingVersionColumnError(e) {
+  /* version列が無い（修正SQL_19未実行）場合だけ従来方式へ落とすための判定 */
+  var msg = String((e && e.message) || '');
+  return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
+    (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
+}
 async function saveSettingToSupabaseNow(keyName, jsonValueOrProvider) {
   setBentoSyncStatus('saving', '🔄 保存中…');
   try {
@@ -850,7 +856,12 @@ async function saveSettingToSupabaseNow(keyName, jsonValueOrProvider) {
     for (let attempt = 0; attempt < 3; attempt++) {
       // 関数の場合は実行時点の最新状態を使う（同期で取り込んだ他端末分を古い写しで上書きしない）
       const jsonValueStr = (typeof jsonValueOrProvider === 'function') ? jsonValueOrProvider() : jsonValueOrProvider;
-      const checkRes = await SB.from('設定').select('key,value').eq('key', keyName);
+      /* CAS条件は value 全体でなく version 列を使う（value条件はURLが長すぎて保存が落ちる）。
+         version列が無い間は従来の value 条件にフォールバックする */
+      let checkRes = await SB.from('設定').select('key,value,version').eq('key', keyName);
+      if (checkRes.error && _bentoIsMissingVersionColumnError(checkRes.error)) {
+        checkRes = await SB.from('設定').select('key,value').eq('key', keyName);
+      }
       if (checkRes.error) throw checkRes.error;
       let valueToSave = jsonValueStr;
       const remoteValue = (checkRes.data && checkRes.data.length > 0) ? checkRes.data[checkRes.data.length - 1].value : null;
@@ -881,7 +892,10 @@ async function saveSettingToSupabaseNow(keyName, jsonValueOrProvider) {
       let res;
       if (checkRes.data && checkRes.data.length > 0) {
         let qq = SB.from('設定').update({ value: valueToSave }).eq('key', keyName);
-        if (typeof remoteValue === 'string') qq = qq.eq('value', remoteValue);
+        const remoteRow = checkRes.data[checkRes.data.length - 1];
+        if (remoteRow && remoteRow.version !== undefined) {
+          qq = (remoteRow.version === null) ? qq.is('version', null) : qq.eq('version', remoteRow.version);
+        } else if (typeof remoteValue === 'string') qq = qq.eq('value', remoteValue);
         res = await qq.select();
       } else {
         res = await SB.from('設定').insert({ key: keyName, value: valueToSave }).select();

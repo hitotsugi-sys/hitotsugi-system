@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="favicon-kuma.jpg">
   <script src="supabase-lib.js"></script>
   <script src="supabase-config.js?v=20261026b"></script>
-  <script src="supabase-adapter.js?v=20261026b"></script>
+  <script src="supabase-adapter.js?v=20261228"></script>
   <style>
     * {
       box-sizing: border-box;
@@ -2682,8 +2682,15 @@
 
     // Supabase JSONストレージ ヘルパー
     // 取得失敗時は空扱いにせず例外にする（空のまま保存して既存記録を消さないため）。
-    // 保存は読み込み時点の値と一致する場合だけ更新し、他端末の変更を上書きしない。
+    // 保存は読み込み時点のversion（無ければ値）と一致する場合だけ更新し、他端末の変更を上書きしない。
     var _haccpJsonVersion = {}; // key -> raw value string (null = 行なし)
+    var _haccpJsonCas = {}; // key -> { hasVersion, version } CAS条件用（取得時点で保持）
+    function _tabletIsMissingVersionColumnError(e) {
+      /* version列が無い（修正SQL_19未実行）場合だけ従来方式へ落とすための判定 */
+      var msg = String((e && e.message) || '');
+      return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
+        (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
+    }
     function _haccpSb() {
       var sb = (typeof _getSupabase === 'function') ? _getSupabase() : null;
       if (!sb && window.supabase && window.supabase.createClient) {
@@ -2694,10 +2701,16 @@
     }
     async function getHaccpJson(key, defVal) {
       var sb = _haccpSb();
-      var r = await sb.from('設定').select('value').eq('key', key).limit(1);
+      /* CAS条件は value 全体でなく version 列を使う（value条件はURLが長すぎて保存が落ちる）。
+         version列が無い間は従来の value 条件にフォールバックする */
+      var r = await sb.from('設定').select('value,version').eq('key', key).limit(1);
+      if (r.error && _tabletIsMissingVersionColumnError(r.error)) {
+        r = await sb.from('設定').select('value').eq('key', key).limit(1);
+      }
       if (r.error) throw r.error;
       if (r.data && r.data.length > 0) {
         _haccpJsonVersion[key] = r.data[0].value;
+        _haccpJsonCas[key] = { hasVersion: r.data[0].version !== undefined, version: r.data[0].version };
         if (r.data[0].value) {
           var parsed = JSON.parse(r.data[0].value);
           if (!Array.isArray(parsed)) throw new Error('保存データの形式が正しくありません（' + key + '）');
@@ -2706,6 +2719,7 @@
         return defVal;
       }
       _haccpJsonVersion[key] = null;
+      _haccpJsonCas[key] = { hasVersion: false, version: undefined };
       return defVal;
     }
     async function saveHaccpJson(key, data) {
@@ -2717,6 +2731,7 @@
         await getHaccpJson(key, []);
         known = _haccpJsonVersion[key];
       }
+      var cas = _haccpJsonCas[key];
       var res;
       if (known === null) {
         res = await sb.from('設定').insert([{ key: key, value: valStr }]).select();
@@ -2724,13 +2739,26 @@
           throw new Error('他の端末で先に保存されています。画面を更新してからやり直してください');
         }
       } else {
-        res = await sb.from('設定').update({ value: valStr }).eq('key', key).eq('value', known).select();
+        var q = sb.from('設定').update({ value: valStr }).eq('key', key);
+        if (cas && cas.hasVersion) {
+          q = (cas.version === null) ? q.is('version', null) : q.eq('version', cas.version);
+          res = await q.select('key,value,version');
+        } else {
+          res = await q.eq('value', known).select();
+        }
       }
       if (res.error) throw res.error;
       if (!res.data || res.data.length === 0) {
         throw new Error('他の端末で変更されているか、権限がありません。画面を更新してからやり直してください');
       }
       _haccpJsonVersion[key] = valStr;
+      /* 次回保存のCAS条件用に、保存後（トリガーで+1された）versionを保持する。
+         返ってこない場合は従来の value 条件に戻す（競合検知自体は維持） */
+      if (res.data[0] && res.data[0].version !== undefined) {
+        _haccpJsonCas[key] = { hasVersion: true, version: res.data[0].version };
+      } else {
+        _haccpJsonCas[key] = { hasVersion: false, version: undefined };
+      }
       return true;
     }
 

@@ -1182,9 +1182,17 @@ GAS.saveOrderFromRegi = function(jsonStr) {
         });
     })
     .catch(function(e) {
-      // 一意制約違反＝別タブ・再送で既に保存済み。成功として扱いキューを進める
-      if (e && /23505|duplicate key|unique constraint/i.test(String(e.message || e))) {
+      // 成功扱いにするのは会計IDの一意制約（別タブ・再送で保存済み）の場合だけ。
+      // 主キー（id）の重複は採番ずれ（最終投入で明示idを入れた後に
+      // sequenceが追いついていない等）で、保存できていない。
+      // ここで成功扱いにすると会計が黙って消えるため、必ず失敗として返す。
+      var msg = String((e && e.message) || e || '');
+      if (/order_items_client_line_uidx|client_order_id/i.test(msg) &&
+          /23505|duplicate key|unique constraint/i.test(msg)) {
         return '保存完了（送信済みのため重複を回避しました）';
+      }
+      if (/23505|duplicate key|unique constraint/i.test(msg)) {
+        throw new Error('会計を保存できませんでした（採番の重複。修正SQL_20の実行が必要です）: ' + msg);
       }
       throw e;
     });

@@ -1091,7 +1091,7 @@
   <script src="supabase-lib.js?v=20261026b"></script>
   <script src="supabase-config.js?v=20261026b"></script>
   <script src="kokuho-receipt-generator.js?v=20261026b"></script>
-  <script src="supabase-adapter.js?v=20261026b"></script>
+  <script src="supabase-adapter.js?v=20261228"></script>
     <script src="ai-privacy.js"></script>
 </head>
 
@@ -13013,24 +13013,40 @@
       });
       return out;
     }
+    function _porteIndexIsMissingVersionColumnError(e) {
+      /* version列が無い（修正SQL_19未実行）場合だけ従来方式へ落とすための判定 */
+      var msg = String((e && e.message) || '');
+      return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
+        (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
+    }
     async function saveHaccpJson(key, data) {
       if (!Object.prototype.hasOwnProperty.call(_haccpSnapshot, key)) {
         throw new Error('HACCPデータを取得できていないため、保存を中止しました。画面を再読み込みしてください');
       }
       var sb = _haccpSb();
-      var chk = await sb.from('設定').select('value').eq('key', key).limit(1);
+      /* CAS条件は value 全体でなく version 列を使う（value条件はURLが長すぎて保存が落ちる）。
+         version列が無い間は従来の value 条件にフォールバックする */
+      var chk = await sb.from('設定').select('value,version').eq('key', key).limit(1);
+      if (chk.error && _porteIndexIsMissingVersionColumnError(chk.error)) {
+        chk = await sb.from('設定').select('value').eq('key', key).limit(1);
+      }
       if (chk.error) {
         throw new Error('HACCPデータの取得に失敗したため、保存を中止しました: ' + ((chk.error && chk.error.message) || chk.error));
       }
       var exists = !!(chk.data && chk.data.length > 0);
       var currentRaw = exists ? chk.data[0].value : null;
+      var currentVersion = exists ? chk.data[0].version : undefined;
       var merged = _mergeHaccpData(_haccpSnapshot[key], currentRaw, data);
       var valStr = JSON.stringify(merged);
       var res;
       if (exists) {
-        /* 保存直前に読んだ値と一致するときだけ更新する（同時更新の検知） */
+        /* 保存直前に読んだ時点から変わっていないときだけ更新する（同時更新の検知） */
         var q = sb.from('設定').update({ value: valStr }).eq('key', key);
-        q = (currentRaw === null || currentRaw === undefined) ? q.is('value', null) : q.eq('value', currentRaw);
+        if (currentVersion !== undefined) {
+          q = (currentVersion === null) ? q.is('version', null) : q.eq('version', currentVersion);
+        } else {
+          q = (currentRaw === null || currentRaw === undefined) ? q.is('value', null) : q.eq('value', currentRaw);
+        }
         res = await q.select();
       } else {
         res = await sb.from('設定').insert([{ key: key, value: valStr }]).select();

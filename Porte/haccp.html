@@ -16,7 +16,7 @@
     rel="stylesheet">
   <script src="supabase-lib.js"></script>
   <script src="supabase-config.js?v=20261227"></script>
-  <script src="supabase-adapter.js?v=20261227"></script>
+  <script src="supabase-adapter.js?v=20261228"></script>
 
   <style>
     * {
@@ -1768,16 +1768,29 @@
       if (!sb) throw new Error('データベースに接続できませんでした。再読み込みしてください');
       return sb;
     }
+    function _haccpIsMissingVersionColumnError(e) {
+      /* version列が無い（修正SQL_19未実行）場合だけ従来方式へ落とすための判定 */
+      var msg = String((e && e.message) || '');
+      return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
+        (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
+    }
     async function fetchHaccpRow(key) {
       var sb = haccpSb();
-      var res = await sb.from('設定').select('value').eq('key', key).limit(1);
+      /* CAS条件は value 全体でなく version 列を使う（value条件はURLが長すぎて保存が落ちる）。
+         version列が無い間は従来の value 条件にフォールバックする */
+      var res = await sb.from('設定').select('value,version').eq('key', key).limit(1);
+      if (res.error && _haccpIsMissingVersionColumnError(res.error)) {
+        res = await sb.from('設定').select('value').eq('key', key).limit(1);
+      }
       if (res.error) throw new Error('データを取得できませんでした: ' + (res.error.message || res.error));
-      if (!res.data || res.data.length === 0) return { exists: false, value: null, raw: null, rawStr: null };
+      if (!res.data || res.data.length === 0) return { exists: false, value: null, raw: null, rawStr: null, hasVersion: false, version: undefined };
       var val = res.data[0].value;
-      if (val == null || val === '') return { exists: true, value: null, raw: null, rawStr: (val === '' ? '' : null) };
+      var hasVersion = res.data[0].version !== undefined;
+      var version = res.data[0].version;
+      if (val == null || val === '') return { exists: true, value: null, raw: null, rawStr: (val === '' ? '' : null), hasVersion: hasVersion, version: version };
       var parsed = (typeof val === 'string') ? JSON.parse(val) : val;
-      /* rawStrは保存条件に使う元の文字列。rawは比較用の正規化文字列 */
-      return { exists: true, value: parsed, raw: JSON.stringify(parsed), rawStr: (typeof val === 'string' ? val : JSON.stringify(val)) };
+      /* rawStrはversion列が無い間の保存条件に使う元の文字列。rawは比較用の正規化文字列 */
+      return { exists: true, value: parsed, raw: JSON.stringify(parsed), rawStr: (typeof val === 'string' ? val : JSON.stringify(val)), hasVersion: hasVersion, version: version };
     }
     async function getHaccpJson(key, defaultVal) {
       var row = await fetchHaccpRow(key);
@@ -1853,11 +1866,16 @@
       var valStr = JSON.stringify(toSave);
       var res;
       if (row.exists) {
-        /* 保存直前に取得した row の値そのものを条件にする。
+        /* 保存直前に取得した row の version を条件にする（value全体はURLが長すぎる）。
            ここで再取得した値を条件にすると、間の他端末変更まで
-           条件に取り込んで上書きしてしまい競合検知が無効になる。 */
+           条件に取り込んで上書きしてしまい競合検知が無効になる。
+           version列が無い間は従来どおり row の値そのものを条件にする。 */
         var q = sb.from('設定').update({ value: valStr }).eq('key', key);
-        q = (row.rawStr === null || row.rawStr === undefined) ? q.is('value', null) : q.eq('value', row.rawStr);
+        if (row.hasVersion) {
+          q = (row.version === null) ? q.is('version', null) : q.eq('version', row.version);
+        } else {
+          q = (row.rawStr === null || row.rawStr === undefined) ? q.is('value', null) : q.eq('value', row.rawStr);
+        }
         res = await q.select();
       } else {
         res = await sb.from('設定').insert([{ key: key, value: valStr }]).select();

@@ -704,6 +704,12 @@
       setTimeout(function() { banner.style.display = 'none'; }, 6000);
     }
 
+    function _bentoMenuIsMissingVersionColumnError(e) {
+      /* version列が無い（修正SQL_19未実行）場合だけ従来方式へ落とすための判定 */
+      var msg = String((e && e.message) || '');
+      return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
+        (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
+    }
     async function saveSettingToSupabase(keyName, jsonValueStr) {
       try {
         if (!_bentoDbStateKnown) {
@@ -712,7 +718,12 @@
         }
         const SB = await getAuthenticatedSupabaseClient();
         if (!SB) throw new Error('接続を確認してください');
-        const checkRes = await SB.from('設定').select('key,value').eq('key', keyName);
+        /* CAS条件は value 全体でなく version 列を使う（value条件はURLが長すぎて保存が落ちる）。
+           version列が無い間は従来の value 条件にフォールバックする */
+        let checkRes = await SB.from('設定').select('key,value,version').eq('key', keyName);
+        if (checkRes.error && _bentoMenuIsMissingVersionColumnError(checkRes.error)) {
+          checkRes = await SB.from('設定').select('key,value').eq('key', keyName);
+        }
         if (checkRes.error) throw checkRes.error;
         let valueToSave = jsonValueStr;
         const remoteValue = (checkRes.data && checkRes.data.length > 0) ? checkRes.data[checkRes.data.length - 1].value : null;
@@ -739,7 +750,10 @@
         let res;
         if (checkRes.data && checkRes.data.length > 0) {
           let q = SB.from('設定').update({ value: valueToSave }).eq('key', keyName);
-          if (typeof remoteValue === 'string') q = q.eq('value', remoteValue);
+          const remoteRow = checkRes.data[checkRes.data.length - 1];
+          if (remoteRow && remoteRow.version !== undefined) {
+            q = (remoteRow.version === null) ? q.is('version', null) : q.eq('version', remoteRow.version);
+          } else if (typeof remoteValue === 'string') q = q.eq('value', remoteValue);
           res = await q.select();
         } else res = await SB.from('設定').insert({ key: keyName, value: valueToSave }).select();
         if (res.error) throw res.error;

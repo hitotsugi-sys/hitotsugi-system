@@ -678,15 +678,32 @@ async function _getEmailSettings() {
   });
   return obj;
 }
+function _isMissingVersionColumnError(e) {
+  /* version列が無い（修正SQL_19未実行）場合だけ従来方式へ落とすための判定 */
+  var msg = String((e && e.message) || '');
+  return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
+    (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
+}
 async function _updateSetting(key, value) {
-  var cur = await supabase.from('設定').select('key,value').eq('key', key).limit(1);
+  /* CAS条件は value 全体でなく version 列を使う（value条件はURLが長すぎて保存が落ちる）。
+     version列が無い間は従来の value 条件にフォールバックする */
+  var cur = await supabase.from('設定').select('key,value,version').eq('key', key).limit(1);
+  if (cur.error && _isMissingVersionColumnError(cur.error)) {
+    cur = await supabase.from('設定').select('key,value').eq('key', key).limit(1);
+  }
   if (cur.error) _throwErr(cur.error);
   var currentRaw = (cur.data && cur.data.length > 0) ? cur.data[0].value : undefined;
+  var currentVersion = (cur.data && cur.data.length > 0) ? cur.data[0].version : undefined;
   var finalValue = _mergeSettingValue(_settingsSnapshot[key], currentRaw, value);
   if (currentRaw !== undefined) {
     var uq = supabase.from('設定').update({ value: finalValue }).eq('key', key);
-    /* valueがnullの行は eq('value', null) では一致しない（常に競合になる）ため is を使う */
-    uq = (currentRaw === null || currentRaw === undefined) ? uq.is('value', null) : uq.eq('value', currentRaw);
+    if (currentVersion !== undefined) {
+      /* versionがnullの行は eq('version', null) では一致しないため is を使う */
+      uq = (currentVersion === null) ? uq.is('version', null) : uq.eq('version', currentVersion);
+    } else {
+      /* valueがnullの行は eq('value', null) では一致しない（常に競合になる）ため is を使う */
+      uq = (currentRaw === null || currentRaw === undefined) ? uq.is('value', null) : uq.eq('value', currentRaw);
+    }
     var ur = await uq.select();
     if (ur.error) _throwErr(ur.error);
     if (!ur.data || ur.data.length === 0) throw new Error('他の画面で同じ設定が更新されています。画面を再読み込みしてから、もう一度保存してください');

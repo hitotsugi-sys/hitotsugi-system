@@ -16,7 +16,7 @@
     rel="stylesheet">
   <script src="supabase-lib.js"></script>
   <script src="supabase-config.js?v=20261117"></script>
-  <script src="supabase-adapter.js?v=20261117"></script>
+  <script src="supabase-adapter.js?v=20261228"></script>
   <script src="ai-privacy.js"></script>
 
   <style>
@@ -2987,15 +2987,28 @@
       return out;
     }
 
+    function _trainingIsMissingVersionColumnError(e) {
+      /* version列が無い（修正SQL_19未実行）場合だけ従来方式へ落とすための判定 */
+      var msg = String((e && e.message) || '');
+      return !!(e && (e.code === '42703' || e.code === 'PGRST204' ||
+        (/version/i.test(msg) && /(does not exist|could not find|column|schema cache)/i.test(msg))));
+    }
     async function upsertSettingSafe(sb, key, val) {
       var jsonStr = JSON.stringify(val);
-      var chk = await sb.from('設定').select('key,value').eq('key', key).limit(1);
+      /* CAS条件は value 全体でなく version 列を使う（value条件はURLが長すぎて保存が落ちる）。
+         version列が無い間は従来の value 条件にフォールバックする */
+      var chk = await sb.from('設定').select('key,value,version').eq('key', key).limit(1);
+      if (chk.error && _trainingIsMissingVersionColumnError(chk.error)) {
+        chk = await sb.from('設定').select('key,value').eq('key', key).limit(1);
+      }
       if (chk.error) throw chk.error;
       var res;
       if (chk.data && chk.data.length > 0) {
-        // 読み取った値のままの場合だけ更新する（他端末の保存を上書きしない）
+        // 読み取った時点から変わっていない場合だけ更新する（他端末の保存を上書きしない）
         var q = sb.from('設定').update({ value: jsonStr }).eq('key', key);
-        if (typeof chk.data[0].value === 'string') q = q.eq('value', chk.data[0].value);
+        if (chk.data[0].version !== undefined) {
+          q = (chk.data[0].version === null) ? q.is('version', null) : q.eq('version', chk.data[0].version);
+        } else if (typeof chk.data[0].value === 'string') q = q.eq('value', chk.data[0].value);
         res = await q.select();
       } else {
         res = await sb.from('設定').insert([{ key: key, value: jsonStr }]).select();
