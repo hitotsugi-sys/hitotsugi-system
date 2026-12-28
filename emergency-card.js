@@ -87,7 +87,7 @@
   }
   function relatedOrgs(u) {
     return parseList((u || {}).relatedOrgs).filter(function (ro) {
-      return ro && (ro.service || ro.name || ro.contact);
+      return ro && (ro.service || ro.name || ro.person || ro.contact);
     });
   }
   function address(u) {
@@ -133,9 +133,9 @@
     var relOrgs = relatedOrgs(u);
     var relOrgRows = relOrgs.length
       ? relOrgs.map(function (ro) {
-          return '<tr><td>' + val(ro.service) + '</td><td>' + val(ro.name) + '</td><td>' + val(ro.contact) + '</td></tr>';
+          return '<tr><td>' + val(ro.service) + '</td><td>' + val(ro.name) + '</td><td>' + val(ro.person) + '</td><td>' + val(ro.contact) + '</td></tr>';
         }).join('')
-      : '<tr><td>' + val('') + '</td><td>' + val('') + '</td><td>' + val('') + '</td></tr>';
+      : '<tr><td>' + val('') + '</td><td>' + val('') + '</td><td>' + val('') + '</td><td>' + val('') + '</td></tr>';
     var disText = [u.disability, u.disabilityName].filter(Boolean).join('／');
     var bookText = [u.handicapBook, u.handicapGrade].filter(Boolean).join(' ');
     var birthText = u.birthdate ? fmtDate(u.birthdate) + (age(u.birthdate) ? '（' + age(u.birthdate) + '）' : '') : '';
@@ -152,7 +152,7 @@
       '</table></div>' +
       '<div class="em-sec"><div class="em-sec-t">緊急連絡先</div><table class="em-tbl">' + contactRows + '</table></div>' +
       '<div class="em-sec"><div class="em-sec-t">関係先事業所</div><table class="em-tbl">' +
-      '<tr><th style="width:auto">サービス</th><th style="width:auto">事業所名</th><th style="width:auto">担当者／連絡先</th></tr>' +
+      '<tr><th style="width:auto">サービス</th><th style="width:auto">事業所名</th><th style="width:auto">担当者</th><th style="width:auto">連絡先</th></tr>' +
       relOrgRows + '</table></div>' +
       '<div class="em-sec"><div class="em-sec-t">医療情報</div><table class="em-tbl">' +
       '<tr><th>既往歴</th><td>' + val(u.medicalHistory, true) + '</td></tr>' +

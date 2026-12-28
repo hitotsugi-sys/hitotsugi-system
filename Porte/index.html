@@ -1093,7 +1093,7 @@
   <script src="kokuho-receipt-generator.js?v=20261026b"></script>
   <script src="supabase-adapter.js?v=20261228"></script>
     <script src="ai-privacy.js"></script>
-  <script src="../emergency-card.js?v=20261229"></script>
+  <script src="../emergency-card.js?v=20261229b"></script>
 </head>
 
 <body>
@@ -4419,7 +4419,8 @@
         html += '<thead><tr style="background:#f5f5f5"><th style="padding:6px 8px;border:1px solid #ddd;text-align:left">サービス</th>';
         html += '<th style="padding:6px 8px;border:1px solid #ddd;text-align:left">事業所名</th>';
         html += '<th style="padding:6px 8px;border:1px solid #ddd;text-align:left">メール</th>';
-        html += '<th style="padding:6px 8px;border:1px solid #ddd;text-align:left">担当者／連絡先</th>';
+        html += '<th style="padding:6px 8px;border:1px solid #ddd;text-align:left">担当者</th>';
+        html += '<th style="padding:6px 8px;border:1px solid #ddd;text-align:left">連絡先</th>';
         html += '<th style="padding:6px 8px;border:1px solid #ddd;width:50px"></th></tr></thead>';
         html += '<tbody id="rel-org-body">';
         relOrgs.forEach(function (ro, idx) {
@@ -5789,13 +5790,15 @@
       r += '<td style="padding:4px;border:1px solid #ddd"><input id="ro-svc-' + idx + '" value="' + esc(ro.service || '') + '" placeholder="相談支援等" style="width:100%;font-size:12px;border:1px solid #eee;padding:3px"></td>';
       r += '<td style="padding:4px;border:1px solid #ddd"><input id="ro-name-' + idx + '" value="' + esc(ro.name || '') + '" style="width:100%;font-size:12px;border:1px solid #eee;padding:3px"></td>';
       r += '<td style="padding:4px;border:1px solid #ddd"><input id="ro-email-' + idx + '" value="' + esc(ro.email || '') + '" type="email" placeholder="example@gmail.com" style="width:100%;font-size:12px;border:1px solid #eee;padding:3px"></td>';
-      r += '<td style="padding:4px;border:1px solid #ddd"><input id="ro-contact-' + idx + '" value="' + esc(ro.contact || '') + '" placeholder="担当者名 / 電話番号" style="width:100%;font-size:12px;border:1px solid #eee;padding:3px"></td>';
+      r += '<td style="padding:4px;border:1px solid #ddd"><input id="ro-person-' + idx + '" value="' + esc(ro.person || '') + '" placeholder="担当者名" style="width:100%;font-size:12px;border:1px solid #eee;padding:3px"></td>';
+      r += '<td style="padding:4px;border:1px solid #ddd"><input id="ro-contact-' + idx + '" value="' + esc(ro.contact || '') + '" placeholder="電話番号など" style="width:100%;font-size:12px;border:1px solid #eee;padding:3px"></td>';
       r += '<td style="padding:4px;border:1px solid #ddd;text-align:center"><button onclick="document.getElementById(\'rel-org-' + idx + '\').remove()" style="background:none;border:none;cursor:pointer;font-size:14px;color:#c62828" title="削除">✕</button></td></tr>';
       return r;
     }
     function addRelOrg() {
       var tb = document.getElementById('rel-org-body'); if (!tb) return;
       var idx = tb.rows.length;
+      while (document.getElementById('rel-org-' + idx)) idx++;
       tb.insertAdjacentHTML('beforeend', relOrgRow(idx, {}));
     }
     function collectRelOrgs() {
@@ -5803,9 +5806,9 @@
       var result = [];
       for (var i = 0; i < tb.rows.length; i++) {
         var inp = tb.rows[i].querySelectorAll('input');
-        if (inp.length >= 4) {
-          var ro = { service: inp[0].value, name: inp[1].value, email: inp[2].value, contact: inp[3].value };
-          if (ro.service || ro.name || ro.email || ro.contact) result.push(ro);
+        if (inp.length >= 5) {
+          var ro = { service: inp[0].value, name: inp[1].value, email: inp[2].value, person: inp[3].value, contact: inp[4].value };
+          if (ro.service || ro.name || ro.email || ro.person || ro.contact) result.push(ro);
         }
       }
       return result;
@@ -5870,7 +5873,7 @@
       relOrgs = _emergencyParseList(u.relatedOrgs);
       if (relOrgs.length > 0) {
         h += '<div style="font-size:12px">';
-        relOrgs.forEach(function (ro) { h += '<span style="margin-right:12px">' + esc(ro.name || '') + (ro.service ? ' (' + esc(ro.service) + ')' : '') + '</span>'; });
+        relOrgs.forEach(function (ro) { h += '<span style="margin-right:12px">' + esc(ro.name || '') + (ro.service ? ' (' + esc(ro.service) + ')' : '') + (ro.person ? ' 担当者: ' + esc(ro.person) : '') + (ro.contact ? ' 連絡先: ' + esc(ro.contact) : '') + '</span>'; });
         h += '</div>';
       } else { h += '<span style="color:#c62828;font-size:12px">関係先事業所が登録されていません。</span>'; }
       h += '</div>';
