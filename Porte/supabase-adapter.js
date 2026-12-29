@@ -839,11 +839,20 @@ async function gas(fn) {
       if (!a1.loginId) {
         var _existingSt = await _getAll('スタッフ');
         var maxNum = 0;
+        var _existingIds = {};
         (_existingSt || []).forEach(function (st) {
-          var m = String(st.loginId || '').match(/(\d+)/);
+          var _lid = String(st.loginId || '').trim().toLowerCase();
+          if (_lid) _existingIds[_lid] = true;
+          // tempo001 形式を正とし、旧 temp007 形式も連番として数える
+          var m = _lid.match(/^tempo?(\d+)$/);
           if (m) { var n = parseInt(m[1], 10); if (n > maxNum) maxNum = n; }
         });
-        a1.loginId = 'temp' + String(maxNum + 1).padStart(3, '0');
+        var _nextNum = maxNum + 1;
+        a1.loginId = 'tempo' + String(_nextNum).padStart(3, '0');
+        while (_existingIds[a1.loginId]) {
+          _nextNum++;
+          a1.loginId = 'tempo' + String(_nextNum).padStart(3, '0');
+        }
       }
       // ログイン用PINはAuth側が正で、スタッフ表には書かない。
       // 新規スタッフのログイン用アカウントは、スタッフ管理画面から

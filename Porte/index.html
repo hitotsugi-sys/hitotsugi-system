@@ -1091,7 +1091,7 @@
   <script src="supabase-lib.js?v=20261026b"></script>
   <script src="supabase-config.js?v=20261026b"></script>
   <script src="kokuho-receipt-generator.js?v=20261026b"></script>
-  <script src="supabase-adapter.js?v=20261229c"></script>
+  <script src="supabase-adapter.js?v=20261229d"></script>
     <script src="ai-privacy.js"></script>
   <script src="../emergency-card.js?v=20261229b"></script>
 </head>
@@ -17695,16 +17695,24 @@
 
     function generateStaffLoginId() {
       var maxNum = 0;
+      var existing = {};
       (S.staff || []).forEach(function (s) {
-        var lid = String(s.loginId || '');
-        var m = lid.match(/(\d+)/);
+        var lid = String(s.loginId || '').trim().toLowerCase();
+        if (lid) existing[lid] = true;
+        // tempo001 形式を正とし、旧 temp007 形式も連番として数える
+        var m = lid.match(/^tempo?(\d+)$/);
         if (m) {
           var num = parseInt(m[1], 10);
           if (num > maxNum) maxNum = num;
         }
       });
       var nextNum = maxNum + 1;
-      return 'temp' + String(nextNum).padStart(3, '0');
+      var candidate = 'tempo' + String(nextNum).padStart(3, '0');
+      while (existing[candidate]) {
+        nextNum++;
+        candidate = 'tempo' + String(nextNum).padStart(3, '0');
+      }
+      return candidate;
     }
 
     function openSM(s) {
