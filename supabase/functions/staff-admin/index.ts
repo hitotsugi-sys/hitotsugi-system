@@ -845,13 +845,14 @@ function dedupeStrings(list: Array<string | undefined>): string[] {
   return out;
 }
 
-function createSupabaseDeps(): Deps {
+function createSupabaseDeps(callerJwt?: string): Deps {
   const url = (envGet("SUPABASE_URL") || "").replace(/\/+$/, "");
+  // 管理キー候補に publishable キーが混ざると anon として弾かれるため除外する
   const adminKeys = dedupeStrings([
     envGet("SUPABASE_SERVICE_ROLE_KEY"),
     ...keyCandidatesFromJsonEnv("SUPABASE_SECRET_KEYS"),
     envGet("SUPABASE_SECRET_KEY"),
-  ]);
+  ]).filter((k) => !k.startsWith("sb_publishable_"));
   const publicKeys = dedupeStrings([
     envGet("SUPABASE_ANON_KEY"),
     ...keyCandidatesFromJsonEnv("SUPABASE_PUBLISHABLE_KEYS"),
@@ -908,6 +909,36 @@ function createSupabaseDeps(): Deps {
       lastErr = err as unknown as Error & { status: number; code?: string };
       // 認証エラーだけ次のキー候補を試す（401/403の書き込みは実行されていない）
       if (res.status !== 401 && res.status !== 403) throw err;
+    }
+    // 管理キーでDBを読めない場合（service_role へのテーブルGRANT不足等）は、
+    // ai-generate と同じく呼び出し元本人のJWTでも引く。読み取り専用
+    // （操作ログの追記だけ例外。logs_insert ポリシーが本人操作を前提にしている）。
+    // 役割・所属はDBの行とRLSで判定されるため、申告詐称にはならない。
+    // 書き込み（プロフィール・所属の変更）は管理キー必須のままにし、
+    // ここでは絶対に本人JWTで代行しない。
+    const method = init.method || "GET";
+    const callerFallbackOk = method === "GET" ||
+      (method === "POST" && path.startsWith("operation_logs"));
+    if (callerJwt && callerFallbackOk && publicKeys.length > 0) {
+      const headers: Record<string, string> = {
+        apikey: publicKeys[0],
+        Authorization: "Bearer " + callerJwt,
+        "Content-Type": "application/json",
+      };
+      if (init.prefer) headers.Prefer = init.prefer;
+      const res = await fetch(url + "/rest/v1/" + path, {
+        method,
+        headers,
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      });
+      const text = await res.text();
+      let data: unknown = null;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch (_e) { /* JSONでない応答はエラー扱い */ }
+      if (res.ok) return data;
+      console.error("staff-admin: caller-jwt fallback failed", res.status,
+        String((data as { code?: string } | null)?.code || ""));
     }
     throw lastErr;
   }
@@ -1084,7 +1115,8 @@ const denoRuntime = (globalThis as {
 if (denoRuntime?.serve) {
   denoRuntime.serve(async (req: Request) => {
     try {
-      return await createHandler(createSupabaseDeps())(req);
+      const m = (req.headers.get("Authorization") || "").match(/^Bearer\s+(.+)$/i);
+      return await createHandler(createSupabaseDeps(m ? m[1].trim() : undefined))(req);
     } catch (e) {
       if (e instanceof ApiError) return errorResponse(e);
       console.error("staff-admin: failed to initialise", (e as Error)?.name || "Error");

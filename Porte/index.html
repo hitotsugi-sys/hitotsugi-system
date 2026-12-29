@@ -1091,7 +1091,7 @@
   <script src="supabase-lib.js?v=20261026b"></script>
   <script src="supabase-config.js?v=20261026b"></script>
   <script src="kokuho-receipt-generator.js?v=20261026b"></script>
-  <script src="supabase-adapter.js?v=20261228"></script>
+  <script src="supabase-adapter.js?v=20261229c"></script>
     <script src="ai-privacy.js"></script>
   <script src="../emergency-card.js?v=20261229b"></script>
 </head>
@@ -1212,6 +1212,9 @@
     function _humanizeDisplayMsg(msg) {
       if (msg === null || msg === undefined) return '';
       var s = String(msg);
+      /* サーバー側（staff-admin等）が理由とエラーコード付きで返した文言は、
+         汎用の権限文言に置き換えずそのまま出す（原因が分からなくなるため） */
+      if (s.indexOf('エラーコード') >= 0) return s;
       var prefix = '';
       if (s.indexOf('保存に失敗') >= 0) { prefix = '【保存に失敗しました】\n'; }
       else if (s.indexOf('登録に失敗') >= 0) { prefix = '【登録に失敗しました】\n'; }

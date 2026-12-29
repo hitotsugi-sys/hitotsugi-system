@@ -78,7 +78,7 @@ function _humanizeError(err) {
 
   // 7. 権限・セッションエラー
   if (msg.indexOf('row-level security') >= 0 || msg.indexOf('permission denied') >= 0 || msg.indexOf('42501') >= 0) {
-    return '権限がないため保存できませんでした（この操作は管理者だけができます）。';
+    return '権限がないため保存できませんでした（データベースの権限設定を確認してください）。';
   }
   if (msg.indexOf('JWT') >= 0 || msg.indexOf('invalid token') >= 0) {
     return '【認証エラー】ログインの有効期限が切れた可能性があります。\n一度ブラウザを再読み込み（リロード）して再度ログインしてください。';
