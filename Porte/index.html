@@ -14615,15 +14615,16 @@
           });
           var grandWage = d.reduce(function (s, x) { return s + Math.round(x.w); }, 0);
           var grandBonus = d.reduce(function (s, x) { return s + x.bonus; }, 0);
+          var grandWageBonus = grandWage + grandBonus;
           var grandBento = d.reduce(function (s, x) { return s + x.bd; }, 0);
           var grandCopay = d.reduce(function (s, x) { return s + x.copayDed; }, 0);
           var grandTrans = d.reduce(function (s, x) { return s + x.tTrans; }, 0);
           var grandTotal = d.reduce(function (s, x) { return s + Math.round(x.total); }, 0);
           if (!isCurrent()) return;
           document.getElementById('e-c').innerHTML = '<div class="card-hd"><span class="card-t">' + fmtMonth(eM) + ' 工賃明細書' + (confInfoMonthly ? ' <span style="font-size:11px;background:#e8f5e9;color:#2e7d32;padding:2px 8px;border-radius:10px;margin-left:6px">確定済</span>' : '') + '</span></div><p style="margin-bottom:10px;font-size:12px;color:var(--sub)">' + esc(fn) + '　　手当設定準拠　　弁当代: ¥' + bentoPrice.toLocaleString() + '/食</p>' +
-            '<table><thead><tr><th>No.</th><th>氏名</th><th>日数</th><th>時間</th><th style="text-align:right">工賃</th><th style="text-align:right">手当</th><th style="text-align:right">弁当代</th><th style="text-align:right">自己負担</th><th style="text-align:right">交通費</th><th style="text-align:right">合計</th></tr></thead><tbody>' +
-            d.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.n) + '</td><td>' + x.d + '日</td><td>' + x.h.toFixed(1) + 'h</td><td style="text-align:right">¥' + Math.round(x.w).toLocaleString() + '</td><td style="text-align:right">' + (x.bonus > 0 ? '¥' + x.bonus.toLocaleString() : '−') + '</td><td style="text-align:right;color:#c00">' + (x.bd > 0 ? '-¥' + x.bd.toLocaleString() : '−') + '</td><td style="text-align:right;color:#b71c1c">' + (x.copayDed > 0 ? '-¥' + x.copayDed.toLocaleString() : '−') + '</td><td style="text-align:right;color:#2e7d32">' + (x.tTrans > 0 ? '¥' + x.tTrans.toLocaleString() : '−') + '</td><td style="text-align:right;font-weight:700">¥' + Math.round(x.total).toLocaleString() + '</td></tr>'; }).join('') +
-            '</tbody>' + (d.length > 0 ? '<tfoot><tr style="font-weight:700;background:var(--bg)"><td colspan="4">合計</td><td style="text-align:right">¥' + grandWage.toLocaleString() + '</td><td style="text-align:right">¥' + grandBonus.toLocaleString() + '</td><td style="text-align:right;color:#c00">' + (grandBento > 0 ? '-¥' + grandBento.toLocaleString() : '−') + '</td><td style="text-align:right;color:#b71c1c">' + (grandCopay > 0 ? '-¥' + grandCopay.toLocaleString() : '−') + '</td><td style="text-align:right;color:#2e7d32">' + (grandTrans > 0 ? '¥' + grandTrans.toLocaleString() : '−') + '</td><td style="text-align:right">¥' + grandTotal.toLocaleString() + '</td></tr></tfoot>' : '') + '</table>';
+            '<table><thead><tr><th>No.</th><th>氏名</th><th>日数</th><th>時間</th><th style="text-align:right">工賃</th><th style="text-align:right">手当</th><th style="text-align:right">工賃総額</th><th style="text-align:right">弁当代</th><th style="text-align:right">自己負担</th><th style="text-align:right">交通費</th><th style="text-align:right">合計</th></tr></thead><tbody>' +
+            d.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.n) + '</td><td>' + x.d + '日</td><td>' + x.h.toFixed(1) + 'h</td><td style="text-align:right">¥' + Math.round(x.w).toLocaleString() + '</td><td style="text-align:right">' + (x.bonus > 0 ? '¥' + x.bonus.toLocaleString() : '−') + '</td><td style="text-align:right;font-weight:700">¥' + (Math.round(x.w) + x.bonus).toLocaleString() + '</td><td style="text-align:right;color:#c00">' + (x.bd > 0 ? '-¥' + x.bd.toLocaleString() : '−') + '</td><td style="text-align:right;color:#b71c1c">' + (x.copayDed > 0 ? '-¥' + x.copayDed.toLocaleString() : '−') + '</td><td style="text-align:right;color:#2e7d32">' + (x.tTrans > 0 ? '¥' + x.tTrans.toLocaleString() : '−') + '</td><td style="text-align:right;font-weight:700">¥' + Math.round(x.total).toLocaleString() + '</td></tr>'; }).join('') +
+            '</tbody>' + (d.length > 0 ? '<tfoot><tr style="font-weight:700;background:var(--bg)"><td colspan="4">合計</td><td style="text-align:right">¥' + grandWage.toLocaleString() + '</td><td style="text-align:right">¥' + grandBonus.toLocaleString() + '</td><td style="text-align:right">¥' + grandWageBonus.toLocaleString() + '</td><td style="text-align:right;color:#c00">' + (grandBento > 0 ? '-¥' + grandBento.toLocaleString() : '−') + '</td><td style="text-align:right;color:#b71c1c">' + (grandCopay > 0 ? '-¥' + grandCopay.toLocaleString() : '−') + '</td><td style="text-align:right;color:#2e7d32">' + (grandTrans > 0 ? '¥' + grandTrans.toLocaleString() : '−') + '</td><td style="text-align:right">¥' + grandTotal.toLocaleString() + '</td></tr></tfoot>' : '') + '</table>';
         } else if (eT === 'annualDetail') {
           // 年度工賃支払明細書
           var selFY = document.getElementById('eFY-sel');
@@ -17028,14 +17029,16 @@
           try { closedM = await gas('getClosedDays', eM) || []; } catch (e) { closedM = []; }
           var bentoPriceM = Number(S.settings.bentoPrice) || 100;
           var confM = getConfirmedWageUserMap(eM);
-          var csvM = '氏名,日数,時間,工賃,手当,弁当代,自己負担,交通費,合計\n';
+          var csvM = '氏名,日数,時間,工賃,手当,工賃総額,弁当代,自己負担,交通費,合計\n';
           var csvSums = buildConfirmedWageSummaries(eM, attM, closedM, bentoPriceM) ||
             S.users.map(function (u) { return calcUserWageSummary(u, attM, eM, closedM, bentoPriceM); })
               .filter(function (sum) { return sum.d > 0 || sum.dailyBonus !== 0; });
           csvSums.forEach(function (sum) {
             var effW = confM ? Math.round(sum.allocatedGross - sum.bonus) : Math.round(sum.tW);
-            csvM += [csvCell(sum.u.name), sum.d, sum.tH.toFixed(2), effW, sum.bonus, -sum.bd, -sum.copayDed, sum.tTrans, Math.round(sum.total)].join(',') + '\n';
+            csvM += [csvCell(sum.u.name), sum.d, sum.tH.toFixed(2), effW, sum.bonus, effW + sum.bonus, -sum.bd, -sum.copayDed, sum.tTrans, Math.round(sum.total)].join(',') + '\n';
           });
+          var csvTot = csvSums.reduce(function (a, sum) { var ew = confM ? Math.round(sum.allocatedGross - sum.bonus) : Math.round(sum.tW); a.d += sum.d; a.h += sum.tH; a.w += ew; a.bonus += sum.bonus; a.bd += sum.bd; a.copay += sum.copayDed; a.trans += sum.tTrans; a.total += Math.round(sum.total); return a; }, { d: 0, h: 0, w: 0, bonus: 0, bd: 0, copay: 0, trans: 0, total: 0 });
+          csvM += ['合計', csvTot.d, csvTot.h.toFixed(2), csvTot.w, csvTot.bonus, csvTot.w + csvTot.bonus, -csvTot.bd, -csvTot.copay, csvTot.trans, csvTot.total].join(',') + '\n';
           var bM2 = new Blob(['\uFEFF' + csvM], { type: 'text/csv' }); var uM2 = URL.createObjectURL(bM2); var aM2 = document.createElement('a'); aM2.href = uM2; aM2.download = '月次工賃明細_' + eM + '.csv'; aM2.click();
           setTimeout(function () { URL.revokeObjectURL(uM2); }, 1000);
         } else {
