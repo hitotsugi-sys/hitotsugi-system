@@ -1690,6 +1690,20 @@
       return _isAuthAdmin();
     }
 
+    /* 一般職員には工賃管理・スタッフ画面を出さない（管理者のみ）。
+       メニュー非表示だけでなく、画面遷移・履歴・描画関数の直接呼び出しでも止める。 */
+    var ADMIN_ONLY_TABS = { wages: true, staff: true, wageSettings: true, wageAdjustments: true };
+    function _isAdminOnlyTab(t) { return !!ADMIN_ONLY_TABS[String(t || '')]; }
+    function _canOpenTab(t) { return !_isAdminOnlyTab(t) || isAdminUser(); }
+    function _renderAdminOnlyDenied(c) {
+      if (c) c.innerHTML = '<div class="card" style="padding:32px;text-align:center;color:var(--sub)"><div style="font-size:28px;margin-bottom:10px">🔒</div><div style="font-weight:700;color:var(--txt);margin-bottom:6px">この画面は管理者のみ表示できます</div><div style="font-size:12px">必要な場合は管理者に依頼してください。</div></div>';
+    }
+    function _blockAdminOnly(c) {
+      if (isAdminUser()) return false;
+      _renderAdminOnlyDenied(c || document.getElementById('content'));
+      return true;
+    }
+
     function isSabikanUser(sess) {
       if (isAdminUser(sess)) return true;
       var pid = _authStaffId();
@@ -2009,7 +2023,7 @@
         var fnSidebar = fType ? (esc(fType) + '<br>' + esc(fName)) : esc(fName);
         document.getElementById('app').className = 'app';
         document.getElementById('app').innerHTML = '<div id="tab-loading-bar" class="tab-loading-indicator" style="display:none"></div><div class="side no-print"><div class="side-hd"><img src="porte-logo.jpg" style="width:80%;max-width:160px;margin:0 auto 8px;display:block;border-radius:8px">' + fnSidebar + '</div><nav id="main-nav">' +
-          TABS.map(function (t) { return '<button data-tab="' + t[0] + '" class="' + (S.tab === t[0] ? 'act' : '') + '" onclick="switchTab(\'' + t[0] + '\')">' + t[1] + ' <span class="lbl">' + t[2] + '</span></button>'; }).join('') +
+          TABS.map(function (t) { return '<button data-tab="' + t[0] + '"' + ((_isAdminOnlyTab(t[0]) && !isAdminUser()) ? ' style="display:none"' : '') + ' class="' + (S.tab === t[0] ? 'act' : '') + '" onclick="switchTab(\'' + t[0] + '\')">' + t[1] + ' <span class="lbl">' + t[2] + '</span></button>'; }).join('') +
           '</nav>' +
           '<div class="side-ft">' +
           '<div style="font-size:10px;color:rgba(255,255,255,.5)">' + sessionRole + '</div>' +
@@ -2047,7 +2061,12 @@
       var nav = document.getElementById('main-nav');
       if (!nav) return;
       var btns = nav.querySelectorAll('button[data-tab]');
-      for (var i = 0; i < btns.length; i++) { btns[i].className = btns[i].getAttribute('data-tab') === S.tab ? 'act' : ''; }
+      var _admin = isAdminUser();
+      for (var i = 0; i < btns.length; i++) {
+        var _tab = btns[i].getAttribute('data-tab');
+        btns[i].className = _tab === S.tab ? 'act' : '';
+        btns[i].style.display = (_isAdminOnlyTab(_tab) && !_admin) ? 'none' : '';
+      }
     }
     var _curTabGen = 0;
     var _isTabNavigating = false;
@@ -2089,6 +2108,11 @@
     });
     function switchTab(t, isHistory) {
       if (_isTabNavigating) return;
+      if (!_canOpenTab(t)) {
+        if (isHistory) { try { history.replaceState({ tab: S.tab }, '', location.href); } catch (err) { } }
+        cAlert('この画面は管理者のみ表示できます。\n必要な場合は管理者に依頼してください。');
+        return;
+      }
       guardNav(function () {
         var curToday = today();
         // 日付連動タブの最新化（前日や前月のまま残らないよう自動同期）
@@ -2131,6 +2155,7 @@
       var c = document.getElementById('content');
       if (!c) return;
       var thisGen = ++_curTabGen;
+      if (!_canOpenTab(S.tab)) { S.tab = 'dashboard'; updateNav(); }
       var targetTab = S.tab;
       setNavBusy(true);
 
@@ -9975,6 +10000,7 @@
     // ═══ 工賃 ═══
     var wM = today().slice(0, 7);
     function switchWagesSubTab(sub) {
+      if (_blockAdminOnly()) return;
       S.wagesSubTab = sub;
       renderWages(document.getElementById('content'));
     }
@@ -9987,6 +10013,7 @@
         '</div>';
     }
     async function renderWages(c) {
+      if (_blockAdminOnly(c)) return;
       if (!S.wagesSubTab || S.wagesSubTab === 'settings') S.wagesSubTab = 'calc';
       if (S.wagesSubTab === 'adjust') {
         renderWageAdjustments(c);
@@ -11078,6 +11105,7 @@
     // ═══ 工賃・手当変更 ═══
     var _wsSubTab = 'wt';
     async function renderWageSettings(c) {
+      if (_blockAdminOnly(c)) return;
       var subTabs = (S.tab === 'wages') ? getWagesSubTabs() : '';
       c.innerHTML = '<div class="hd-row"><h2>💰 工賃管理</h2></div>' +
         subTabs +
@@ -11334,6 +11362,7 @@
     }
 
     async function renderWageAdjustments(c) {
+      if (_blockAdminOnly(c)) return;
       var uOpts = '<option value="">-- 全利用者一覧 --</option>' + S.users.filter(function (u) { return isUserActive(u, adjM); }).map(function (u) {
         return '<option value="' + u.id + '"' + (String(u.id) === String(adjUserId) ? ' selected' : '') + '>' + esc(u.name) + '</option>';
       }).join('');
@@ -11924,6 +11953,7 @@
     }
 
     async function renderWageSimulator(c) {
+      if (_blockAdminOnly(c)) return;
       c.innerHTML = '<div class="hd-row"><h2>💰 工賃管理</h2><input type="month" value="' + wM + '" onchange="wM=this.value;renderWageSimulator(document.getElementById(\'content\'))"></div>' +
         getWagesSubTabs() +
         '<div id="sim-main-container">読み込み中...</div>';
@@ -17051,6 +17081,7 @@
     // ═══ スタッフ管理 ═══
     var _staffTab = 'list', _staffYM = null;
     function renderStaff(c) {
+      if (_blockAdminOnly(c)) return;
       if (!_staffYM) { var d = new Date(); _staffYM = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
       var isAdmin = isAdminUser();
       if (_staffTab === 'requests' && !isAdmin) {
@@ -17079,6 +17110,7 @@
       else renderStaffList();
     }
     function renderStaffList() {
+      if (_blockAdminOnly()) return;
       var addBtn = isAdminUser() ? '<button class="bp" onclick="openSM()">＋ 新規登録</button>' : '<span style="font-size:12px;color:var(--sub)">※スタッフ個人情報の追加・変更は管理者のみ可能です</span>';
       // レジ用アカウントはスタッフ一覧には出ないため、管理者向けに専用のPIN変更カードを出す
       var regCard = isAdminUser() ?
@@ -17194,6 +17226,7 @@
     }
 
     async function renderStaffAttendance() {
+      if (_blockAdminOnly()) return;
       var el = document.getElementById('staff-content');
       el.innerHTML = '<div class="loading-center"><div class="spin"></div></div>';
       try {
@@ -18210,6 +18243,7 @@
     var _plSess = null;
 
     async function renderPaidLeave() {
+      if (_blockAdminOnly()) return;
       _plSess = getSession() || {};
       var el = document.getElementById('staff-content');
       var activeStaff = S.staff.filter(function (s) { return _isStaffActive(s, today().slice(0, 7)); });
@@ -18416,6 +18450,7 @@
     var fmtD = function (s) { return typeof fmtDate === 'function' ? fmtDate(s) : (s || '-'); };
 
     async function renderStaffRequests() {
+      if (_blockAdminOnly()) return;
       var c = document.getElementById('staff-content');
       if (!c) return;
       if (!isAdminUser()) {
@@ -21868,6 +21903,7 @@
     var _shiftData = {};  // {staffId: {date: patternName}}
 
     async function renderShiftManagement() {
+      if (_blockAdminOnly()) return;
       var el = document.getElementById('staff-content');
       if (!_shiftYM) { var n = new Date(); _shiftYM = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0'); }
       var pats = getShiftPatterns();
