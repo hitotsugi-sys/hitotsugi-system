@@ -14339,7 +14339,7 @@
         // 令和9年度報酬改定・公表対応セクション
         menuH += '<div style="font-size:12px;color:var(--sub);font-weight:600;margin:40px 0 10px;padding-left:2px">🏛️ 令和9年度報酬改定・公表対応</div>';
         menuH += '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:20px">';
-        menuH += '<button onclick="eT=\'productionSheet\';renderExport(document.getElementById(\'content\'))" style="padding:16px 18px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:none;background:#2f5d50;color:#fff;text-align:center" onmouseover="this.style.opacity=0.9" onmouseout="this.style.opacity=1">📄 生産活動シート（収支・公表用）</button>';
+        if (isAdminUser()) menuH += '<button onclick="eT=\'productionSheet\';renderExport(document.getElementById(\'content\'))" style="padding:16px 18px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:none;background:#2f5d50;color:#fff;text-align:center" onmouseover="this.style.opacity=0.9" onmouseout="this.style.opacity=1">📄 生産活動シート（公式B型様式）</button>';
         menuH += '<button onclick="eT=\'r9ScoreSim\';renderExport(document.getElementById(\'content\'))" style="padding:16px 18px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:none;background:#b45309;color:#fff;text-align:center" onmouseover="this.style.opacity=0.9" onmouseout="this.style.opacity=1">🎯 B型スコア8項目（R9仮試算）</button>';
         menuH += '</div>';
         c.innerHTML = menuH;
@@ -14932,7 +14932,7 @@
             (annInitStats.isCapped ? ('※上限なし（実' + annInitStats.rawBiz + '日）: ¥' + annInitStats.uncappedAvgWage.toLocaleString() + '（差額 ' + (annInitStats.diffWage >= 0 ? '+' : '-') + '¥' + Math.abs(annInitStats.diffWage).toLocaleString() + '）') : '') +
             '</div>' +
             '</div></div>';
-          document.getElementById('e-c').innerHTML = '<div class="card-hd" style="flex-wrap:wrap;gap:8px"><span class="card-t">' + fy2 + '年度 工賃支払明細書</span><div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap"><button class="bg" onclick="_prodSheetFY=' + fy2 + ';eT=\'productionSheet\';renderExport(document.getElementById(\'content\'))" style="font-size:12px;padding:5px 10px">📄 生産活動シート</button><button class="bg" onclick="_r9ScoreFY=' + fy2 + ';eT=\'r9ScoreSim\';renderExport(document.getElementById(\'content\'))" style="font-size:12px;padding:5px 10px">🎯 R9スコア試算</button><button class="ba" onclick="openAnnualWageNoticeModal()" style="font-size:12px;padding:5px 12px">📢 年間工賃実績・目標工賃のお知らせを印刷</button></div></div>' +
+          document.getElementById('e-c').innerHTML = '<div class="card-hd" style="flex-wrap:wrap;gap:8px"><span class="card-t">' + fy2 + '年度 工賃支払明細書</span><div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap">' + (isAdminUser() ? '<button class="bg" onclick="_prodSheetFY=' + fy2 + ';eT=\'productionSheet\';renderExport(document.getElementById(\'content\'))" style="font-size:12px;padding:5px 10px">📄 生産活動シート</button>' : '') + '<button class="bg" onclick="_r9ScoreFY=' + fy2 + ';eT=\'r9ScoreSim\';renderExport(document.getElementById(\'content\'))" style="font-size:12px;padding:5px 10px">🎯 R9スコア試算</button><button class="ba" onclick="openAnnualWageNoticeModal()" style="font-size:12px;padding:5px 12px">📢 年間工賃実績・目標工賃のお知らせを印刷</button></div></div>' +
             '<p style="margin-bottom:10px;font-size:12px;color:var(--sub)">' + esc(fn) + '</p>' +
             annSummaryBox +
             '<div style="overflow:auto"><table style="font-size:12px;white-space:nowrap"><thead>' + hdr1 + hdr2 + hdr3 + '</thead><tbody>' + totRow + uRows + '</tbody></table></div>';
@@ -20186,6 +20186,50 @@
     var _prodSheetFY = null;
     var _prodSheetState = null;
 
+    // 公式「生産活動シート」B型用（障障発1128第1号ガイドライン別添様式）の分類・科目
+    var PROD_SHEET_CATEGORIES = ['1.農業', '2.林業', '3.水産業', '4.畜産', '5.パン製造', '6.菓子製造', '7.弁当・配食・惣菜', '8.喫茶店・レストラン', '9.調理業務', '10.その他の食品製造', '11.繊維製品製造', '12.皮革製品製造', '13.木工製品製造', '14.紙製品製造', '15.部品加工・機械組立', '16.その他の製造業', '17.印刷', '18.リサイクル事業', '19.屋内清掃', '20.屋外清掃', '21.植栽管理、環境整備', '22.クリーニング', '23.リネン', '24.封入・仕分・発送', '25.検査・検品', '26.梱包・箱詰', '27.箱折り', '28.袋詰め', '29.ピッキング', '30.DM投函、ポスティング', '31.その他の軽作業', '32.仕入物販', '33.PC作業', '34.その他'];
+    var PROD_SHEET_EXPENSES = [
+      ['material', '材料費', '原材料費。生産活動に関する当該会計年度の材料の受入高'],
+      ['consumables', '消耗品費', '資材費。生産活動に直接必要な消耗品で固定資産の購入に該当しないものの消費額'],
+      ['fuel', '燃料費', '生産活動に直接必要な灯油・重油等の燃料及び自動車用燃料費'],
+      ['communication', '通信運搬費', '商品の運搬費用、販売店舗の電話代・携帯代、販売先への文書通信費等'],
+      ['utilities', '水道光熱費', '生産活動に直接必要な電気・ガス・水道等の使用料'],
+      ['rent', '賃貸料', '生産活動に直接必要な機械器具等の賃料'],
+      ['depreciation', '減価償却費（地代家賃・リース料等）', '商品・製品保管専用の倉庫に係る減価償却等、専ら生産活動に要する費用'],
+      ['other', '上記以外の経費', '利用者に支払った工賃はここに含めないこと']
+    ];
+
+    function _defaultProdSheetOfficial() {
+      return {
+        overview: {
+          corpName: '', facilityNumber: '', facilityName: '', address: '', designatedDate: '',
+          capacity: '', registeredApr1: '', basicReward: '', rewardSystem: '平均工賃月額に応じた報酬体系',
+          totalUsers: '', openDays: '', avgWageRange: '', staffPlacement: '', targetWageStaff: '',
+          creator: '', contact: ''
+        },
+        activities: [
+          { category: '32.仕入物販', content: '駄菓子販売', offsite: false, revenue: 0, revenueAuto: 'dagashi' },
+          { category: '8.喫茶店・レストラン', content: '珈琲焙煎・販売', offsite: false, revenue: 0, revenueAuto: '' },
+          { category: '31.その他の軽作業', content: '軽作業・袋詰め等', offsite: false, revenue: 0, revenueAuto: '' },
+          { category: '', content: '', offsite: false, revenue: 0, revenueAuto: '' },
+          { category: '', content: '', offsite: false, revenue: 0, revenueAuto: '' }
+        ],
+        otherActivityContent: '',
+        otherActivityRevenue: 0,
+        section3Revenue: '',
+        topClients: [
+          { amount: 0, amountAuto: 'total', corpName: '一般顧客', relation: '関連企業等ではない', representative: 'なし', officers: 'なし' },
+          { amount: 0, amountAuto: '', corpName: '', relation: '関連企業等ではない', representative: '', officers: '' },
+          { amount: 0, amountAuto: '', corpName: '', relation: '関連企業等ではない', representative: '', officers: '' }
+        ],
+        expenses: { material: '', consumables: '', fuel: '', communication: '', utilities: '', rent: '', depreciation: '', other: '' },
+        reserveWageAdd: '',
+        reserveEquipAdd: '',
+        deficitReason: '',
+        trainingBenefitTotal: ''
+      };
+    }
+
     function _defaultProdSheetConfig() {
       return {
         includeDiff: true,
@@ -20198,7 +20242,8 @@
         offsiteSites: [],
         publishedDate: '',
         publishedUrl: '',
-        remarks: '当事業所の生産活動（駄菓子販売・珈琲焙煎・軽作業等）における年間収支および利用者工賃支払実績を公表いたします。訓練等給付費を工賃に充当することなく、生産活動収益の範囲内で適正に工賃を算定・支給しています。'
+        remarks: '当事業所の生産活動（駄菓子販売・珈琲焙煎・軽作業等）における年間収支および利用者工賃支払実績を公表いたします。訓練等給付費を工賃に充当することなく、生産活動収益の範囲内で適正に工賃を算定・支給しています。',
+        official: _defaultProdSheetOfficial()
       };
     }
 
@@ -20209,54 +20254,159 @@
         if (!raw) return def;
         var parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object') return def;
-        return Object.assign(def, parsed, {
+        var cfg = Object.assign(def, parsed, {
           extraRevenues: Array.isArray(parsed.extraRevenues) ? parsed.extraRevenues : [],
           extraExpenses: Array.isArray(parsed.extraExpenses) ? parsed.extraExpenses : [],
           offsiteSites: Array.isArray(parsed.offsiteSites) ? parsed.offsiteSites : []
         });
+        var off = _defaultProdSheetOfficial();
+        if (parsed.official && typeof parsed.official === 'object') {
+          var po = parsed.official;
+          off.overview = Object.assign(off.overview, po.overview || {});
+          if (Array.isArray(po.activities)) {
+            off.activities = off.activities.map(function (d, i) { return Object.assign(d, po.activities[i] || {}); });
+          }
+          if (Array.isArray(po.topClients)) {
+            off.topClients = off.topClients.map(function (d, i) { return Object.assign(d, po.topClients[i] || {}); });
+          }
+          off.expenses = Object.assign(off.expenses, po.expenses || {});
+          ['otherActivityContent', 'otherActivityRevenue', 'section3Revenue', 'reserveWageAdd', 'reserveEquipAdd', 'deficitReason', 'trainingBenefitTotal'].forEach(function (k) {
+            if (po[k] !== undefined) off[k] = po[k];
+          });
+        } else {
+          // 旧・簡易版データの移行（公式項目へ振り替え、二重計上しない）
+          cfg.extraRevenues.slice(0, 4).forEach(function (r, i) {
+            off.activities[i + 1] = { category: '34.その他', content: r.label || '', offsite: false, revenue: Number(r.amount) || 0, revenueAuto: '' };
+          });
+          off.otherActivityRevenue = cfg.offsiteSites.reduce(function (sum, x) { return sum + (Number(x.revenue) || 0); }, 0);
+          if (off.otherActivityRevenue > 0) off.otherActivityContent = '施設外就労受託収入';
+          var oldOtherExp = cfg.extraExpenses.reduce(function (sum, x) { return sum + (Number(x.amount) || 0); }, 0)
+            + cfg.offsiteSites.reduce(function (sum, x) { return sum + (Number(x.expense) || 0); }, 0);
+          if (oldOtherExp > 0) off.expenses.other = oldOtherExp;
+          if (Number(cfg.reserveTransferOut) > 0) off.reserveWageAdd = Number(cfg.reserveTransferOut);
+        }
+        cfg.official = off;
+        return cfg;
       } catch (e) {
         return def;
       }
     }
 
+    function _avgWageRangeLabel(v) {
+      v = Number(v) || 0;
+      if (v <= 0) return '−';
+      if (v >= 45000) return '4万5000円以上';
+      if (v >= 35000) return '3万5000円以上4万5000円未満';
+      if (v >= 30000) return '3万円以上3万5000円未満';
+      if (v >= 25000) return '2万5000円以上3万円未満';
+      if (v >= 20000) return '2万円以上2万5000円未満';
+      if (v >= 15000) return '1万5000円以上2万円未満';
+      if (v >= 10000) return '1万円以上1万5000円未満';
+      return '1万円未満';
+    }
+
+    // 1.事業所概要：空欄は設定・Porte実データから自動、入力があればそちらを優先
+    function _prodSheetOverview(st) {
+      var set = (typeof S !== 'undefined' && S.settings) || {};
+      var ann = st.ann || {};
+      var ws = ann.wageStats || { avgWage: 0 };
+      var apr1 = st.fy + '-04-01';
+      var registered = '';
+      try {
+        registered = ((typeof S !== 'undefined' && S.users) || []).filter(function (u) { return isUserActive(u, apr1); }).length;
+      } catch (e) { registered = ''; }
+      var tws = set.targetWageStaff || set.targetWageAchieve || '';
+      var auto = {
+        corpName: set.companyName || '',
+        facilityNumber: set.facilityNumber || '',
+        facilityName: set.facilityName || '',
+        address: set.facilityAddress || set.address || '',
+        designatedDate: '',
+        capacity: (set.capacity === undefined || set.capacity === null) ? '' : set.capacity,
+        registeredApr1: registered,
+        basicReward: '',
+        rewardSystem: '平均工賃月額に応じた報酬体系',
+        totalUsers: ann.gtDays || 0,
+        openDays: ann.gtBiz || 0,
+        avgWageRange: _avgWageRangeLabel(ws.avgWage),
+        staffPlacement: set.staffRatio ? ('従業員配置' + set.staffRatio + '以上') : '',
+        targetWageStaff: tws === 'あり' ? '配置あり' : (tws === 'なし' ? '配置なし' : tws),
+        creator: '',
+        contact: ''
+      };
+      var manual = (st.cfg.official && st.cfg.official.overview) || {};
+      var eff = {};
+      Object.keys(auto).forEach(function (k) {
+        eff[k] = (manual[k] !== '' && manual[k] !== null && manual[k] !== undefined) ? manual[k] : auto[k];
+      });
+      return { auto: auto, manual: manual, eff: eff, avgWageValue: ws.avgWage || 0 };
+    }
+
     function _calcProdSheetTotals(state) {
       var cfg = state.cfg;
+      var off = cfg.official || _defaultProdSheetOfficial();
       var dg = state.dg || { totalSales: 0, totalDiff: 0, totalDagashiCost: 0, totalMaterialCost: 0, totalDepositOther: 0, months: [] };
       var ann = state.ann || { gtWage: 0, gtDays: 0, gtHours: 0, gtBiz: 0, wageStats: calcAvgMonthlyWageStats(0, 0, 0, 12, true) };
 
       var dgNetSales = dg.totalSales + (cfg.includeDiff ? dg.totalDiff : 0) + (cfg.includeDepositOther ? dg.totalDepositOther : 0);
-      var extraRevSum = (cfg.extraRevenues || []).reduce(function (s, x) { return s + (Number(x.amount) || 0); }, 0);
-      var offsiteRevSum = (cfg.offsiteSites || []).reduce(function (s, x) { return s + (Number(x.revenue) || 0); }, 0);
-      var totalRevenue = dgNetSales + extraRevSum + offsiteRevSum;
-
+      // 2.生産活動内容（最大5件＋その他）
+      var activityRevenues = (off.activities || []).map(function (a) {
+        return a.revenueAuto === 'dagashi' ? dgNetSales : (Number(a.revenue) || 0);
+      });
+      var activitiesTotal = activityRevenues.reduce(function (sum, v) { return sum + v; }, 0);
+      var otherActivityRevenue = Number(off.otherActivityRevenue) || 0;
+      var totalRevenue = activitiesTotal + otherActivityRevenue;
+      // 3.生産活動収支の状況（空欄時は2の合計と同額。訓練等給付は含めない）
+      var section3Revenue = (off.section3Revenue !== '' && off.section3Revenue !== null && off.section3Revenue !== undefined && !isNaN(Number(off.section3Revenue)))
+        ? Number(off.section3Revenue) : totalRevenue;
+      var section3Match = section3Revenue === totalRevenue;
+      // 4.売上上位3位
+      var topClientAmounts = (off.topClients || []).map(function (tc) {
+        return tc.amountAuto === 'total' ? totalRevenue : (Number(tc.amount) || 0);
+      });
+      var topClientRatios = topClientAmounts.map(function (v) {
+        return totalRevenue > 0 ? Math.round((v / totalRevenue) * 1000) / 10 : 0;
+      });
+      // 5.支出内訳（公式8科目。材料費が空欄ならDagashiShop仕入から自動）
       var dgPurchaseSum = dg.totalDagashiCost + dg.totalMaterialCost;
-      var extraExpSum = (cfg.extraExpenses || []).reduce(function (s, x) { return s + (Number(x.amount) || 0); }, 0);
-      var offsiteExpSum = (cfg.offsiteSites || []).reduce(function (s, x) { return s + (Number(x.expense) || 0); }, 0);
-      var totalExpense = dgPurchaseSum + extraExpSum + offsiteExpSum;
-
+      var expenseValues = {};
+      PROD_SHEET_EXPENSES.forEach(function (e) {
+        var v = off.expenses ? off.expenses[e[0]] : '';
+        if (e[0] === 'material' && (v === '' || v === null || v === undefined)) expenseValues[e[0]] = dgPurchaseSum;
+        else expenseValues[e[0]] = Number(v) || 0;
+      });
+      var totalExpense = PROD_SHEET_EXPENSES.reduce(function (sum, e) { return sum + expenseValues[e[0]]; }, 0);
       var prodProfit = totalRevenue - totalExpense;
       var wageTotal = (cfg.wageOverride !== '' && cfg.wageOverride !== null && cfg.wageOverride !== undefined && !isNaN(Number(cfg.wageOverride)))
         ? Number(cfg.wageOverride)
         : ann.gtWage;
+      var surplus = prodProfit - wageTotal;
       var resIn = Number(cfg.reserveTransferIn) || 0;
-      var resOut = Number(cfg.reserveTransferOut) || 0;
-      var netBalance = prodProfit - wageTotal + resIn - resOut;
+      var reserveWageAdd = Number(off.reserveWageAdd) || 0;
+      var reserveEquipAdd = Number(off.reserveEquipAdd) || 0;
+      var netBalance = surplus + resIn - reserveWageAdd - reserveEquipAdd;
       var wageRatio = prodProfit > 0 ? Math.round((wageTotal / prodProfit) * 1000) / 10 : (wageTotal > 0 ? 999 : 0);
       var isCompliant = (prodProfit + resIn) >= wageTotal;
 
       return {
         dgNetSales: dgNetSales,
-        extraRevSum: extraRevSum,
-        offsiteRevSum: offsiteRevSum,
+        activityRevenues: activityRevenues,
+        activitiesTotal: activitiesTotal,
+        otherActivityRevenue: otherActivityRevenue,
         totalRevenue: totalRevenue,
+        section3Revenue: section3Revenue,
+        section3Match: section3Match,
+        topClientAmounts: topClientAmounts,
+        topClientRatios: topClientRatios,
+        expenseValues: expenseValues,
         dgPurchaseSum: dgPurchaseSum,
-        extraExpSum: extraExpSum,
-        offsiteExpSum: offsiteExpSum,
         totalExpense: totalExpense,
         prodProfit: prodProfit,
         wageTotal: wageTotal,
+        surplus: surplus,
         resIn: resIn,
-        resOut: resOut,
+        reserveWageAdd: reserveWageAdd,
+        reserveEquipAdd: reserveEquipAdd,
         netBalance: netBalance,
         wageRatio: wageRatio,
         isCompliant: isCompliant
@@ -20264,9 +20414,10 @@
     }
 
     async function renderProductionActivitySheet(c) {
+      if (_blockAdminOnly(c)) return;
       if (!_prodSheetFY) _prodSheetFY = _getFY();
       c.innerHTML =
-        '<div class="hd-row"><h2>📄 生産活動シート（収支・公表用）</h2>' +
+        '<div class="hd-row"><h2>📄 生産活動シート（公式B型様式・管理者のみ）</h2>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
         '<button class="bg" onclick="_r9ScoreFY=_prodSheetFY;eT=\'r9ScoreSim\';renderExport(document.getElementById(\'content\'))" style="font-size:12px">🎯 R9スコア試算へ</button>' +
         '<button class="bg" onclick="eT=\'menu\';renderExport(document.getElementById(\'content\'))" style="font-size:12px">← 帳票一覧</button>' +
@@ -20314,102 +20465,120 @@
     function _syncProdSheetInputsToState() {
       if (!_prodSheetState) return;
       var cfg = _prodSheetState.cfg;
-      var elDiff = document.getElementById('ps-inc-diff');
-      var elDep = document.getElementById('ps-inc-dep');
-      var elResIn = document.getElementById('ps-res-in');
-      var elResOut = document.getElementById('ps-res-out');
-      var elWageOv = document.getElementById('ps-wage-ov');
-      var elPubDate = document.getElementById('ps-pub-date');
-      var elPubUrl = document.getElementById('ps-pub-url');
-      var elRem = document.getElementById('ps-remarks');
-      if (elDiff) cfg.includeDiff = !!elDiff.checked;
-      if (elDep) cfg.includeDepositOther = !!elDep.checked;
-      if (elResIn) cfg.reserveTransferIn = Number(elResIn.value) || 0;
-      if (elResOut) cfg.reserveTransferOut = Number(elResOut.value) || 0;
-      if (elWageOv) cfg.wageOverride = elWageOv.value.trim();
-      if (elPubDate) cfg.publishedDate = elPubDate.value || '';
-      if (elPubUrl) cfg.publishedUrl = elPubUrl.value.trim();
-      if (elRem) cfg.remarks = elRem.value;
-
-      (cfg.extraRevenues || []).forEach(function (it, idx) {
-        var lEl = document.getElementById('ps-er-lbl-' + idx);
-        var aEl = document.getElementById('ps-er-amt-' + idx);
-        var nEl = document.getElementById('ps-er-note-' + idx);
-        if (lEl) it.label = lEl.value;
-        if (aEl) it.amount = Number(aEl.value) || 0;
-        if (nEl) it.note = nEl.value;
+      if (!cfg.official) cfg.official = _defaultProdSheetOfficial();
+      var off = cfg.official;
+      var gv = function (id) { var el = document.getElementById(id); return el ? el.value : null; };
+      var gc = function (id) { var el = document.getElementById(id); return el ? !!el.checked : null; };
+      var v;
+      if ((v = gc('ps-inc-diff')) !== null) cfg.includeDiff = v;
+      if ((v = gc('ps-inc-dep')) !== null) cfg.includeDepositOther = v;
+      if ((v = gv('ps-res-in')) !== null) cfg.reserveTransferIn = Number(v) || 0;
+      if ((v = gv('ps-wage-ov')) !== null) cfg.wageOverride = v.trim();
+      if ((v = gv('ps-pub-date')) !== null) cfg.publishedDate = v || '';
+      if ((v = gv('ps-pub-url')) !== null) cfg.publishedUrl = v.trim();
+      if ((v = gv('ps-remarks')) !== null) cfg.remarks = v;
+      // 1.事業所概要
+      Object.keys(off.overview).forEach(function (k) {
+        var val = gv('ps-ov-' + k);
+        if (val !== null) off.overview[k] = val.trim();
       });
-      (cfg.extraExpenses || []).forEach(function (it, idx) {
-        var lEl = document.getElementById('ps-ee-lbl-' + idx);
-        var aEl = document.getElementById('ps-ee-amt-' + idx);
-        var nEl = document.getElementById('ps-ee-note-' + idx);
-        if (lEl) it.label = lEl.value;
-        if (aEl) it.amount = Number(aEl.value) || 0;
-        if (nEl) it.note = nEl.value;
+      // 2.生産活動内容
+      (off.activities || []).forEach(function (a, idx) {
+        if ((v = gv('ps-act-cat-' + idx)) !== null) a.category = v;
+        if ((v = gc('ps-act-off-' + idx)) !== null) a.offsite = v;
+        if ((v = gv('ps-act-cont-' + idx)) !== null) a.content = v;
+        if ((v = gv('ps-act-rev-' + idx)) !== null) a.revenue = Number(v) || 0;
+        if ((v = gc('ps-act-auto-' + idx)) !== null) a.revenueAuto = v ? 'dagashi' : '';
       });
-      (cfg.offsiteSites || []).forEach(function (it, idx) {
-        var cEl = document.getElementById('ps-os-comp-' + idx);
-        var tEl = document.getElementById('ps-os-cont-' + idx);
-        var rEl = document.getElementById('ps-os-rev-' + idx);
-        var eEl = document.getElementById('ps-os-exp-' + idx);
-        var wEl = document.getElementById('ps-os-wage-' + idx);
-        if (cEl) it.company = cEl.value;
-        if (tEl) it.content = tEl.value;
-        if (rEl) it.revenue = Number(rEl.value) || 0;
-        if (eEl) it.expense = Number(eEl.value) || 0;
-        if (wEl) it.wage = Number(wEl.value) || 0;
+      if ((v = gv('ps-act-other-cont')) !== null) off.otherActivityContent = v;
+      if ((v = gv('ps-act-other-rev')) !== null) off.otherActivityRevenue = Number(v) || 0;
+      // 3.生産活動収支の状況
+      if ((v = gv('ps-sec3-rev')) !== null) off.section3Revenue = v.trim();
+      // 4.売上上位3位
+      (off.topClients || []).forEach(function (tc, idx) {
+        if ((v = gv('ps-top-amt-' + idx)) !== null) tc.amount = Number(v) || 0;
+        if ((v = gc('ps-top-auto-' + idx)) !== null) tc.amountAuto = v ? 'total' : '';
+        if ((v = gv('ps-top-corp-' + idx)) !== null) tc.corpName = v;
+        if ((v = gv('ps-top-rel-' + idx)) !== null) tc.relation = v;
+        if ((v = gv('ps-top-rep-' + idx)) !== null) tc.representative = v;
+        if ((v = gv('ps-top-off-' + idx)) !== null) tc.officers = v;
       });
+      // 5.支出内訳（材料費は自動チェック時、空欄＝DagashiShop仕入を自動採用）
+      PROD_SHEET_EXPENSES.forEach(function (e) {
+        var val = gv('ps-exp-' + e[0]);
+        if (val !== null) off.expenses[e[0]] = val.trim();
+      });
+      if (gc('ps-exp-material-auto')) off.expenses.material = '';
+      if ((v = gv('ps-res-wage-add')) !== null) off.reserveWageAdd = v.trim();
+      if ((v = gv('ps-res-equip-add')) !== null) off.reserveEquipAdd = v.trim();
+      // 6・7
+      if ((v = gv('ps-deficit-reason')) !== null) off.deficitReason = v;
+      if ((v = gv('ps-training-benefit')) !== null) off.trainingBenefitTotal = v.trim();
     }
 
     function updateProdSheetCalcOnly() {
       if (!_prodSheetState) return;
       _syncProdSheetInputsToState();
       var t = _calcProdSheetTotals(_prodSheetState);
-      var setTxt = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
-      setTxt('ps-kpi-rev', '¥' + t.totalRevenue.toLocaleString());
-      setTxt('ps-kpi-exp', '¥' + t.totalExpense.toLocaleString());
-      setTxt('ps-kpi-prof', '¥' + t.prodProfit.toLocaleString());
-      setTxt('ps-kpi-wage', '¥' + t.wageTotal.toLocaleString());
-      setTxt('ps-kpi-bal', (t.netBalance >= 0 ? '+' : '-') + '¥' + Math.abs(t.netBalance).toLocaleString());
+      var setTxt = function (id, val) { var el = document.getElementById(id); if (el) el.textContent = val; };
+      var yen = function (n) { return '¥' + Math.round(n).toLocaleString(); };
+      var syen = function (n) { return (n >= 0 ? '+' : '-') + '¥' + Math.abs(Math.round(n)).toLocaleString(); };
+      setTxt('ps-kpi-rev', yen(t.totalRevenue));
+      setTxt('ps-kpi-exp', yen(t.totalExpense));
+      setTxt('ps-kpi-prof', yen(t.prodProfit));
+      setTxt('ps-kpi-wage', yen(t.wageTotal));
+      setTxt('ps-kpi-bal', syen(t.surplus));
       var balEl = document.getElementById('ps-kpi-bal');
-      if (balEl) balEl.style.color = t.netBalance >= 0 ? '#2e7d32' : '#c62828';
+      if (balEl) balEl.style.color = t.surplus >= 0 ? '#2e7d32' : '#c62828';
+      setTxt('ps-act-total', yen(t.totalRevenue));
+      setTxt('ps-sec3-val', yen(t.section3Revenue));
+      var chk = document.getElementById('ps-sec3-check');
+      if (chk) {
+        chk.innerHTML = t.section3Match
+          ? '<span style="color:#2e7d32;font-weight:700">✅ 2.生産活動内容の収入合計と一致しています（問題なし）</span>'
+          : '<span style="color:#c62828;font-weight:700">⚠️ 2.生産活動内容の収入合計（' + yen(t.totalRevenue) + '）と一致していません。差額 ' + syen(t.section3Revenue - t.totalRevenue) + '</span>';
+      }
+      t.topClientRatios.forEach(function (r, i) { setTxt('ps-top-ratio-' + i, r.toFixed(1) + '%'); });
+      var topSum = t.topClientRatios.reduce(function (sum, r) { return sum + r; }, 0);
+      setTxt('ps-top-sum', '上位3位 構成比合計：' + topSum.toFixed(1) + '%' + (topSum > 100.05 ? ' ⚠️ 100%を超えています。金額の重複計上をご確認ください' : ''));
+      setTxt('ps-exp-total', yen(t.totalExpense));
+      setTxt('ps-prod-profit', yen(t.prodProfit));
+      setTxt('ps-surplus', (t.surplus < 0 ? '▲ ' : '') + yen(Math.abs(t.surplus)));
+      var surEl = document.getElementById('ps-surplus');
+      if (surEl) surEl.style.color = t.surplus >= 0 ? '#2e7d32' : '#c62828';
+      var defWrap = document.getElementById('ps-deficit-wrap');
+      if (defWrap) defWrap.style.borderColor = t.surplus < 0 ? '#c62828' : '';
       var banner = document.getElementById('ps-compliance-banner');
       if (banner) {
         if (t.isCompliant) {
           banner.style.background = '#e8f5e9';
           banner.style.borderColor = '#81c784';
           banner.style.color = '#1b5e20';
-          banner.innerHTML = '✅ <b>会計区分チェック：適正</b> — 生産活動収支＋積立金取崩（¥' + (t.prodProfit + t.resIn).toLocaleString() + '）の範囲内で利用者工賃（¥' + t.wageTotal.toLocaleString() + '）を支給しています（訓練等給付費の充当なし）。';
+          banner.innerHTML = '✅ <b>会計区分チェック：適正</b> — 生産活動収支＋積立金取崩（' + yen(t.prodProfit + t.resIn) + '）の範囲内で利用者工賃（' + yen(t.wageTotal) + '）を支給しています（訓練等給付費の充当なし）。';
         } else {
-          var shortage = t.wageTotal - (t.prodProfit + t.resIn);
           banner.style.background = '#ffebee';
           banner.style.borderColor = '#ef9a9a';
           banner.style.color = '#b71c1c';
-          banner.innerHTML = '⚠️ <b>会計区分チェック：要確認</b> — 支払工賃が生産活動収支＋積立金取崩を <b>¥' + shortage.toLocaleString() + '</b> 超過しています。その他収入・経費の計上漏れ、または積立金取崩・工賃原資の見直しをご確認ください。';
+          banner.innerHTML = '⚠️ <b>会計区分チェック：要確認</b> — 支払工賃が生産活動収支＋積立金取崩を <b>' + yen(t.wageTotal - (t.prodProfit + t.resIn)) + '</b> 超過しています。6.余剰金がマイナスの理由欄への記入と、収入・経費の計上漏れをご確認ください。';
         }
       }
     }
 
-    function addProdSheetRow(kind) {
+    function fillProdSheetGeneralCustomer(idx) {
       if (!_prodSheetState) return;
       _syncProdSheetInputsToState();
-      if (kind === 'rev') _prodSheetState.cfg.extraRevenues.push({ label: '', amount: 0, note: '' });
-      else if (kind === 'exp') _prodSheetState.cfg.extraExpenses.push({ label: '', amount: 0, note: '' });
-      else if (kind === 'offsite') _prodSheetState.cfg.offsiteSites.push({ company: '', content: '', revenue: 0, expense: 0, wage: 0 });
-      renderProductionActivitySheetBody();
-    }
-
-    function removeProdSheetRow(kind, idx) {
-      if (!_prodSheetState) return;
-      _syncProdSheetInputsToState();
-      if (kind === 'rev') _prodSheetState.cfg.extraRevenues.splice(idx, 1);
-      else if (kind === 'exp') _prodSheetState.cfg.extraExpenses.splice(idx, 1);
-      else if (kind === 'offsite') _prodSheetState.cfg.offsiteSites.splice(idx, 1);
+      var tc = _prodSheetState.cfg.official.topClients[idx];
+      if (!tc) return;
+      tc.corpName = '一般顧客';
+      tc.relation = '関連企業等ではない';
+      tc.representative = 'なし';
+      tc.officers = 'なし';
       renderProductionActivitySheetBody();
     }
 
     async function saveProductionActivitySheet() {
       if (!_prodSheetState) return;
+      if (!isAdminUser()) { await cAlert('生産活動シートの保存は管理者のみ行えます'); return; }
       _syncProdSheetInputsToState();
       var fy = _prodSheetState.fy;
       var key = 'productionSheet_' + fy;
@@ -20417,6 +20586,7 @@
       if (!lockUI('生産活動シートを保存中...')) return;
       try {
         await gas('updateSetting', key, jsonStr);
+        if (S.settings) S.settings[key] = jsonStr;
         _prodSheetState.cfg = _loadSavedProdSheetConfig(fy);
         _prodSheetState.isSaved = true;
         toast('✅ 令和' + (fy - 2018) + '年度の生産活動シートを保存しました');
@@ -20431,129 +20601,196 @@
     function renderProductionActivitySheetBody() {
       var area = document.getElementById('prod-sheet-area');
       if (!area || !_prodSheetState) return;
+      if (!isAdminUser()) { _renderAdminOnlyDenied(area); return; }
       var st = _prodSheetState;
       var fy = st.fy;
       var cfg = st.cfg;
+      var off = cfg.official;
       var dg = st.dg;
       var ann = st.ann;
       var ws = ann.wageStats;
       var t = _calcProdSheetTotals(st);
+      var ov = _prodSheetOverview(st);
       var mLabels = ['4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月', '1月', '2月', '3月'];
+      var yen = function (n) { return '¥' + Math.round(n).toLocaleString(); };
+      var inp = 'style="width:100%;font-size:12px;padding:4px 6px"';
+      var inpR = 'style="width:100%;text-align:right;font-size:12px;padding:4px 6px"';
+      var autoNote = function (val) { return '<div style="font-size:10.5px;color:var(--sub)">空欄時：' + esc(val === '' || val === null || val === undefined ? '（未設定）' : val) + '（自動）</div>'; };
 
       var h = '';
-      // 年度切替＆アクションバー
       h += '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:14px">';
       h += '  <div style="display:flex;align-items:center;gap:8px">';
       h += '    <button class="bg" onclick="_prodSheetFY--;loadProductionActivitySheet(true)" style="padding:4px 10px">◀</button>';
-      h += '    <span style="font-size:16px;font-weight:700">令和' + (fy - 2018) + '年度（' + fy + '年4月〜' + (fy + 1) + '年3月）</span>';
+      h += '    <span style="font-size:16px;font-weight:700">令和' + (fy - 2018) + '年度（' + fy + '年4月〜' + (fy + 1) + '年3月）前年度実績</span>';
       h += '    <button class="bg" onclick="_prodSheetFY++;loadProductionActivitySheet(true)" style="padding:4px 10px">▶</button>';
       h += st.isSaved ? '<span style="background:#e8f5e9;color:#2e7d32;border:1px solid #a5d6a7;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700">💾 保存済</span>' : '<span style="background:#fff3e0;color:#b45309;border:1px solid #f59e0b;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700">未保存</span>';
       h += '  </div>';
       h += '  <div style="display:flex;gap:6px;flex-wrap:wrap">';
       h += '    <button class="bg" onclick="loadProductionActivitySheet(true)" style="font-size:12px">🔄 Porte・DagashiShop再集計</button>';
-      h += '    <button class="bg" onclick="copyProductionSheetText()" style="font-size:12px">📋 HP公表用テキストコピー</button>';
-      h += '    <button class="ba" onclick="printProductionActivitySheet()" style="font-size:12px">🖨️ A4印刷（公表・提出用）</button>';
+      h += '    <button class="bg" onclick="downloadProductionSheetCsv()" style="font-size:12px">📥 公式Excel転記用CSV</button>';
+      h += '    <button class="bg" onclick="copyProductionSheetText()" style="font-size:12px">📋 公表用テキストコピー</button>';
+      h += '    <button class="ba" onclick="printProductionActivitySheet()" style="font-size:12px">🖨️ A4印刷（公式B型様式）</button>';
       h += '    <button class="bp" onclick="saveProductionActivitySheet()" style="font-size:12px">💾 保存する</button>';
       h += '  </div>';
       h += '</div>';
+      h += '<p style="font-size:12px;color:var(--sub);margin:0 0 12px">厚労省「生産活動シート」B型用の構成（1〜7）です。黄色相当の手入力欄は空欄のままなら設定・Porte・DagashiShopの実データから自動で入ります。提出時は公式Excelの黄色セルへ転記し、決算書・委託契約書等の根拠資料と一致させてください。</p>';
 
       if (st.dgErr) {
-        h += '<div style="background:#fff3e0;border:1px solid #f59e0b;color:#92400e;padding:10px 14px;border-radius:8px;font-size:12px;margin-bottom:12px">⚠️ DagashiShop売上・仕入れデータの自動取得に失敗しました（' + esc(st.dgErr) + '）。下の「その他生産活動収入・経費」欄から手入力も可能です。</div>';
+        h += '<div style="background:#fff3e0;border:1px solid #f59e0b;color:#92400e;padding:10px 14px;border-radius:8px;font-size:12px;margin-bottom:12px">⚠️ DagashiShop売上・仕入れデータの自動取得に失敗しました（' + esc(st.dgErr) + '）。収入・材料費は手入力してください。</div>';
       }
-
-      // 締め済み日計由来である旨と未締め警告（取得失敗時も警告）
       var unclosedRes = { ok: dg.unclosedOk === true, dates: dg.unclosedDates || [] };
       var unclosedWarn = !unclosedRes.ok || unclosedRes.dates.length > 0;
       h += '<div style="background:' + (unclosedWarn ? '#fff3e0' : '#f1f8e9') + ';border:1px solid ' + (unclosedWarn ? '#f59e0b' : '#a5d6a7') + ';color:' + (unclosedWarn ? '#92400e' : '#2e7d32') + ';padding:10px 14px;border-radius:8px;font-size:12px;margin-bottom:12px">' +
         esc(_unclosedSalesNote(unclosedRes, '生産活動シートの売上', '再集計')) + '</div>';
 
-      // 会計区分チェックバナー
       h += '<div id="ps-compliance-banner" style="padding:11px 14px;border-radius:8px;font-size:12.5px;margin-bottom:14px;border:1.5px solid ' + (t.isCompliant ? '#81c784;background:#e8f5e9;color:#1b5e20' : '#ef9a9a;background:#ffebee;color:#b71c1c') + '">' +
         (t.isCompliant
-          ? '✅ <b>会計区分チェック：適正</b> — 生産活動収支＋積立金取崩（¥' + (t.prodProfit + t.resIn).toLocaleString() + '）の範囲内で利用者工賃（¥' + t.wageTotal.toLocaleString() + '）を支給しています（訓練等給付費の充当なし）。'
-          : '⚠️ <b>会計区分チェック：要確認</b> — 支払工賃が生産活動収支＋積立金取崩を <b>¥' + (t.wageTotal - (t.prodProfit + t.resIn)).toLocaleString() + '</b> 超過しています。その他収入・経費の計上漏れ、または積立金取崩・工賃原資の見直しをご確認ください。') +
+          ? '✅ <b>会計区分チェック：適正</b> — 生産活動収支＋積立金取崩（' + yen(t.prodProfit + t.resIn) + '）の範囲内で利用者工賃（' + yen(t.wageTotal) + '）を支給しています（訓練等給付費の充当なし）。'
+          : '⚠️ <b>会計区分チェック：要確認</b> — 支払工賃が生産活動収支＋積立金取崩を <b>' + yen(t.wageTotal - (t.prodProfit + t.resIn)) + '</b> 超過しています。6.余剰金がマイナスの理由欄への記入と、収入・経費の計上漏れをご確認ください。') +
         '</div>';
 
-      // KPIカード
       h += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px">';
-      h += '  <div class="stat"><div class="stat-l">① 生産活動収入 (A)</div><div class="stat-v" id="ps-kpi-rev" style="color:#1565c0">¥' + t.totalRevenue.toLocaleString() + '</div></div>';
-      h += '  <div class="stat"><div class="stat-l">② 必要経費 (B)</div><div class="stat-v" id="ps-kpi-exp" style="color:#c62828">¥' + t.totalExpense.toLocaleString() + '</div></div>';
-      h += '  <div class="stat" style="border-color:var(--pri)"><div class="stat-l">③ 生産活動収支 (A−B)</div><div class="stat-v" id="ps-kpi-prof" style="color:var(--pri)">¥' + t.prodProfit.toLocaleString() + '</div></div>';
-      h += '  <div class="stat" style="border-color:var(--acc)"><div class="stat-l">④ 支払工賃総額 (Porte)</div><div class="stat-v" id="ps-kpi-wage" style="color:var(--acc)">¥' + t.wageTotal.toLocaleString() + '</div><div class="stat-s">平均工賃月額(269日上限): ¥' + ws.avgWage.toLocaleString() + '</div></div>';
-      h += '  <div class="stat"><div class="stat-l">⑤ 差引収支（積立調整後）</div><div class="stat-v" id="ps-kpi-bal" style="color:' + (t.netBalance >= 0 ? '#2e7d32' : '#c62828') + '">' + (t.netBalance >= 0 ? '+' : '-') + '¥' + Math.abs(t.netBalance).toLocaleString() + '</div></div>';
+      h += '  <div class="stat"><div class="stat-l">生産活動収入</div><div class="stat-v" id="ps-kpi-rev" style="color:#1565c0">' + yen(t.totalRevenue) + '</div></div>';
+      h += '  <div class="stat"><div class="stat-l">生産活動に要した経費</div><div class="stat-v" id="ps-kpi-exp" style="color:#c62828">' + yen(t.totalExpense) + '</div></div>';
+      h += '  <div class="stat" style="border-color:var(--pri)"><div class="stat-l">生産活動収支</div><div class="stat-v" id="ps-kpi-prof" style="color:var(--pri)">' + yen(t.prodProfit) + '</div></div>';
+      h += '  <div class="stat" style="border-color:var(--acc)"><div class="stat-l">支払工賃総額 (Porte)</div><div class="stat-v" id="ps-kpi-wage" style="color:var(--acc)">' + yen(t.wageTotal) + '</div><div class="stat-s">平均工賃月額：' + yen(ws.avgWage) + '（' + esc(ov.eff.avgWageRange) + '）</div></div>';
+      h += '  <div class="stat"><div class="stat-l">余剰金</div><div class="stat-v" id="ps-kpi-bal" style="color:' + (t.surplus >= 0 ? '#2e7d32' : '#c62828') + '">' + (t.surplus >= 0 ? '+' : '-') + yen(Math.abs(t.surplus)) + '</div></div>';
       h += '</div>';
 
-      // 収支明細（2カラム）
-      h += '<div class="grid2" style="gap:14px;margin-bottom:14px">';
-      // 左：生産活動収入
-      h += '<div class="card">';
-      h += '  <div class="card-hd"><span class="card-t">📈 生産活動収入の内訳</span><button class="bg" onclick="addProdSheetRow(\'rev\')" style="font-size:11px;padding:3px 8px">＋ 収入項目を追加</button></div>';
-      h += '  <table style="font-size:12px"><tbody>';
-      h += '    <tr><td><b>DagashiShop 売上合計</b><div style="font-size:10.5px;color:var(--sub)">レジ日計表から自動集計</div></td><td style="text-align:right;font-weight:700">¥' + dg.totalSales.toLocaleString() + '</td></tr>';
-      h += '    <tr><td><label style="cursor:pointer;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ps-inc-diff" ' + (cfg.includeDiff ? 'checked' : '') + ' onchange="updateProdSheetCalcOnly()"> レジ過不足を調整反映</label></td><td style="text-align:right">' + (dg.totalDiff >= 0 ? '+' : '-') + '¥' + Math.abs(dg.totalDiff).toLocaleString() + '</td></tr>';
-      if (dg.totalDepositOther > 0 || cfg.includeDepositOther) {
-        h += '    <tr><td><label style="cursor:pointer;display:flex;align-items:center;gap:5px"><input type="checkbox" id="ps-inc-dep" ' + (cfg.includeDepositOther ? 'checked' : '') + ' onchange="updateProdSheetCalcOnly()"> 積立金への手動入金を含める</label></td><td style="text-align:right">¥' + dg.totalDepositOther.toLocaleString() + '</td></tr>';
-      }
-      (cfg.extraRevenues || []).forEach(function (it, idx) {
-        h += '    <tr><td colspan="2" style="padding:6px 4px">' +
-          '<div style="display:flex;gap:6px;align-items:center">' +
-          '<input id="ps-er-lbl-' + idx + '" value="' + esc(it.label || '') + '" placeholder="例: 珈琲販売・内職受託" oninput="updateProdSheetCalcOnly()" style="flex:1;font-size:12px;padding:4px 6px">' +
-          '<input type="number" id="ps-er-amt-' + idx + '" value="' + (Number(it.amount) || 0) + '" oninput="updateProdSheetCalcOnly()" style="width:105px;text-align:right;font-size:12px;padding:4px 6px">' +
-          '<button class="bg" onclick="removeProdSheetRow(\'rev\',' + idx + ')" style="padding:2px 6px;color:#c62828">✕</button>' +
-          '</div>' +
-          '<input id="ps-er-note-' + idx + '" value="' + esc(it.note || '') + '" placeholder="備考（任意）" oninput="updateProdSheetCalcOnly()" style="width:100%;font-size:11px;padding:3px 6px;margin-top:4px;color:var(--sub)">' +
-          '</td></tr>';
-      });
-      h += '  </tbody></table>';
-      h += '</div>';
-
-      // 右：必要経費・積立金・工賃
-      h += '<div class="card">';
-      h += '  <div class="card-hd"><span class="card-t">📦 必要経費・積立金・工賃</span><button class="bg" onclick="addProdSheetRow(\'exp\')" style="font-size:11px;padding:3px 8px">＋ 経費項目を追加</button></div>';
-      h += '  <table style="font-size:12px"><tbody>';
-      h += '    <tr><td><b>駄菓子・玩具 仕入費</b><div style="font-size:10.5px;color:var(--sub)">積立金出金から自動集計（工賃除外）</div></td><td style="text-align:right;font-weight:700">¥' + dg.totalDagashiCost.toLocaleString() + '</td></tr>';
-      h += '    <tr><td><b>材料費・備品 仕入費</b><div style="font-size:10.5px;color:var(--sub)">珈琲豆・包材・備品等</div></td><td style="text-align:right;font-weight:700">¥' + dg.totalMaterialCost.toLocaleString() + '</td></tr>';
-      (cfg.extraExpenses || []).forEach(function (it, idx) {
-        h += '    <tr><td colspan="2" style="padding:6px 4px">' +
-          '<div style="display:flex;gap:6px;align-items:center">' +
-          '<input id="ps-ee-lbl-' + idx + '" value="' + esc(it.label || '') + '" placeholder="例: 光熱費按分・配送費・消耗品" oninput="updateProdSheetCalcOnly()" style="flex:1;font-size:12px;padding:4px 6px">' +
-          '<input type="number" id="ps-ee-amt-' + idx + '" value="' + (Number(it.amount) || 0) + '" oninput="updateProdSheetCalcOnly()" style="width:105px;text-align:right;font-size:12px;padding:4px 6px">' +
-          '<button class="bg" onclick="removeProdSheetRow(\'exp\',' + idx + ')" style="padding:2px 6px;color:#c62828">✕</button>' +
-          '</div>' +
-          '<input id="ps-ee-note-' + idx + '" value="' + esc(it.note || '') + '" placeholder="備考（任意）" oninput="updateProdSheetCalcOnly()" style="width:100%;font-size:11px;padding:3px 6px;margin-top:4px;color:var(--sub)">' +
-          '</td></tr>';
-      });
-      h += '    <tr style="background:#faf8f5"><td>工賃変動積立金等 <b>取崩額（＋）</b></td><td style="text-align:right"><input type="number" id="ps-res-in" value="' + (Number(cfg.reserveTransferIn) || 0) + '" oninput="updateProdSheetCalcOnly()" style="width:110px;text-align:right;font-size:12px;padding:4px 6px"></td></tr>';
-      h += '    <tr style="background:#faf8f5"><td>工賃変動積立金等 <b>繰入額（−）</b></td><td style="text-align:right"><input type="number" id="ps-res-out" value="' + (Number(cfg.reserveTransferOut) || 0) + '" oninput="updateProdSheetCalcOnly()" style="width:110px;text-align:right;font-size:12px;padding:4px 6px"></td></tr>';
-      h += '    <tr style="background:#fffdf7"><td><b>支払工賃総額（手動補正）</b><div style="font-size:10.5px;color:var(--sub)">空欄時はPorte自動集計 ¥' + ann.gtWage.toLocaleString() + ' を使用</div></td><td style="text-align:right"><input type="number" id="ps-wage-ov" value="' + esc(cfg.wageOverride) + '" placeholder="' + ann.gtWage + '" oninput="updateProdSheetCalcOnly()" style="width:110px;text-align:right;font-size:12px;padding:4px 6px"></td></tr>';
-      h += '  </tbody></table>';
-      h += '</div>';
-      h += '</div>';
-
-      // 施設外就労先ごとの生産活動内訳（R9案対応）
+      // ── 1.事業所概要 ──
+      var ovField = function (key, label, type) {
+        return '<div class="field"><label>' + label + '</label><input ' + (type ? 'type="' + type + '" ' : '') + 'id="ps-ov-' + key + '" value="' + esc(ov.manual[key]) + '" placeholder="' + esc(ov.auto[key]) + '" ' + inp + '>' + autoNote(ov.auto[key]) + '</div>';
+      };
       h += '<div class="card" style="margin-bottom:14px">';
-      h += '  <div class="card-hd"><span class="card-t">🏢 施設外就労先ごとの生産活動内訳（R9案：就労先別の作成・公表義務対応）</span><button class="bg" onclick="addProdSheetRow(\'offsite\')" style="font-size:11px;padding:4px 10px">＋ 施設外就労先を追加</button></div>';
-      if (!cfg.offsiteSites || cfg.offsiteSites.length === 0) {
-        h += '  <p style="font-size:12px;color:var(--sub);margin:0">現在、施設外就労先の登録はありません（施設外就労を実施している場合は「＋ 施設外就労先を追加」から企業ごとに登録してください）。</p>';
-      } else {
-        h += '  <div style="overflow-x:auto"><table style="font-size:12px"><thead><tr><th>請負企業名</th><th>作業・活動内容</th><th style="width:110px;text-align:right">受託収入</th><th style="width:110px;text-align:right">必要経費</th><th style="width:110px;text-align:right">支払工賃</th><th style="width:45px"></th></tr></thead><tbody>';
-        cfg.offsiteSites.forEach(function (os, idx) {
-          h += '<tr>' +
-            '<td><input id="ps-os-comp-' + idx + '" value="' + esc(os.company || '') + '" placeholder="企業名" oninput="updateProdSheetCalcOnly()" style="width:100%;font-size:12px;padding:4px 6px"></td>' +
-            '<td><input id="ps-os-cont-' + idx + '" value="' + esc(os.content || '') + '" placeholder="作業内容" oninput="updateProdSheetCalcOnly()" style="width:100%;font-size:12px;padding:4px 6px"></td>' +
-            '<td><input type="number" id="ps-os-rev-' + idx + '" value="' + (Number(os.revenue) || 0) + '" oninput="updateProdSheetCalcOnly()" style="width:100%;text-align:right;font-size:12px;padding:4px 6px"></td>' +
-            '<td><input type="number" id="ps-os-exp-' + idx + '" value="' + (Number(os.expense) || 0) + '" oninput="updateProdSheetCalcOnly()" style="width:100%;text-align:right;font-size:12px;padding:4px 6px"></td>' +
-            '<td><input type="number" id="ps-os-wage-' + idx + '" value="' + (Number(os.wage) || 0) + '" oninput="updateProdSheetCalcOnly()" style="width:100%;text-align:right;font-size:12px;padding:4px 6px"></td>' +
-            '<td style="text-align:center"><button class="bg" onclick="removeProdSheetRow(\'offsite\',' + idx + ')" style="padding:2px 6px;color:#c62828">✕</button></td>' +
-            '</tr>';
-        });
-        h += '  </tbody></table></div>';
-      }
+      h += '  <div class="card-hd"><span class="card-t">1．事業所概要</span></div>';
+      h += '  <div class="grid2">';
+      h += ovField('corpName', '法人名');
+      h += ovField('facilityNumber', '事業所番号');
+      h += ovField('facilityName', '事業所名');
+      h += ovField('address', '事業所所在地');
+      h += ovField('designatedDate', '指定年月日', 'date');
+      h += ovField('capacity', '利用定員', 'number');
+      h += ovField('registeredApr1', '令和' + (fy - 2018) + '年4月1日時点の登録者数', 'number');
+      h += ovField('basicReward', '基本報酬区分（例：イ／ロ 等）');
+      h += ovField('rewardSystem', '報酬体系');
+      h += ovField('totalUsers', '延べ利用者数（Porte自動）', 'number');
+      h += ovField('openDays', '開所日数（Porte自動）', 'number');
+      h += ovField('avgWageRange', '平均工賃月額（区分）');
+      h += ovField('staffPlacement', '従業員配置');
+      h += ovField('targetWageStaff', '目標工賃達成指導員の配置');
+      h += ovField('creator', '作成者');
+      h += ovField('contact', '連絡先');
+      h += '  </div>';
+      h += '  <p style="font-size:11px;color:var(--sub);margin:6px 0 0">延べ利用者数・開所日数・平均工賃月額・4/1登録者数はPorte実データから自動です（平均工賃月額の実額：' + yen(ws.avgWage) + '）。決算・体制届の数字と違う場合は手入力で上書きしてください。</p>';
       h += '</div>';
 
-      // 月別 生産活動収支・工賃推移表
+      // ── 2.生産活動内容 ──
+      h += '<div class="card" style="margin-bottom:14px">';
+      h += '  <div class="card-hd"><span class="card-t">2．生産活動内容</span></div>';
+      h += '  <p style="font-size:11.5px;color:var(--sub);margin:0 0 8px">分類は34分類から選択。施設外就労（一部実施を含む）は〇印。収入の根拠資料（委託・請負契約書等）を添付できるよう、金額は根拠資料と一致させてください。</p>';
+      h += '  <div style="overflow-x:auto"><table style="font-size:12px"><thead><tr><th style="width:190px">分類</th><th style="width:70px;text-align:center">施設外就労</th><th>活動内容</th><th style="width:210px;text-align:right">生産活動による収入</th></tr></thead><tbody>';
+      off.activities.forEach(function (a, idx) {
+        var opts = '<option value="">（選択）</option>' + PROD_SHEET_CATEGORIES.map(function (cat) {
+          return '<option value="' + esc(cat) + '"' + (a.category === cat ? ' selected' : '') + '>' + esc(cat) + '</option>';
+        }).join('');
+        h += '<tr><td><select id="ps-act-cat-' + idx + '" ' + inp + '>' + opts + '</select></td>' +
+          '<td style="text-align:center"><label style="cursor:pointer"><input type="checkbox" id="ps-act-off-' + idx + '"' + (a.offsite ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> 〇</label></td>' +
+          '<td><input id="ps-act-cont-' + idx + '" value="' + esc(a.content || '') + '" placeholder="具体的な活動内容" oninput="updateProdSheetCalcOnly()" ' + inp + '></td>' +
+          '<td><input type="number" id="ps-act-rev-' + idx + '" value="' + Math.round(t.activityRevenues[idx]) + '" oninput="updateProdSheetCalcOnly()" ' + inpR + '>' +
+          '<label style="cursor:pointer;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--sub);margin-top:3px"><input type="checkbox" id="ps-act-auto-' + idx + '"' + (a.revenueAuto === 'dagashi' ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> DagashiShop売上を自動採用（' + yen(t.dgNetSales) + '）</label></td></tr>';
+      });
+      h += '<tr><td colspan="2"><b>その他の生産活動合計</b></td>' +
+        '<td><input id="ps-act-other-cont" value="' + esc(off.otherActivityContent || '') + '" placeholder="内容（任意）" oninput="updateProdSheetCalcOnly()" ' + inp + '></td>' +
+        '<td><input type="number" id="ps-act-other-rev" value="' + Math.round(t.otherActivityRevenue) + '" oninput="updateProdSheetCalcOnly()" ' + inpR + '></td></tr>';
+      h += '<tr style="background:#faf8f5;font-weight:700"><td colspan="3">合計</td><td style="text-align:right" id="ps-act-total">' + yen(t.totalRevenue) + '</td></tr>';
+      h += '  </tbody></table></div>';
+      h += '  <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:11.5px;margin-top:8px">';
+      h += '    <span>DagashiShop売上合計：<b>' + yen(dg.totalSales) + '</b></span>';
+      h += '    <label style="cursor:pointer"><input type="checkbox" id="ps-inc-diff"' + (cfg.includeDiff ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> レジ過不足を調整反映（' + (dg.totalDiff >= 0 ? '+' : '-') + yen(Math.abs(dg.totalDiff)) + '）</label>';
+      if (dg.totalDepositOther > 0 || cfg.includeDepositOther) {
+        h += '    <label style="cursor:pointer"><input type="checkbox" id="ps-inc-dep"' + (cfg.includeDepositOther ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> 積立金への手動入金を含める（' + yen(dg.totalDepositOther) + '）</label>';
+      }
+      h += '  </div>';
+      h += '  <p style="font-size:11px;color:var(--sub);margin:6px 0 0">珈琲販売等がDagashiShop売上に含まれている場合は、該当行の収入は0のままにしてください（二重計上防止）。</p>';
+      h += '</div>';
+
+      // ── 3.生産活動収支の状況 ──
+      h += '<div class="card" style="margin-bottom:14px">';
+      h += '  <div class="card-hd"><span class="card-t">3．生産活動収支の状況</span></div>';
+      h += '  <table style="font-size:12px"><tbody>';
+      h += '    <tr><td><b>生産活動収入</b><div style="font-size:10.5px;color:var(--sub)">金額には訓練等給付を含めないこと。空欄時は2の合計と同額。記載金額を証明する資料を添付すること</div></td>' +
+        '<td style="width:210px"><input type="number" id="ps-sec3-rev" value="' + esc(off.section3Revenue) + '" placeholder="' + Math.round(t.totalRevenue) + '" oninput="updateProdSheetCalcOnly()" ' + inpR + '><div style="text-align:right;font-size:11px;color:var(--sub)">採用額：<span id="ps-sec3-val">' + yen(t.section3Revenue) + '</span></div></td></tr>';
+      h += '    <tr><td colspan="2" id="ps-sec3-check">' + (t.section3Match
+        ? '<span style="color:#2e7d32;font-weight:700">✅ 2.生産活動内容の収入合計と一致しています（問題なし）</span>'
+        : '<span style="color:#c62828;font-weight:700">⚠️ 2.生産活動内容の収入合計（' + yen(t.totalRevenue) + '）と一致していません</span>') + '</td></tr>';
+      h += '  </tbody></table>';
+      h += '</div>';
+
+      // ── 4.生産活動収入の内訳構成等 ──
+      h += '<div class="card" style="margin-bottom:14px">';
+      h += '  <div class="card-hd"><span class="card-t">4．生産活動収入の内訳構成等（売上上位3位）</span></div>';
+      h += '  <p style="font-size:11.5px;color:var(--sub);margin:0 0 8px">一般顧客への売上が該当する場合は「一般顧客／関連企業等ではない／代表者名：なし／全役員名：なし」と記載します。</p>';
+      h += '  <div style="overflow-x:auto"><table style="font-size:12px"><thead><tr><th style="width:190px;text-align:right">生産活動の売上高</th><th style="width:80px;text-align:right">売上構成比</th><th>①取引先の法人名・企業名</th><th style="width:170px">②貴事業所との関係</th><th>③取引先代表取締役名</th><th>④取引先 全役員名</th><th style="width:110px"></th></tr></thead><tbody>';
+      off.topClients.forEach(function (tc, idx) {
+        h += '<tr>' +
+          '<td><input type="number" id="ps-top-amt-' + idx + '" value="' + Math.round(t.topClientAmounts[idx]) + '" oninput="updateProdSheetCalcOnly()" ' + inpR + '>' +
+          '<label style="cursor:pointer;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--sub);margin-top:3px"><input type="checkbox" id="ps-top-auto-' + idx + '"' + (tc.amountAuto === 'total' ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> 生産活動収入合計を自動採用</label></td>' +
+          '<td style="text-align:right;font-weight:700" id="ps-top-ratio-' + idx + '">' + t.topClientRatios[idx].toFixed(1) + '%</td>' +
+          '<td><input id="ps-top-corp-' + idx + '" value="' + esc(tc.corpName || '') + '" oninput="updateProdSheetCalcOnly()" ' + inp + '></td>' +
+          '<td><select id="ps-top-rel-' + idx + '" ' + inp + '>' +
+            '<option value="関連企業等ではない"' + (tc.relation !== '関連企業等である' ? ' selected' : '') + '>関連企業等ではない</option>' +
+            '<option value="関連企業等である"' + (tc.relation === '関連企業等である' ? ' selected' : '') + '>関連企業等である</option></select></td>' +
+          '<td><input id="ps-top-rep-' + idx + '" value="' + esc(tc.representative || '') + '" oninput="updateProdSheetCalcOnly()" ' + inp + '></td>' +
+          '<td><input id="ps-top-off-' + idx + '" value="' + esc(tc.officers || '') + '" oninput="updateProdSheetCalcOnly()" ' + inp + '></td>' +
+          '<td><button class="bg" onclick="fillProdSheetGeneralCustomer(' + idx + ')" style="font-size:11px;padding:4px 8px">一般顧客で入力</button></td></tr>';
+      });
+      h += '  </tbody></table></div>';
+      h += '  <div id="ps-top-sum" style="font-size:11.5px;color:var(--sub);margin-top:6px">上位3位 構成比合計：' + t.topClientRatios.reduce(function (sum, r) { return sum + r; }, 0).toFixed(1) + '%</div>';
+      h += '</div>';
+
+      // ── 5.生産活動等の支出内訳 ──
+      h += '<div class="card" style="margin-bottom:14px">';
+      h += '  <div class="card-hd"><span class="card-t">5．生産活動等の支出内訳</span></div>';
+      h += '  <table style="font-size:12px"><thead><tr><th style="width:230px">項目</th><th>備考</th><th style="width:210px;text-align:right">金額</th></tr></thead><tbody>';
+      PROD_SHEET_EXPENSES.forEach(function (e) {
+        var isMat = e[0] === 'material';
+        h += '<tr><td><b>' + e[1] + '</b></td><td style="font-size:11px;color:var(--sub)">' + e[2] + '</td>' +
+          '<td><input type="number" id="ps-exp-' + e[0] + '" value="' + (isMat ? Math.round(t.expenseValues.material) : esc(off.expenses[e[0]])) + '" placeholder="0" oninput="updateProdSheetCalcOnly()" ' + inpR + '>' +
+          (isMat ? '<label style="cursor:pointer;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--sub);margin-top:3px"><input type="checkbox" id="ps-exp-material-auto"' + ((off.expenses.material === '' || off.expenses.material === null || off.expenses.material === undefined) ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> DagashiShop仕入を自動採用（駄菓子 ' + yen(dg.totalDagashiCost) + '＋材料・備品 ' + yen(dg.totalMaterialCost) + '）</label>' : '') +
+          '</td></tr>';
+      });
+      h += '<tr style="background:#faf8f5;font-weight:700"><td>生産活動に要した経費</td><td style="font-size:11px;color:var(--sub)">自動計算・入力不要</td><td style="text-align:right" id="ps-exp-total">' + yen(t.totalExpense) + '</td></tr>';
+      h += '<tr style="background:#faf8f5;font-weight:700"><td>生産活動収支</td><td style="font-size:11px;color:var(--sub)">生産活動収入から経費を除いた額（自動計算）</td><td style="text-align:right" id="ps-prod-profit">' + yen(t.prodProfit) + '</td></tr>';
+      h += '<tr><td><b>利用者に支払った工賃総額</b><div style="font-size:10.5px;color:var(--sub)">体制届で報告した金額を記入。空欄時はPorte自動集計 ' + yen(ann.gtWage) + ' を使用</div></td><td></td>' +
+        '<td><input type="number" id="ps-wage-ov" value="' + esc(cfg.wageOverride) + '" placeholder="' + Math.round(ann.gtWage) + '" oninput="updateProdSheetCalcOnly()" ' + inpR + '></td></tr>';
+      h += '<tr style="background:#faf8f5;font-weight:700"><td>余剰金</td><td style="font-size:11px;color:var(--sub)">生産活動収入 −（経費＋工賃総額）（自動計算）</td>' +
+        '<td style="text-align:right;color:' + (t.surplus >= 0 ? '#2e7d32' : '#c62828') + '" id="ps-surplus">' + (t.surplus < 0 ? '▲ ' : '') + yen(Math.abs(t.surplus)) + '</td></tr>';
+      h += '<tr><td>a.工賃変動積立金 積み増し金額</td><td style="font-size:11px;color:var(--sub)">余剰金がある場合、a・bに内訳を記入</td>' +
+        '<td><input type="number" id="ps-res-wage-add" value="' + esc(off.reserveWageAdd) + '" placeholder="0" oninput="updateProdSheetCalcOnly()" ' + inpR + '></td></tr>';
+      h += '<tr><td>b.設備等整備積立金 積み増し金額</td><td></td>' +
+        '<td><input type="number" id="ps-res-equip-add" value="' + esc(off.reserveEquipAdd) + '" placeholder="0" oninput="updateProdSheetCalcOnly()" ' + inpR + '></td></tr>';
+      h += '  </tbody></table>';
+      h += '</div>';
+
+      // ── 6.余剰金がマイナスの場合 ──
+      h += '<div class="card" id="ps-deficit-wrap" style="margin-bottom:14px' + (t.surplus < 0 ? ';border:1.5px solid #c62828' : '') + '">';
+      h += '  <div class="card-hd"><span class="card-t">6．余剰金が▲（マイナス）の場合</span></div>';
+      h += '  <div class="field"><label>理由' + (t.surplus < 0 ? '（余剰金がマイナスのため記入が必要です）' : '（余剰金がプラスの場合は不要）') + '</label>' +
+        '<textarea id="ps-deficit-reason" rows="3" style="width:100%" placeholder="例：積立金の取崩により工賃を支給している 等">' + esc(off.deficitReason || '') + '</textarea></div>';
+      h += '  <div class="field" style="max-width:320px"><label>工賃変動積立金等 取崩額（参考・会計区分チェック用）</label>' +
+        '<input type="number" id="ps-res-in" value="' + (Number(cfg.reserveTransferIn) || 0) + '" oninput="updateProdSheetCalcOnly()" ' + inpR + '></div>';
+      h += '</div>';
+
+      // ── 7.訓練等給付費総額 ──
+      h += '<div class="card" style="margin-bottom:14px">';
+      h += '  <div class="card-hd"><span class="card-t">7．訓練等給付費総額</span></div>';
+      h += '  <div class="field" style="max-width:320px"><label>訓練等給付費総額（別枠・工賃原資には含めない）</label>' +
+        '<input type="number" id="ps-training-benefit" value="' + esc(off.trainingBenefitTotal) + '" placeholder="0" oninput="updateProdSheetCalcOnly()" ' + inpR + '></div>';
+      h += '</div>';
+
+      // 月別推移（参考・自動集計）
       h += '<div class="card" style="margin-bottom:14px;overflow-x:auto">';
-      h += '  <div class="card-hd"><span class="card-t">📅 月別 生産活動収支 ＆ 支払工賃 推移（自動集計）</span></div>';
+      h += '  <div class="card-hd"><span class="card-t">📅 月別 生産活動収支 ＆ 支払工賃 推移（参考・自動集計）</span></div>';
       h += '  <table style="font-size:11.5px;white-space:nowrap"><thead><tr><th>月</th><th style="text-align:right">売上(DagashiShop)</th><th style="text-align:right">駄菓子仕入</th><th style="text-align:right">材料・備品仕入</th><th style="text-align:right">月次収支</th><th style="text-align:right">支払工賃(Porte)</th><th style="text-align:right">差額(収支−工賃)</th></tr></thead><tbody>';
       for (var mi = 0; mi < 12; mi++) {
         var dm = (dg.months && dg.months[mi]) || { sales: 0, diff: 0, dagashiCost: 0, materialCost: 0 };
@@ -20565,18 +20802,17 @@
         var mBal = mProf - mWage;
         h += '<tr>' +
           '<td style="font-weight:700">' + mLabels[mi] + '</td>' +
-          '<td style="text-align:right">¥' + mRev.toLocaleString() + '</td>' +
-          '<td style="text-align:right">¥' + Math.round(dm.dagashiCost).toLocaleString() + '</td>' +
-          '<td style="text-align:right">¥' + Math.round(dm.materialCost).toLocaleString() + '</td>' +
-          '<td style="text-align:right;font-weight:700;color:' + (mProf >= 0 ? '#1565c0' : '#c62828') + '">¥' + mProf.toLocaleString() + '</td>' +
-          '<td style="text-align:right;color:var(--acc);font-weight:700">¥' + mWage.toLocaleString() + '</td>' +
-          '<td style="text-align:right;font-weight:700;color:' + (mBal >= 0 ? '#2e7d32' : '#c62828') + '">' + (mBal >= 0 ? '+' : '-') + '¥' + Math.abs(mBal).toLocaleString() + '</td>' +
+          '<td style="text-align:right">' + yen(mRev) + '</td>' +
+          '<td style="text-align:right">' + yen(dm.dagashiCost) + '</td>' +
+          '<td style="text-align:right">' + yen(dm.materialCost) + '</td>' +
+          '<td style="text-align:right;font-weight:700;color:' + (mProf >= 0 ? '#1565c0' : '#c62828') + '">' + yen(mProf) + '</td>' +
+          '<td style="text-align:right;color:var(--acc);font-weight:700">' + yen(mWage) + '</td>' +
+          '<td style="text-align:right;font-weight:700;color:' + (mBal >= 0 ? '#2e7d32' : '#c62828') + '">' + (mBal >= 0 ? '+' : '-') + yen(Math.abs(mBal)) + '</td>' +
           '</tr>';
       }
       h += '  </tbody></table>';
       h += '</div>';
 
-      // 公表情報・補足説明
       h += '<div class="card">';
       h += '  <div class="card-hd"><span class="card-t">🌐 公表管理・補足説明（HP・WAM NET掲載用）</span></div>';
       h += '  <div class="grid2">';
@@ -20592,112 +20828,190 @@
 
     function copyProductionSheetText() {
       if (!_prodSheetState) return;
+      if (!isAdminUser()) { cAlert('生産活動シートは管理者のみ表示できます'); return; }
       _syncProdSheetInputsToState();
       var st = _prodSheetState;
       var t = _calcProdSheetTotals(st);
-      var ws = st.ann.wageStats;
-      var fn = (S.settings && S.settings.facilityName) || '事業所';
-      var comp = (S.settings && S.settings.companyName) || '';
+      var ov = _prodSheetOverview(st);
+      var yen = function (n) { return '¥' + Math.round(n).toLocaleString(); };
       var lines = [
         '【令和' + (st.fy - 2018) + '年度 生産活動シート（就労継続支援B型）】',
-        '法人名：' + (comp || '−') + ' / 事業所名：' + fn,
+        '法人名：' + (ov.eff.corpName || '−') + ' / 事業所名：' + (ov.eff.facilityName || '−') + (ov.eff.facilityNumber ? '（事業所番号：' + ov.eff.facilityNumber + '）' : ''),
+        '平均工賃月額：' + ov.eff.avgWageRange + '（実額 ' + yen(ov.avgWageValue) + '）',
         '',
-        '1. 生産活動収支',
-        '・生産活動収入合計：¥' + t.totalRevenue.toLocaleString(),
-        '・必要経費合計：¥' + t.totalExpense.toLocaleString(),
-        '・生産活動収支（工賃原資）：¥' + t.prodProfit.toLocaleString(),
-        '・利用者への支払工賃総額：¥' + t.wageTotal.toLocaleString(),
-        '・積立金取崩：¥' + t.resIn.toLocaleString() + ' / 積立金繰入：¥' + t.resOut.toLocaleString(),
-        '・差引収支：' + (t.netBalance >= 0 ? '+' : '-') + '¥' + Math.abs(t.netBalance).toLocaleString(),
-        '・会計区分確認：' + (t.isCompliant ? '適正（訓練等給付費からの工賃充当なし）' : '要確認'),
-        '',
-        '2. 工賃実績（厚労省方式・年間開所日数269日上限適用）',
-        '・平均工賃月額：¥' + ws.avgWage.toLocaleString() + '（算定開所日数：' + ws.effectiveBiz + '日' + (ws.isCapped ? '／実' + ws.rawBiz + '日' : '') + '、1日平均利用者数：' + ws.avgUsers.toFixed(1) + '人）'
+        '・生産活動収入：' + yen(t.totalRevenue),
+        '・生産活動に要した経費：' + yen(t.totalExpense),
+        '・生産活動収支：' + yen(t.prodProfit),
+        '・利用者に支払った工賃総額：' + yen(t.wageTotal),
+        '・余剰金：' + (t.surplus < 0 ? '▲' : '') + yen(Math.abs(t.surplus)),
+        '・会計区分確認：' + (t.isCompliant ? '適正（訓練等給付費からの工賃充当なし）' : '要確認')
       ];
-      if (st.cfg.offsiteSites && st.cfg.offsiteSites.length > 0) {
-        lines.push('', '3. 施設外就労先別内訳');
-        st.cfg.offsiteSites.forEach(function (os) {
-          lines.push('・' + (os.company || '未記入') + '（' + (os.content || '') + '）：収入 ¥' + (Number(os.revenue) || 0).toLocaleString() + ' / 経費 ¥' + (Number(os.expense) || 0).toLocaleString() + ' / 工賃 ¥' + (Number(os.wage) || 0).toLocaleString());
-        });
-      }
       if (st.cfg.remarks) lines.push('', '【備考】', st.cfg.remarks);
       navigator.clipboard.writeText(lines.join('\n')).then(function () {
         toast('📋 HP・WAM NET公表用テキストをコピーしました');
       });
     }
 
-    function printProductionActivitySheet() {
+    function downloadProductionSheetCsv() {
       if (!_prodSheetState) return;
+      if (!isAdminUser()) { cAlert('生産活動シートは管理者のみ表示できます'); return; }
       _syncProdSheetInputsToState();
       var st = _prodSheetState;
       var t = _calcProdSheetTotals(st);
-      var ws = st.ann.wageStats;
-      var dg = st.dg;
+      var ov = _prodSheetOverview(st);
+      var off = st.cfg.official;
+      var rows = [['区分', '項目', '値']];
+      var add = function (sec, item, val) { rows.push([sec, item, (val === null || val === undefined) ? '' : val]); };
+      add('1.事業所概要', '法人名', ov.eff.corpName);
+      add('1.事業所概要', '事業所番号', ov.eff.facilityNumber);
+      add('1.事業所概要', '事業所名', ov.eff.facilityName);
+      add('1.事業所概要', '事業所所在地', ov.eff.address);
+      add('1.事業所概要', '指定年月日', ov.eff.designatedDate);
+      add('1.事業所概要', '利用定員', ov.eff.capacity);
+      add('1.事業所概要', '4月1日時点の登録者数', ov.eff.registeredApr1);
+      add('1.事業所概要', '基本報酬区分', ov.eff.basicReward);
+      add('1.事業所概要', '報酬体系', ov.eff.rewardSystem);
+      add('1.事業所概要', '延べ利用者数', ov.eff.totalUsers);
+      add('1.事業所概要', '開所日数', ov.eff.openDays);
+      add('1.事業所概要', '平均工賃月額', ov.eff.avgWageRange);
+      add('1.事業所概要', '従業員配置', ov.eff.staffPlacement);
+      add('1.事業所概要', '目標工賃達成指導員の配置', ov.eff.targetWageStaff);
+      add('1.事業所概要', '作成者', ov.eff.creator);
+      add('1.事業所概要', '連絡先', ov.eff.contact);
+      off.activities.forEach(function (a, i) {
+        add('2.生産活動内容', '生産活動' + (i + 1) + ' 分類', a.category);
+        add('2.生産活動内容', '生産活動' + (i + 1) + ' 施設外就労', a.offsite ? '〇' : '');
+        add('2.生産活動内容', '生産活動' + (i + 1) + ' 活動内容', a.content);
+        add('2.生産活動内容', '生産活動' + (i + 1) + ' 生産活動による収入', Math.round(t.activityRevenues[i]));
+      });
+      add('2.生産活動内容', 'その他の生産活動合計 内容', off.otherActivityContent);
+      add('2.生産活動内容', 'その他の生産活動合計', Math.round(t.otherActivityRevenue));
+      add('2.生産活動内容', '合計', Math.round(t.totalRevenue));
+      add('3.生産活動収支の状況', '生産活動収入', Math.round(t.section3Revenue));
+      add('3.生産活動収支の状況', '2の合計と一致', t.section3Match ? '一致しています' : '一致していません');
+      off.topClients.forEach(function (tc, i) {
+        add('4.生産活動収入の内訳構成等', (i + 1) + '位 生産活動の売上高', Math.round(t.topClientAmounts[i]));
+        add('4.生産活動収入の内訳構成等', (i + 1) + '位 売上構成比(%)', t.topClientRatios[i].toFixed(1));
+        add('4.生産活動収入の内訳構成等', (i + 1) + '位 ①取引先の法人名・企業名', tc.corpName);
+        add('4.生産活動収入の内訳構成等', (i + 1) + '位 ②貴事業所との関係', tc.relation);
+        add('4.生産活動収入の内訳構成等', (i + 1) + '位 ③取引先代表取締役名', tc.representative);
+        add('4.生産活動収入の内訳構成等', (i + 1) + '位 ④取引先 全役員名', tc.officers);
+      });
+      PROD_SHEET_EXPENSES.forEach(function (e) {
+        add('5.生産活動等の支出内訳', e[1], Math.round(t.expenseValues[e[0]]));
+      });
+      add('5.生産活動等の支出内訳', '生産活動に要した経費', Math.round(t.totalExpense));
+      add('5.生産活動等の支出内訳', '生産活動収支', Math.round(t.prodProfit));
+      add('5.生産活動等の支出内訳', '利用者に支払った工賃総額', Math.round(t.wageTotal));
+      add('5.生産活動等の支出内訳', '余剰金', Math.round(t.surplus));
+      add('5.生産活動等の支出内訳', 'a.工賃変動積立金 積み増し金額', Math.round(t.reserveWageAdd));
+      add('5.生産活動等の支出内訳', 'b.設備等整備積立金 積み増し金額', Math.round(t.reserveEquipAdd));
+      add('6.余剰金がマイナスの場合', '理由', off.deficitReason);
+      add('7.訓練等給付費総額', '訓練等給付費総額', Number(off.trainingBenefitTotal) || 0);
+      var csv = rows.map(function (r) {
+        return r.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(',');
+      }).join('\n');
+      var blob = new Blob(['\uFEFF' + csv], { type: 'text/csv' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = '生産活動シート_令和' + (st.fy - 2018) + '年度_転記用.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function printProductionActivitySheet() {
+      if (!_prodSheetState) return;
+      if (!isAdminUser()) { cAlert('生産活動シートは管理者のみ表示できます'); return; }
+      _syncProdSheetInputsToState();
+      var st = _prodSheetState;
+      var t = _calcProdSheetTotals(st);
+      var ov = _prodSheetOverview(st);
+      var off = st.cfg.official;
       var cfg = st.cfg;
-      var fn = (S.settings && S.settings.facilityName) || '事業所';
-      var comp = (S.settings && S.settings.companyName) || '';
-      var fNum = (S.settings && S.settings.facilityNumber) || '';
       var w = window.open('', '_blank');
       if (!w) { cAlert('ポップアップがブロックされました'); return; }
+      var yen = function (n) { return Math.round(n).toLocaleString() + ' 円'; };
+      var val = function (v) { return esc(v === '' || v === null || v === undefined ? '−' : v); };
 
-      var revRows = '<tr><td>店舗・生産活動売上（DagashiShop集計）</td><td class="num">¥' + t.dgNetSales.toLocaleString() + '</td><td>レジ日計集計' + (cfg.includeDiff ? '（過不足調整済）' : '') + '</td></tr>';
-      (cfg.extraRevenues || []).forEach(function (r) {
-        revRows += '<tr><td>' + esc(r.label || 'その他収入') + '</td><td class="num">¥' + (Number(r.amount) || 0).toLocaleString() + '</td><td>' + esc(r.note || '') + '</td></tr>';
-      });
-      if (t.offsiteRevSum > 0) {
-        revRows += '<tr><td>施設外就労 受託収入合計</td><td class="num">¥' + t.offsiteRevSum.toLocaleString() + '</td><td>下記内訳のとおり</td></tr>';
-      }
+      var actRows = off.activities.map(function (a, i) {
+        return '<tr><td>生産活動' + (i + 1) + '</td><td>' + val(a.category) + '</td><td style="text-align:center">' + (a.offsite ? '〇' : '') + '</td><td class="num">' + yen(t.activityRevenues[i]) + '</td><td>' + esc(a.content || '') + '</td></tr>';
+      }).join('');
+      var topRows = off.topClients.map(function (tc, i) {
+        return '<tr><td class="num">' + yen(t.topClientAmounts[i]) + '</td><td class="num">' + t.topClientRatios[i].toFixed(1) + '%</td><td>' + val(tc.corpName) + '</td><td>' + val(tc.relation) + '</td><td>' + val(tc.representative) + '</td><td>' + val(tc.officers) + '</td></tr>';
+      }).join('');
+      var expRows = PROD_SHEET_EXPENSES.map(function (e) {
+        return '<tr><td>' + e[1] + '</td><td class="note">' + e[2] + '</td><td class="num">' + yen(t.expenseValues[e[0]]) + '</td></tr>';
+      }).join('');
 
-      var expRows = '<tr><td>駄菓子・玩具等 仕入費</td><td class="num">¥' + dg.totalDagashiCost.toLocaleString() + '</td><td>生産活動仕入</td></tr>' +
-        '<tr><td>材料費・備品 仕入費</td><td class="num">¥' + dg.totalMaterialCost.toLocaleString() + '</td><td>珈琲豆・包材・消耗品等</td></tr>';
-      (cfg.extraExpenses || []).forEach(function (e) {
-        expRows += '<tr><td>' + esc(e.label || 'その他必要経費') + '</td><td class="num">¥' + (Number(e.amount) || 0).toLocaleString() + '</td><td>' + esc(e.note || '') + '</td></tr>';
-      });
-      if (t.offsiteExpSum > 0) {
-        expRows += '<tr><td>施設外就労 必要経費合計</td><td class="num">¥' + t.offsiteExpSum.toLocaleString() + '</td><td>下記内訳のとおり</td></tr>';
-      }
-
-      var offsiteHtml = '';
-      if (cfg.offsiteSites && cfg.offsiteSites.length > 0) {
-        offsiteHtml = '<h2>3. 施設外就労先ごとの生産活動内訳</h2><table><thead><tr><th>企業名</th><th>作業・活動内容</th><th class="num">受託収入</th><th class="num">必要経費</th><th class="num">支払工賃</th><th class="num">収支差額</th></tr></thead><tbody>' +
-          cfg.offsiteSites.map(function (os) {
-            var bal = (Number(os.revenue) || 0) - (Number(os.expense) || 0) - (Number(os.wage) || 0);
-            return '<tr><td>' + esc(os.company || '') + '</td><td>' + esc(os.content || '') + '</td><td class="num">¥' + (Number(os.revenue) || 0).toLocaleString() + '</td><td class="num">¥' + (Number(os.expense) || 0).toLocaleString() + '</td><td class="num">¥' + (Number(os.wage) || 0).toLocaleString() + '</td><td class="num">' + (bal >= 0 ? '+' : '-') + '¥' + Math.abs(bal).toLocaleString() + '</td></tr>';
-          }).join('') + '</tbody></table>';
-      }
-
-      var html = '<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>令和' + (st.fy - 2018) + '年度 生産活動シート</title><style>' +
-        '@page{size:A4 portrait;margin:12mm}' +
-        'body{font-family:"Noto Sans JP","Yu Gothic",sans-serif;font-size:9.5pt;color:#222;line-height:1.45;margin:0}' +
-        'h1{font-size:15pt;text-align:center;border-bottom:2px solid #2f5d50;padding-bottom:6px;margin:0 0 8px}' +
-        'h2{font-size:10.5pt;color:#2f5d50;margin:14px 0 5px;border-left:4px solid #2f5d50;padding-left:6px}' +
-        '.meta{display:flex;justify-content:space-between;font-size:8.5pt;color:#444;margin-bottom:10px}' +
-        'table{width:100%;border-collapse:collapse;margin-bottom:8px;font-size:8.8pt}' +
-        'th,td{border:1px solid #666;padding:5px 7px;text-align:left}' +
+      var html = '<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><title>令和' + (st.fy - 2018) + '年度 生産活動シート（B型）</title><style>' +
+        '@page{size:A4 portrait;margin:11mm}' +
+        'body{font-family:"Noto Sans JP","Yu Gothic",sans-serif;font-size:9pt;color:#222;line-height:1.4;margin:0}' +
+        'h1{font-size:14pt;text-align:center;border-bottom:2px solid #2f5d50;padding-bottom:5px;margin:0 0 4px}' +
+        '.sub{text-align:center;font-size:8.5pt;color:#444;margin-bottom:8px}' +
+        'h2{font-size:10pt;color:#2f5d50;margin:11px 0 4px;border-left:4px solid #2f5d50;padding-left:6px;page-break-after:avoid}' +
+        'table{width:100%;border-collapse:collapse;margin-bottom:6px;font-size:8.5pt}' +
+        'th,td{border:1px solid #666;padding:4px 6px;text-align:left;vertical-align:top}' +
         'th{background:#eef3f1;font-weight:700}' +
-        '.num{text-align:right;font-variant-numeric:tabular-nums}' +
+        '.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}' +
         '.tot td{background:#f7f5f0;font-weight:700}' +
-        '.box{border:1px solid #888;border-radius:6px;padding:8px 10px;background:#fafaf8;font-size:8.8pt;margin-top:8px}' +
+        '.note{font-size:7.8pt;color:#555}' +
+        '.box{border:1px solid #888;border-radius:6px;padding:7px 9px;background:#fafaf8;font-size:8.5pt;margin-top:8px}' +
+        '.sec{page-break-inside:avoid}' +
         '@media print{button{display:none!important}}' +
         '</style></head><body>' +
-        '<h1>令和' + (st.fy - 2018) + '年度 生産活動シート（就労継続支援B型）</h1>' +
-        '<div class="meta"><div>法人名：' + esc(comp || '−') + '　事業所名：<b>' + esc(fn) + '</b>' + (fNum ? '（事業所番号：' + esc(fNum) + '）' : '') + '</div><div>対象期間：' + st.fy + '年4月1日〜' + (st.fy + 1) + '年3月31日</div></div>' +
-        '<h2>1. 生産活動収支総括 ＆ 会計区分確認</h2>' +
-        '<table><tbody>' +
-        '<tr><th style="width:36%">生産活動収入合計 (A)</th><td class="num" style="width:24%"><b>¥' + t.totalRevenue.toLocaleString() + '</b></td><th style="width:22%">平均工賃月額(R9案)</th><td class="num"><b>¥' + ws.avgWage.toLocaleString() + '</b></td></tr>' +
-        '<tr><th>必要経費合計 (B)</th><td class="num"><b>¥' + t.totalExpense.toLocaleString() + '</b></td><th>算定開所日数</th><td class="num">' + ws.effectiveBiz + '日' + (ws.isCapped ? '（実' + ws.rawBiz + '日・269日上限）' : '') + '</td></tr>' +
-        '<tr class="tot"><th>生産活動収支・工賃原資 (C=A−B)</th><td class="num">¥' + t.prodProfit.toLocaleString() + '</td><th>1日平均利用者数</th><td class="num">' + ws.avgUsers.toFixed(1) + '人</td></tr>' +
-        '<tr><th>利用者への支払工賃総額 (D)</th><td class="num"><b>¥' + t.wageTotal.toLocaleString() + '</b></td><th>工賃充当率 (D÷C)</th><td class="num">' + (t.prodProfit > 0 ? t.wageRatio.toFixed(1) + '%' : '−') + '</td></tr>' +
-        '<tr><th>工賃変動積立金等（取崩／繰入）</th><td class="num">取崩 ¥' + t.resIn.toLocaleString() + ' ／ 繰入 ¥' + t.resOut.toLocaleString() + '</td><th>会計区分判定</th><td><b>' + (t.isCompliant ? '適正（給付費充当なし）' : '要確認') + '</b></td></tr>' +
-        '<tr class="tot"><th>差引収支 (C−D＋取崩−繰入)</th><td class="num" colspan="3">' + (t.netBalance >= 0 ? '+' : '-') + '¥' + Math.abs(t.netBalance).toLocaleString() + '</td></tr>' +
+        '<h1>生産活動シート（就労継続支援B型）</h1>' +
+        '<div class="sub">令和' + (st.fy - 2018) + '年度実績（' + st.fy + '年4月1日〜' + (st.fy + 1) + '年3月31日）</div>' +
+
+        '<div class="sec"><h2>1．事業所概要</h2><table><tbody>' +
+        '<tr><th style="width:18%">法人名</th><td style="width:32%">' + val(ov.eff.corpName) + '</td><th style="width:18%">事業所番号</th><td>' + val(ov.eff.facilityNumber) + '</td></tr>' +
+        '<tr><th>事業所名</th><td>' + val(ov.eff.facilityName) + '</td><th>事業所所在地</th><td>' + val(ov.eff.address) + '</td></tr>' +
+        '<tr><th>指定年月日</th><td>' + val(ov.eff.designatedDate) + '</td><th>利用定員</th><td>' + val(ov.eff.capacity) + '</td></tr>' +
+        '<tr><th>令和' + (st.fy - 2018) + '年4月1日時点の登録者数</th><td>' + val(ov.eff.registeredApr1) + '</td><th>基本報酬区分</th><td>' + val(ov.eff.basicReward) + '</td></tr>' +
+        '<tr><th>報酬体系</th><td>' + val(ov.eff.rewardSystem) + '</td><th>延べ利用者数</th><td>' + val(ov.eff.totalUsers) + '</td></tr>' +
+        '<tr><th>開所日数</th><td>' + val(ov.eff.openDays) + '</td><th>平均工賃月額</th><td>' + val(ov.eff.avgWageRange) + '</td></tr>' +
+        '<tr><th>従業員配置</th><td>' + val(ov.eff.staffPlacement) + '</td><th>目標工賃達成指導員の配置</th><td>' + val(ov.eff.targetWageStaff) + '</td></tr>' +
+        ((ov.eff.creator || ov.eff.contact) ? '<tr><th>作成者</th><td>' + val(ov.eff.creator) + '</td><th>連絡先</th><td>' + val(ov.eff.contact) + '</td></tr>' : '') +
+        '</tbody></table></div>' +
+
+        '<div class="sec"><h2>2．生産活動内容</h2>' +
+        '<table><thead><tr><th style="width:14%"></th><th style="width:24%">分類</th><th style="width:10%;text-align:center">施設外就労</th><th class="num" style="width:20%">生産活動による収入</th><th>活動内容</th></tr></thead><tbody>' +
+        actRows +
+        '<tr><td colspan="2">その他の生産活動合計</td><td></td><td class="num">' + yen(t.otherActivityRevenue) + '</td><td>' + esc(off.otherActivityContent || '') + '</td></tr>' +
+        '<tr class="tot"><td colspan="3">合計</td><td class="num">' + yen(t.totalRevenue) + '</td><td></td></tr>' +
+        '</tbody></table></div>' +
+
+        '<div class="sec"><h2>3．生産活動収支の状況</h2>' +
+        '<table><thead><tr><th>項目</th><th class="num" style="width:24%">金額</th><th style="width:36%">結果</th></tr></thead><tbody>' +
+        '<tr><td>生産活動収入</td><td class="num">' + yen(t.section3Revenue) + '</td><td>' + (t.section3Match ? '2.生産活動内容の収入合計と一致しています（問題なし）' : '<b>2.生産活動内容の収入合計と一致していません</b>') + '</td></tr>' +
         '</tbody></table>' +
-        '<h2>2. 生産活動収入・必要経費の内訳</h2>' +
-        '<table><thead><tr><th style="width:42%">収入項目</th><th class="num" style="width:20%">金額</th><th>備考</th></tr></thead><tbody>' + revRows + '<tr class="tot"><td>収入合計 (A)</td><td class="num">¥' + t.totalRevenue.toLocaleString() + '</td><td></td></tr></tbody></table>' +
-        '<table><thead><tr><th style="width:42%">必要経費項目</th><th class="num" style="width:20%">金額</th><th>備考</th></tr></thead><tbody>' + expRows + '<tr class="tot"><td>必要経費合計 (B)</td><td class="num">¥' + t.totalExpense.toLocaleString() + '</td><td>※利用者工賃は除く</td></tr></tbody></table>' +
-        offsiteHtml +
-        '<div class="box"><b>【生産活動の概要・補足】</b><br><div style="white-space:pre-wrap;margin-top:3px">' + esc(cfg.remarks || '') + '</div>' +
-        (cfg.publishedDate || cfg.publishedUrl ? '<div style="margin-top:6px;font-size:8pt;color:#555">公表日：' + esc(cfg.publishedDate || '−') + (cfg.publishedUrl ? ' ／ 公表先：' + esc(cfg.publishedUrl) : '') + '</div>' : '') +
-        '</div>' +
+        '<div class="note">※金額には訓練等給付を含めていません。</div></div>' +
+
+        '<div class="sec"><h2>4．生産活動収入の内訳構成等</h2>' +
+        '<table><thead><tr><th class="num" style="width:17%">生産活動の売上高</th><th class="num" style="width:10%">売上構成比</th><th style="width:20%">①取引先の法人名・企業名</th><th style="width:17%">②貴事業所との関係</th><th style="width:16%">③取引先代表取締役名</th><th>④取引先 全役員名</th></tr></thead><tbody>' +
+        topRows +
+        '</tbody></table></div>' +
+
+        '<div class="sec"><h2>5．生産活動等の支出内訳</h2>' +
+        '<table><thead><tr><th style="width:26%">項目</th><th>備考</th><th class="num" style="width:20%">金額</th></tr></thead><tbody>' +
+        '<tr class="tot"><td>生産活動に要した経費</td><td class="note">自動計算</td><td class="num">' + yen(t.totalExpense) + '</td></tr>' +
+        expRows +
+        '<tr class="tot"><td>生産活動収支</td><td class="note">生産活動収入から経費を除いた額（自動計算）</td><td class="num">' + yen(t.prodProfit) + '</td></tr>' +
+        '<tr><td>利用者に支払った工賃総額</td><td class="note">体制届で報告した金額</td><td class="num">' + yen(t.wageTotal) + '</td></tr>' +
+        '<tr class="tot"><td>余剰金</td><td class="note">生産活動収入 −（経費＋工賃総額）（自動計算）</td><td class="num">' + (t.surplus < 0 ? '▲ ' : '') + yen(Math.abs(t.surplus)) + '</td></tr>' +
+        '<tr><td>a.工賃変動積立金 積み増し金額</td><td class="note">余剰金がある場合、a・bに内訳を記入</td><td class="num">' + yen(t.reserveWageAdd) + '</td></tr>' +
+        '<tr><td>b.設備等整備積立金 積み増し金額</td><td></td><td class="num">' + yen(t.reserveEquipAdd) + '</td></tr>' +
+        '</tbody></table></div>' +
+
+        '<div class="sec"><h2>6．余剰金が▲（マイナス）の場合</h2>' +
+        '<div class="box" style="margin-top:0;min-height:28px"><div style="white-space:pre-wrap">' + esc(off.deficitReason || (t.surplus < 0 ? '（未記入）' : '該当なし')) + '</div></div></div>' +
+
+        '<div class="sec"><h2>7．訓練等給付費総額</h2>' +
+        '<table><tbody><tr><th style="width:40%">訓練等給付費総額</th><td class="num">' + yen(Number(off.trainingBenefitTotal) || 0) + '</td></tr></tbody></table></div>' +
+
+        (cfg.remarks ? '<div class="box"><b>【生産活動の概要・補足】</b><br><div style="white-space:pre-wrap;margin-top:3px">' + esc(cfg.remarks) + '</div>' +
+          (cfg.publishedDate || cfg.publishedUrl ? '<div style="margin-top:6px;font-size:8pt;color:#555">公表日：' + esc(cfg.publishedDate || '−') + (cfg.publishedUrl ? ' ／ 公表先：' + esc(cfg.publishedUrl) : '') + '</div>' : '') +
+          '</div>' : '') +
         '<scr' + 'ipt>window.onload=function(){setTimeout(function(){window.print();},300);};</scr' + 'ipt></body></html>';
       w.document.open(); w.document.write(html); w.document.close();
     }
@@ -20887,7 +21201,7 @@
       c.innerHTML =
         '<div class="hd-row"><h2>🎯 令和9年度 B型スコア方式（8項目）仮シミュレーション</h2>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
-        '<button class="bg" onclick="_prodSheetFY=_r9ScoreFY;eT=\'productionSheet\';renderExport(document.getElementById(\'content\'))" style="font-size:12px">📄 生産活動シートへ</button>' +
+        (isAdminUser() ? '<button class="bg" onclick="_prodSheetFY=_r9ScoreFY;eT=\'productionSheet\';renderExport(document.getElementById(\'content\'))" style="font-size:12px">📄 生産活動シートへ</button>' : '') +
         '<button class="bg" onclick="eT=\'menu\';renderExport(document.getElementById(\'content\'))" style="font-size:12px">← 帳票一覧</button>' +
         '</div></div>' +
         '<div id="r9-score-area"><div style="text-align:center;padding:36px;color:var(--sub)">Porte実績データ（工賃・支援時間・障害程度・地域連携・研修等）を集計中...</div></div>';
