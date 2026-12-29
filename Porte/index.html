@@ -20112,7 +20112,10 @@
     // ═══ 令和9年度報酬改定対応：共通データ取得ヘルパー（DagashiShop年度収支） ═══
     // 生産活動シート用：売上明細を商品名・商品カテゴリで
     // コーヒー／ブレスレット／カバン／その他（駄菓子等）に振り分ける。
-    // 明細に商品IDが無いため、商品マスタの名称→カテゴリ対応とキーワードで判定する。
+    // 明細に商品IDが無くラベルはボタン名だけ（コーヒーは「500円」等）で
+    // カテゴリ名を含まないため、レジ設定（settings.customButtons）の
+    // ボタン名→タブ（カテゴリ）対応を主として判定し、
+    // 商品マスタの名称→カテゴリ対応とキーワードを補助に使う。
     function _classifyProdSalesItem(label, cat) {
       var text = String(label || '') + ' ' + String(cat || '');
       if (/ブレスレット|ブレス|腕輪|bracelet/i.test(text)) return 'bracelet';
@@ -20146,9 +20149,42 @@
           var slashEnd = fyEndExclusive.replace(/-/g, '/');
           return q.or('and(ts.gte.' + fyStart + ',ts.lt.' + fyEndExclusive + '),and(ts.gte.' + slashStart + ',ts.lt.' + slashEnd + ')');
         }),
-        fetchPaged('products', 'id,name,cat,status', null).catch(function () { return []; })
+        fetchPaged('products', 'id,name,cat,status', null).catch(function () { return []; }),
+        // レジのボタン定義（名前→タブ）。コーヒー等はボタン名が金額表記だけで、
+        // カテゴリはここにしか無いため必須。取得失敗時は商品マスタ判定のみに落とす。
+        (async function () {
+          try {
+            var res = await sb.from('settings').select('key,value').eq('key', 'customButtons');
+            if (res.error) return [];
+            var row = (res.data || [])[0];
+            if (!row) return [];
+            var v = row.value;
+            var parsed = (typeof v === 'string') ? JSON.parse(v) : v;
+            return Array.isArray(parsed) ? parsed : [];
+          } catch (e) { return []; }
+        })()
       ]);
       var items = results[0] || [];
+      // ボタン名の表記ゆれ（全角数字・空白）を吸収して照合する
+      var normBtnName = function (s) {
+        return String(s || '').replace(/[０-９Ａ-Ｚａ-ｚ]/g, function (c) {
+          return String.fromCharCode(c.charCodeAt(0) - 0xFEE0);
+        }).replace(/\s+/g, '').trim();
+      };
+      var btnCatByNamePrice = {};
+      var btnCatByName = {};
+      var btnCatConflict = {};
+      (results[2] || []).forEach(function (b) {
+        if (!b) return;
+        var name = normBtnName(b.name);
+        var cat = String(b.category || '').trim();
+        if (!name || !cat) return;
+        var price = Math.round(Number(b.price) || 0);
+        btnCatByNamePrice[name + '|' + price] = cat;
+        if (name in btnCatByName && btnCatByName[name] !== cat) btnCatConflict[name] = true;
+        else btnCatByName[name] = cat;
+      });
+      Object.keys(btnCatConflict).forEach(function (name) { delete btnCatByName[name]; });
       var catByName = {};
       (results[1] || []).forEach(function (pr) {
         var name = String((pr && pr.name) || '').trim();
@@ -20166,7 +20202,9 @@
         subtotal = Math.round(subtotal);
         if (subtotal === 0) return;
         var label = String(r.label || '').trim();
-        var kind = _classifyProdSalesItem(label, catByName[label] || '');
+        var btnCat = btnCatByNamePrice[normBtnName(label) + '|' + Math.round(Number(r.price) || 0)] ||
+          btnCatByName[normBtnName(label)] || '';
+        var kind = _classifyProdSalesItem(label, btnCat || catByName[label] || '');
         bd[kind] += subtotal;
         bd.itemTotal += subtotal;
         if (subtotal > 0) bd.counts[kind]++;
