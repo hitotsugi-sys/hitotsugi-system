@@ -20110,6 +20110,69 @@
     }
 
     // ═══ 令和9年度報酬改定対応：共通データ取得ヘルパー（DagashiShop年度収支） ═══
+    // 生産活動シート用：売上明細を商品名・商品カテゴリで
+    // コーヒー／ブレスレット／カバン／その他（駄菓子等）に振り分ける。
+    // 明細に商品IDが無いため、商品マスタの名称→カテゴリ対応とキーワードで判定する。
+    function _classifyProdSalesItem(label, cat) {
+      var text = String(label || '') + ' ' + String(cat || '');
+      if (/ブレスレット|ブレス|腕輪|bracelet/i.test(text)) return 'bracelet';
+      if (/コーヒー|珈琲|coffee|ドリップバッグ|焙煎豆/i.test(text)) return 'coffee';
+      if (/カバン|かばん|鞄|バッグ|トート|ポーチ|巾着|bag/i.test(text)) return 'bag';
+      return 'other';
+    }
+    async function _fetchProdSalesBreakdown(fyStart, fyEnd, closedDates) {
+      var sb = _getShopClient();
+      if (!sb) throw new Error('接続を確認してください');
+      var fyEndExclusive = (Number(fyStart.slice(0, 4)) + 1) + '-04-01';
+      var fetchPaged = async function (table, cols, apply) {
+        var rows = [], pageSize = 1000, offset = 0;
+        while (true) {
+          var q = sb.from(table).select(cols);
+          if (apply) q = apply(q);
+          var res = await q.order('id', { ascending: true }).range(offset, offset + pageSize - 1);
+          if (res.error) throw res.error;
+          var data = res.data || [];
+          rows = rows.concat(data);
+          if (data.length < pageSize) break;
+          offset += pageSize;
+          if (offset > 200000) throw new Error('売上明細の件数が多すぎるため中止しました');
+        }
+        return rows;
+      };
+      var results = await Promise.all([
+        fetchPaged('order_items', 'id,ts,label,price,qty,subtotal,status', function (q) {
+          // tsはtextでハイフン形式とスラッシュ形式が混在し得るため両方拾う（売上分析と同じ）
+          var slashStart = fyStart.replace(/-/g, '/');
+          var slashEnd = fyEndExclusive.replace(/-/g, '/');
+          return q.or('and(ts.gte.' + fyStart + ',ts.lt.' + fyEndExclusive + '),and(ts.gte.' + slashStart + ',ts.lt.' + slashEnd + ')');
+        }),
+        fetchPaged('products', 'id,name,cat,status', null).catch(function () { return []; })
+      ]);
+      var items = results[0] || [];
+      var catByName = {};
+      (results[1] || []).forEach(function (pr) {
+        var name = String((pr && pr.name) || '').trim();
+        if (name && !(name in catByName)) catByName[name] = String(pr.cat || '');
+      });
+      var bd = { available: true, coffee: 0, bracelet: 0, bag: 0, other: 0, itemTotal: 0, counts: { coffee: 0, bracelet: 0, bag: 0, other: 0 } };
+      items.forEach(function (r) {
+        if (!r) return;
+        if (String(r.status == null ? '' : r.status).trim() === '無効') return;
+        var d = _normShopDate(r.ts);
+        // 締め済み日計に入っている日の明細だけを対象にし、日計合計と対応させる
+        if (!d || d < fyStart || d > fyEnd || !closedDates[d]) return;
+        var subtotal = Number(r.subtotal);
+        if (isNaN(subtotal)) subtotal = (Number(r.price) || 0) * (Number(r.qty) || 0);
+        subtotal = Math.round(subtotal);
+        if (subtotal === 0) return;
+        var label = String(r.label || '').trim();
+        var kind = _classifyProdSalesItem(label, catByName[label] || '');
+        bd[kind] += subtotal;
+        bd.itemTotal += subtotal;
+        if (subtotal > 0) bd.counts[kind]++;
+      });
+      return bd;
+    }
     async function fetchDagashiFiscalYearFinance(fy) {
       var fyStart = fy + '-04-01';
       var fyEnd = (fy + 1) + '-03-31';
@@ -20167,8 +20230,24 @@
         }
       });
 
+      var closedDates = {};
+      (daily || []).forEach(function (r) {
+        if (r && !_isCarryMemo(r.memo)) {
+          var d = _normShopDate(r.date);
+          if (d) closedDates[d] = true;
+        }
+      });
+      var salesBreakdown = { available: false, coffee: 0, bracelet: 0, bag: 0, other: 0, itemTotal: 0, counts: { coffee: 0, bracelet: 0, bag: 0, other: 0 } };
+      var salesBreakdownError = '';
+      try {
+        salesBreakdown = await _fetchProdSalesBreakdown(fyStart, fyEnd, closedDates);
+      } catch (e) {
+        salesBreakdownError = String((e && e.message) || e);
+      }
       var unclosed = await _checkUnclosedSalesDates(fyStart, fyEnd, daily);
       return {
+        salesBreakdown: salesBreakdown,
+        salesBreakdownError: salesBreakdownError,
         ok: true,
         unclosedOk: unclosed.ok,
         unclosedDates: unclosed.dates,
@@ -20208,11 +20287,11 @@
           creator: '', contact: ''
         },
         activities: [
-          { category: '32.仕入物販', content: '駄菓子販売', offsite: false, revenue: 0, revenueAuto: 'dagashi' },
-          { category: '8.喫茶店・レストラン', content: '珈琲焙煎・販売', offsite: false, revenue: 0, revenueAuto: '' },
-          { category: '31.その他の軽作業', content: '軽作業・袋詰め等', offsite: false, revenue: 0, revenueAuto: '' },
-          { category: '', content: '', offsite: false, revenue: 0, revenueAuto: '' },
-          { category: '', content: '', offsite: false, revenue: 0, revenueAuto: '' }
+          { category: '32.仕入物販', content: '駄菓子販売', offsite: false, revenue: 0, revenueAuto: 'dagashiResidual' },
+          { category: '8.喫茶店・レストラン', content: 'コーヒー焙煎・販売', offsite: false, revenue: 0, revenueAuto: 'coffee' },
+          { category: '16.その他の製造業', content: 'ブレスレット販売', offsite: false, revenue: 0, revenueAuto: 'bracelet' },
+          { category: '11.繊維製品製造', content: 'カバン販売', offsite: false, revenue: 0, revenueAuto: 'bag' },
+          { category: '31.その他の軽作業', content: '軽作業・袋詰め等', offsite: false, revenue: 0, revenueAuto: '' }
         ],
         otherActivityContent: '',
         otherActivityRevenue: 0,
@@ -20242,7 +20321,7 @@
         offsiteSites: [],
         publishedDate: '',
         publishedUrl: '',
-        remarks: '当事業所の生産活動（駄菓子販売・珈琲焙煎・軽作業等）における年間収支および利用者工賃支払実績を公表いたします。訓練等給付費を工賃に充当することなく、生産活動収益の範囲内で適正に工賃を算定・支給しています。',
+        remarks: '当事業所の生産活動（駄菓子販売・コーヒー焙煎・ブレスレット／カバン販売・軽作業等）における年間収支および利用者工賃支払実績を公表いたします。訓練等給付費を工賃に充当することなく、生産活動収益の範囲内で適正に工賃を算定・支給しています。',
         official: _defaultProdSheetOfficial()
       };
     }
@@ -20265,6 +20344,27 @@
           off.overview = Object.assign(off.overview, po.overview || {});
           if (Array.isArray(po.activities)) {
             off.activities = off.activities.map(function (d, i) { return Object.assign(d, po.activities[i] || {}); });
+            // 旧初期値（駄菓子に全額・コーヒー手入力・軽作業・空欄2行）の保存データは、
+            // コーヒー／ブレスレット／カバンに分けた初期値へ移行する（手入力額は保持）
+            var pa = po.activities;
+            var isBlankRow = function (a) { return !a || (!String(a.category || '').trim() && !String(a.content || '').trim() && !(Number(a.revenue) || 0) && !a.revenueAuto); };
+            if (pa.length >= 5 && pa[0] && pa[0].revenueAuto === 'dagashi' &&
+                /駄菓子/.test(String(pa[0].content || '')) &&
+                pa[1] && /コーヒー|珈琲/.test(String(pa[1].content || '')) && !pa[1].revenueAuto &&
+                pa[2] && /軽作業/.test(String(pa[2].content || '')) && !pa[2].revenueAuto &&
+                isBlankRow(pa[3]) && isBlankRow(pa[4])) {
+              var migrated = _defaultProdSheetOfficial().activities;
+              migrated[0].offsite = !!pa[0].offsite;
+              migrated[1].category = pa[1].category || migrated[1].category;
+              migrated[1].content = pa[1].content || migrated[1].content;
+              migrated[1].offsite = !!pa[1].offsite;
+              if (Number(pa[1].revenue) > 0) { migrated[1].revenue = Number(pa[1].revenue); migrated[1].revenueAuto = ''; }
+              migrated[4].category = pa[2].category || migrated[4].category;
+              migrated[4].content = pa[2].content || migrated[4].content;
+              migrated[4].offsite = !!pa[2].offsite;
+              migrated[4].revenue = Number(pa[2].revenue) || 0;
+              off.activities = migrated;
+            }
           }
           if (Array.isArray(po.topClients)) {
             off.topClients = off.topClients.map(function (d, i) { return Object.assign(d, po.topClients[i] || {}); });
@@ -20349,9 +20449,34 @@
       var ann = state.ann || { gtWage: 0, gtDays: 0, gtHours: 0, gtBiz: 0, wageStats: calcAvgMonthlyWageStats(0, 0, 0, 12, true) };
 
       var dgNetSales = dg.totalSales + (cfg.includeDiff ? dg.totalDiff : 0) + (cfg.includeDepositOther ? dg.totalDepositOther : 0);
+      // 売上明細の自動振り分け（コーヒー／ブレスレット／カバン）。
+      // 駄菓子は「売上合計−振り分け分」の残りにし、合計が売上合計と一致するようにする。
+      var bd = dg.salesBreakdown || { available: false, coffee: 0, bracelet: 0, bag: 0, other: 0, itemTotal: 0, counts: {} };
+      var classified = {
+        coffee: Math.max(0, Math.round(Number(bd.coffee) || 0)),
+        bracelet: Math.max(0, Math.round(Number(bd.bracelet) || 0)),
+        bag: Math.max(0, Math.round(Number(bd.bag) || 0))
+      };
+      var classifiedTotal = classified.coffee + classified.bracelet + classified.bag;
+      if (classifiedTotal > dgNetSales && classifiedTotal > 0) {
+        // 明細合計が日計合計を超える場合は比率で圧縮し、駄菓子残りがマイナスにならないようにする
+        var scale = Math.max(0, dgNetSales) / classifiedTotal;
+        classified.coffee = Math.round(classified.coffee * scale);
+        classified.bracelet = Math.round(classified.bracelet * scale);
+        classified.bag = Math.max(0, Math.round(dgNetSales) - classified.coffee - classified.bracelet);
+        classifiedTotal = classified.coffee + classified.bracelet + classified.bag;
+      }
+      var autoRevenueBySource = {
+        dagashi: dgNetSales,
+        dagashiResidual: dgNetSales - classifiedTotal,
+        coffee: classified.coffee,
+        bracelet: classified.bracelet,
+        bag: classified.bag
+      };
       // 2.生産活動内容（最大5件＋その他）
       var activityRevenues = (off.activities || []).map(function (a) {
-        return a.revenueAuto === 'dagashi' ? dgNetSales : (Number(a.revenue) || 0);
+        return (a.revenueAuto && autoRevenueBySource[a.revenueAuto] !== undefined)
+          ? autoRevenueBySource[a.revenueAuto] : (Number(a.revenue) || 0);
       });
       var activitiesTotal = activityRevenues.reduce(function (sum, v) { return sum + v; }, 0);
       var otherActivityRevenue = Number(off.otherActivityRevenue) || 0;
@@ -20390,6 +20515,10 @@
 
       return {
         dgNetSales: dgNetSales,
+        salesBreakdown: bd,
+        classified: classified,
+        classifiedTotal: classifiedTotal,
+        autoRevenueBySource: autoRevenueBySource,
         activityRevenues: activityRevenues,
         activitiesTotal: activitiesTotal,
         otherActivityRevenue: otherActivityRevenue,
@@ -20488,7 +20617,7 @@
         if ((v = gc('ps-act-off-' + idx)) !== null) a.offsite = v;
         if ((v = gv('ps-act-cont-' + idx)) !== null) a.content = v;
         if ((v = gv('ps-act-rev-' + idx)) !== null) a.revenue = Number(v) || 0;
-        if ((v = gc('ps-act-auto-' + idx)) !== null) a.revenueAuto = v ? 'dagashi' : '';
+        if ((v = gv('ps-act-auto-' + idx)) !== null) a.revenueAuto = v;
       });
       if ((v = gv('ps-act-other-cont')) !== null) off.otherActivityContent = v;
       if ((v = gv('ps-act-other-rev')) !== null) off.otherActivityRevenue = Number(v) || 0;
@@ -20516,6 +20645,34 @@
       if ((v = gv('ps-training-benefit')) !== null) off.trainingBenefitTotal = v.trim();
     }
 
+    function _prodSheetBreakdownNote(st, t, yen) {
+      var dg = st.dg || {};
+      if (dg.salesBreakdownError) {
+        return '<span style="color:#c62828;font-weight:700">⚠️ 売上明細の自動振り分けに失敗しました（' + esc(dg.salesBreakdownError) + '）。コーヒー・ブレスレット・カバンの収入は手入力で分けてください。</span>';
+      }
+      var bd = t.salesBreakdown || {};
+      if (!bd.available) {
+        return '売上明細の自動振り分けは未取得です。コーヒー・ブレスレット・カバンの収入は手入力で分けてください。';
+      }
+      var counts = bd.counts || {};
+      var html = '売上明細の自動振り分け（商品名・商品カテゴリで判定、締め済みの日のみ）：' +
+        'コーヒー <b>' + yen(t.classified.coffee) + '</b>（' + (counts.coffee || 0) + '件）／' +
+        'ブレスレット <b>' + yen(t.classified.bracelet) + '</b>（' + (counts.bracelet || 0) + '件）／' +
+        'カバン <b>' + yen(t.classified.bag) + '</b>（' + (counts.bag || 0) + '件）／' +
+        '駄菓子等（残り） <b>' + yen(t.autoRevenueBySource.dagashiResidual) + '</b>。' +
+        '判定できない商品は駄菓子等に入ります。金額が違う場合は、その行を「手入力」に切り替えて直してください。';
+      var claimed = {};
+      (st.cfg.official.activities || []).forEach(function (a) { if (a.revenueAuto) claimed[a.revenueAuto] = (claimed[a.revenueAuto] || 0) + 1; });
+      var warnings = [];
+      [['coffee', 'コーヒー'], ['bracelet', 'ブレスレット'], ['bag', 'カバン']].forEach(function (pair) {
+        if (t.classified[pair[0]] > 0 && !claimed[pair[0]]) warnings.push(pair[1] + 'の自動振り分け分がどの行にも入っていません（駄菓子残りからも除かれているため合計に入りません）');
+        if ((claimed[pair[0]] || 0) > 1) warnings.push(pair[1] + 'の自動振り分けが複数行で重複しています');
+      });
+      if (claimed.dagashi && claimed.dagashiResidual) warnings.push('「売上合計（全額）」と「駄菓子（残り）」が両方入っているため二重計上になります');
+      if (warnings.length) html += '<br><span style="color:#c62828;font-weight:700">⚠️ ' + esc(warnings.join('／')) + '</span>';
+      return html;
+    }
+
     function updateProdSheetCalcOnly() {
       if (!_prodSheetState) return;
       _syncProdSheetInputsToState();
@@ -20531,6 +20688,14 @@
       var balEl = document.getElementById('ps-kpi-bal');
       if (balEl) balEl.style.color = t.surplus >= 0 ? '#2e7d32' : '#c62828';
       setTxt('ps-act-total', yen(t.totalRevenue));
+      (_prodSheetState.cfg.official.activities || []).forEach(function (a, i) {
+        var revEl = document.getElementById('ps-act-rev-' + i);
+        if (revEl && a.revenueAuto) revEl.value = Math.round(t.activityRevenues[i]);
+        var autoEl = document.getElementById('ps-act-auto-val-' + i);
+        if (autoEl) autoEl.textContent = a.revenueAuto ? ('自動：' + yen(t.autoRevenueBySource[a.revenueAuto] || 0)) : '手入力';
+      });
+      var bdEl = document.getElementById('ps-act-breakdown');
+      if (bdEl) bdEl.innerHTML = _prodSheetBreakdownNote(_prodSheetState, t, yen);
       setTxt('ps-sec3-val', yen(t.section3Revenue));
       var chk = document.getElementById('ps-sec3-check');
       if (chk) {
@@ -20687,7 +20852,7 @@
       // ── 2.生産活動内容 ──
       h += '<div class="card" style="margin-bottom:14px">';
       h += '  <div class="card-hd"><span class="card-t">2．生産活動内容</span></div>';
-      h += '  <p style="font-size:11.5px;color:var(--sub);margin:0 0 8px">分類は34分類から選択。施設外就労（一部実施を含む）は〇印。収入の根拠資料（委託・請負契約書等）を添付できるよう、金額は根拠資料と一致させてください。</p>';
+      h += '  <p style="font-size:11.5px;color:var(--sub);margin:0 0 8px">分類は34分類から選択。施設外就労（一部実施を含む）は〇印。収入は行ごとに「自動振り分け／手入力」を選べます。コーヒー・ブレスレット・カバンは売上明細（商品名・商品カテゴリ）から自動で分け、駄菓子は残りになるため合計は売上合計と一致します。</p>';
       h += '  <div style="overflow-x:auto"><table style="font-size:12px"><thead><tr><th style="width:190px">分類</th><th style="width:70px;text-align:center">施設外就労</th><th>活動内容</th><th style="width:210px;text-align:right">生産活動による収入</th></tr></thead><tbody>';
       off.activities.forEach(function (a, idx) {
         var opts = '<option value="">（選択）</option>' + PROD_SHEET_CATEGORIES.map(function (cat) {
@@ -20697,7 +20862,12 @@
           '<td style="text-align:center"><label style="cursor:pointer"><input type="checkbox" id="ps-act-off-' + idx + '"' + (a.offsite ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> 〇</label></td>' +
           '<td><input id="ps-act-cont-' + idx + '" value="' + esc(a.content || '') + '" placeholder="具体的な活動内容" oninput="updateProdSheetCalcOnly()" ' + inp + '></td>' +
           '<td><input type="number" id="ps-act-rev-' + idx + '" value="' + Math.round(t.activityRevenues[idx]) + '" oninput="updateProdSheetCalcOnly()" ' + inpR + '>' +
-          '<label style="cursor:pointer;display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--sub);margin-top:3px"><input type="checkbox" id="ps-act-auto-' + idx + '"' + (a.revenueAuto === 'dagashi' ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> DagashiShop売上を自動採用（' + yen(t.dgNetSales) + '）</label></td></tr>';
+          '<select id="ps-act-auto-' + idx + '" onchange="updateProdSheetCalcOnly()" style="width:100%;font-size:10.5px;padding:3px 4px;margin-top:3px">' +
+            [['', '手入力'], ['dagashiResidual', '自動：駄菓子（コーヒー等を除いた残り）'], ['coffee', '自動：コーヒー'], ['bracelet', '自動：ブレスレット'], ['bag', '自動：カバン'], ['dagashi', '自動：DagashiShop売上合計（全額）']].map(function (o) {
+              return '<option value="' + o[0] + '"' + ((a.revenueAuto || '') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>';
+            }).join('') +
+          '</select>' +
+          '<div id="ps-act-auto-val-' + idx + '" style="font-size:10.5px;color:var(--sub);margin-top:2px">' + (a.revenueAuto ? ('自動：' + yen(t.autoRevenueBySource[a.revenueAuto] || 0)) : '手入力') + '</div></td></tr>';
       });
       h += '<tr><td colspan="2"><b>その他の生産活動合計</b></td>' +
         '<td><input id="ps-act-other-cont" value="' + esc(off.otherActivityContent || '') + '" placeholder="内容（任意）" oninput="updateProdSheetCalcOnly()" ' + inp + '></td>' +
@@ -20711,7 +20881,7 @@
         h += '    <label style="cursor:pointer"><input type="checkbox" id="ps-inc-dep"' + (cfg.includeDepositOther ? ' checked' : '') + ' onchange="updateProdSheetCalcOnly()"> 積立金への手動入金を含める（' + yen(dg.totalDepositOther) + '）</label>';
       }
       h += '  </div>';
-      h += '  <p style="font-size:11px;color:var(--sub);margin:6px 0 0">珈琲販売等がDagashiShop売上に含まれている場合は、該当行の収入は0のままにしてください（二重計上防止）。</p>';
+      h += '  <p id="ps-act-breakdown" style="font-size:11px;color:var(--sub);margin:6px 0 0">' + _prodSheetBreakdownNote(st, t, yen) + '</p>';
       h += '</div>';
 
       // ── 3.生産活動収支の状況 ──
